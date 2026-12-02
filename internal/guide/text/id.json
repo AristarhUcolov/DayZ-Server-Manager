@@ -25,6 +25,30 @@
    ]
   },
   {
+   "id": "install",
+   "title": "Memasang dan memperbarui server",
+   "intro": "Panel memasang server DayZ itu sendiri dan menjaganya tetap mutakhir dengan SteamCMD dari Valve — SteamCMD dan akun Steam yang sama dengan Mod → Unduhan langsung. Pembaruan tidak pernah menghilangkan berkas yang Anda ubah.",
+   "steps": [
+    {
+     "title": "Masuk sekali",
+     "body": "Di Pembaruan server, ambil SteamCMD dan masuk dengan akun Steam yang memiliki DayZ — Steam hanya memberikan server kepada pemilik. Kata sandi hanya dikirim ke SteamCMD, yang menyimpan login-nya sendiri."
+    },
+    {
+     "title": "Pasang atau perbarui",
+     "body": "Folder tanpa server mendapatkannya lewat Pasang. Jika server ada, Periksa pembaruan menampilkan build terbaru; Perbarui sekarang memasangnya saat server mati, Perbarui saat mulai ulang setelah hitung mundur biasa."
+    },
+    {
+     "title": "Pilih cara pembaruan datang",
+     "body": "Beri tahu saya: panel memeriksa dan memberi tahu saat build baru keluar — di halaman, dasbor, dan Discord — lalu Anda memperbarui saat siap. Pasang otomatis: mulai ulang dengan hitung mundur dan memperbarui sendiri."
+    }
+   ],
+   "tips": [
+    "Sebelum setiap pembaruan, panel menyisihkan serverDZ.cfg, misi, dan konfigurasi Anda lainnya. Setiap berkas yang Anda ubah kembali; versi baru Bohemia menunggu di sampingnya — bandingkan, lalu ambil jika Anda ingin perubahannya.",
+    "Menunggu patch besar? Pilih Beri tahu saya: saat keluar, perbarui mod dan berkas misi dulu, lalu server.",
+    "Server → Tambah server → Unduh dengan SteamCMD membuat server baru di folder baru, dengan port kosong, langsung di panel."
+   ]
+  },
+  {
    "id": "mods",
    "title": "Mod",
    "intro": "Server memerlukan salinan sendiri dari setiap mod, ditambah file .bikey mod tersebut di folder keys server, ditambah nama mod di parameter peluncuran -mod. Manager melakukan ketiganya, dengan mengambil mod dari sumber yang Anda pilih: !Workshop milik klien game, folder mod atau SteamCMD, atau — dalam mode Hanya server — mod yang Anda unggah sendiri.",
@@ -69,7 +93,7 @@
     },
     {
      "title": "Usage dan value = lokasi spawn",
-     "body": "usage adalah jenis bangunan (Military, Police, Farm…), value adalah tier loot (Tier1 di pesisir, Tier4 jauh di pedalaman / militer). Item tanpa usage tidak punya tempat untuk spawn. Kedua nama harus ada di cfglimitsdefinition.xml."
+     "body": "usage adalah jenis bangunan (Military, Police, Farm…), value adalah tier loot (Tier1 di pesisir, Tier4 jauh di pedalaman / militer). Item tanpa usage tidak pernah muncul di bangunan — tetapi masih bisa datang dari infected, sebagai kargo, atau dari event. Kedua nama harus ada di cfglimitsdefinition.xml."
     },
     {
      "title": "Gunakan preset untuk pekerjaan massal",
@@ -155,6 +179,30 @@
     "Pengaturan → Perilaku mulai ulang dapat meng-kick semua pemain beberapa saat sebelum mulai ulang dan mengunci server agar tidak ada yang masuk lagi di menit terakhir. Karakter disimpan saat pemain terputus, jadi tidak ada yang hilang.",
     "Halaman Chat menyimpan arsip untuk setiap hari — termasuk pesan yang dikirim dari panel dan pengumuman terjadwal — lengkap dengan pencarian dan unduhan .txt. Lama penyimpanannya diatur di halaman itu juga.",
     "Di Pemain → Online sekarang kamu bisa mengirim pesan ke semua, menendang semua (misalnya sebelum pemeliharaan) dan mengunci akses masuk sampai restart berikutnya. Profil pemain menampilkan akun lain yang terlihat dari IP yang sama dan apa yang dibangun atau dihancurkannya."
+   ]
+  },
+  {
+   "id": "messages",
+   "title": "Pesan server",
+   "intro": "db/messages.xml adalah sistem pesan bawaan DayZ: sambutan setelah masuk, pengingat berpewaktu, dan hitung mundur yang mematikan server untuk mulai ulang. Halaman Pesan server menyuntingnya tanpa XML.",
+   "steps": [
+    {
+     "title": "Sambut pemain",
+     "body": "Tulis apa yang dibaca pemain setelah masuk — langsung atau beberapa menit kemudian. Beberapa sambutan tampil bergiliran."
+    },
+    {
+     "title": "Pengingat berpewaktu",
+     "body": "Aturan, tautan Discord, sebuah event: pengingat berulang setiap N menit selama server berjalan."
+    },
+    {
+     "title": "Hitung mundur mulai ulang",
+     "body": "Aktifkan dan atur menitnya: DayZ memperingatkan pemain dan mematikan server di akhir. Panel tahu penghentian itu adalah mulai ulang, menyalakan server lagi, dan tidak menghitungnya sebagai crash."
+    }
+   ],
+   "tips": [
+    "Pesan-pesan ini tidak memerlukan RCon: DayZ sendiri yang menampilkannya.",
+    "Lanjutan menampilkan satu siklus mulai ulang di garis waktu, setiap pesan dengan semua pengaturannya, dan berkasnya sebagai XML — komentar tetap ada.",
+    "Pengumuman milik panel (RCon), di bagian bawah halaman ini, adalah cara lainnya: pada jam tertentu atau setiap beberapa menit, selama server berjalan."
    ]
   },
   {
@@ -302,6 +350,30 @@
    ]
   },
   {
+   "id": "rules",
+   "title": "Variabel global dan gameplay",
+   "intro": "Dua berkas menentukan aturan dunia Anda: db/globals.xml — infected dan hewan, kondisi loot, timer pembersihan dan masuk — serta cfggameplay.json — stamina, malam, suhu, bangunan, peta, indikator tembakan. Kedua halaman menampilkannya sebagai gambar.",
+   "steps": [
+    {
+     "title": "Pilih gaya",
+     "body": "Global → Visual: satu klik pada Vanilla, PvE santai, PvP cepat, atau Hardcore mengatur sekaligus infected, hewan, kondisi loot, pembersihan mayat, dan timer masuk — dan menunjukkan perubahannya sebelum disimpan."
+    },
+    {
+     "title": "Setel halus",
+     "body": "Geser penggeser: berapa banyak infected dan hewan hidup bersamaan, dua pegangan bilah kondisi loot, timer. Semua variabel menampilkan setiap nilai dengan deskripsinya."
+    },
+    {
+     "title": "Gameplay sebagai gambar",
+     "body": "Gameplay menampilkan cfggameplay.json sebagai kartu: seberapa gelap malam, suhu tiap bulan, peta di tangan, indikator tembakan, pemeriksaan bangunan. Panel mengaktifkan berkasnya untuk Anda."
+    }
+   ],
+   "tips": [
+    "Menyimpan memerlukan server berhenti; versi lama berkas masuk dulu ke Riwayat.",
+    "Pembaruan DayZ bisa membawa pengaturan cfggameplay.json baru: panel hanya menawarkan yang dibaca build server Anda.",
+    "Halaman Server menampilkan pengaturan serverDZ.cfg sebagai gambar dengan cara yang sama."
+   ]
+  },
+  {
    "id": "servers",
    "title": "Beberapa server",
    "intro": "Satu manager dapat menjalankan beberapa server DayZ — misalnya Chernarus dan Livonia, atau server vanilla dan server bermod. Setiap server berada di foldernya sendiri dan memiliki pengaturan, mod, pemain, chat, ban, cadangan, jadwal, dan notifikasi Discord sendiri; login panel, akses jarak jauh, dan bahasa antarmuka dipakai bersama.",
@@ -345,6 +417,30 @@
    "tips": [
     "Tanpa log admin, tidak ada pemain: riwayat membutuhkan parameter peluncuran -adminlog (halaman Server → Parameter peluncuran).",
     "Ban → “Ban dengan ID” mem-ban seseorang yang tidak ada di server: tempel Steam64 ID dari tautan profil Steam-nya, ID pemain dari log admin, BattlEye GUID, atau alamat IP."
+   ]
+  },
+  {
+   "id": "arena",
+   "title": "Arena dan zona aman",
+   "intro": "Ronde deathmatch di lingkaran peta dalam lima mode — semua lawan semua, tim, orang terakhir, gun game, raja bukit — dan zona aman tempat pemain tidak bisa saling melukai. Keduanya berjalan di mod sisi server milik panel: pemain tidak mengunduh apa pun.",
+   "steps": [
+    {
+     "title": "Taruh arena di peta",
+     "body": "Arena: pilih mode, letakkan pusat dan radius, titik muncul (milik tiap tim di deathmatch tim), tempat menunggu, dan bukit; atur ronde, hitung mundur, dan syarat menang."
+    },
+    {
+     "title": "Kit dan server",
+     "body": "Pemain mendapat kit dari halaman Perlengkapan pemain; respawn instan menyembuhkan dan mengisi magasin. Satu klik menulis yang dibutuhkan server arena: tanpa jeda respawn, tanpa timer masuk, tanpa infected."
+    },
+    {
+     "title": "Zona aman",
+     "body": "Zona aman: lingkaran tempat pemain tidak bisa melukai pemain lain (atau tidak ada kerusakan sama sekali), pemberitahuan saat masuk dan keluar, dan karakter baru terlindungi beberapa detik."
+    }
+   ],
+   "tips": [
+    "Menyalakan atau mematikan arena atau zona perlu mulai ulang server; sisanya berlaku di ronde berikutnya, perubahan zona dalam semenit.",
+    "Arena mengganti perlengkapan pemain dan memindahkan mereka: jalankan di server terpisah (Server) atau cadangkan dunia dulu.",
+    "Halaman menampilkan skor langsung dan ronde terakhir; hasilnya juga dikirim ke Discord."
    ]
   },
   {
@@ -469,9 +565,9 @@
   "types.quant": "Tingkat isi dalam persen untuk item yang punya jumlah (minuman, bahan bakar). Gunakan -1 untuk menonaktifkan, selain itu 0–100.",
   "types.restock": "Berapa detik server menunggu sebelum menambah item ini lagi. 0 berarti segera.",
   "types.tag": "Mempersempit di bagian mana dalam bangunan item ini muncul: floor, shelves, ground. Item tanpa tag bisa memakai permukaan apa pun yang diizinkan usage.",
-  "types.usage": "Jenis bangunan tempat item boleh spawn (Military, Police, Farm…). Tanpa usage berarti tidak ada tempat untuk spawn.",
+  "types.usage": "Jenis bangunan tempat item boleh spawn (Military, Police, Farm…). Tanpa usage item tidak pernah muncul di bangunan, tetapi masih bisa datang dari infected, sebagai kargo, atau dari event.",
   "types.value": "Tier loot: Tier1 di pesisir, Tier4 jauh di pedalaman dan militer. Menentukan seberapa jauh dari titik spawn pemain item ini muncul.",
-  "validator.autofix": "Menambahkan nama usage/value/tag/category yang tidak dikenal ke cfglimitsdefinition.xml. Biasanya inilah yang membuat loot mod mulai spawn — nama-nama itu harus ada di sana, jika tidak, DayZ mengabaikan entrinya.",
+  "validator.autofix": "Memperbaiki semua yang punya perbaikan aman, dengan cadangan setiap file yang disentuh: mendaftarkan file types yang tidak dimuat DayZ, menambahkan nama usage/value/tag/category yang tidak dikenal ke cfglimitsdefinition.xml, dan menghapus semua yang masuk dua kali — file yang terdaftar dua kali, salinan file types, item, event, atau preset yang didefinisikan dua kali (file yang dimuat lebih dulu yang menyimpannya), titik spawn dan pengaturan berulang. Masalah yang butuh keputusan Anda hanya ditampilkan.",
   "validator.severity": "Kesalahan merusak sesuatu saat ini juga. Peringatan adalah hal yang masih ditoleransi DayZ, tetapi biasanya berarti konfigurasi tidak bekerja seperti yang Anda maksud.",
   "vehicles.lifetime": "Lifetime yang dipakai Central Economy untuk event ini (kendaraan vanilla: 300). Ini tidak membuat mobil yang utuh menghilang — kendaraan vanilla tetap ada sampai hancur atau dunia di-wipe. Pertahankan nilai vanilla kecuali panduan mod menyatakan lain.",
   "vehicles.loot": "lootmin / lootmax varian ini dari events.xml, dibiarkan apa adanya (kendaraan vanilla memakai 0). Suku cadang kendaraan — roda, pintu, aki, busi — berasal dari cfgspawnabletypes: gunakan tombol “Suku cadang saat spawn” di bawah, atau halaman Attachment untuk peluang per suku cadang.",
@@ -497,7 +593,22 @@
   "server.adminLogBuildActions": "Menulis pembangunan, pembongkaran, dan penghancuran bagian base ke log admin.",
   "wsdl": "SteamCMD adalah klien Steam baris perintah milik Valve sendiri. Panel memasangnya di foldernya, masuk sekali dengan akun Steam-mu (file Workshop DayZ hanya diberikan ke akun yang memiliki game) lalu mengunduh mod yang kamu tempel: masing-masing masuk ke folder SteamCMD, disalin ke server sebagai @Nama beserta kuncinya, dan diaktifkan. Memperbarui adalah unduhan yang sama sekali lagi. Pemain tetap butuh mod tersebut: mereka berlangganan di Workshop seperti biasa.",
   "veh.tweaks": "Bahan bakar dan radiator saat muncul tidak perlu memasang apa pun: saat server dimulai, panel membuat mod sisi server yang sangat kecil (@DZM_ServerTweaks) dengan pengaturan ini dan memuatnya dengan -serverMod. Pemain tidak mengunduh apa pun. Nilainya berlaku untuk kendaraan yang dimunculkan ekonomi setelah start berikutnya; mobil yang sudah ada di peta mempertahankan nilainya sendiri.",
-  "loadout.stats": "Makanan dan air adalah cadangan energi dan air karakter (0–5000 di DayZ; karakter baru mendapat masing-masing 600, jadi ikon lapar dan haus segera muncul). Kehangatan adalah penyangga panas: cadangan panas yang dikumpulkan karakter di dekat api dan menjaganya dari kedinginan untuk sementara. Nilai ini hanya berlaku untuk karakter baru — juga setelah mati —, bukan untuk pemain yang kembali ke karakter tersimpannya. Panel menuliskannya ke mod sisi servernya sebelum setiap server dijalankan."
+  "loadout.stats": "Makanan dan air adalah cadangan energi dan air karakter (0–5000 di DayZ; karakter baru mendapat masing-masing 600, jadi ikon lapar dan haus segera muncul). Kehangatan adalah penyangga panas: cadangan panas yang dikumpulkan karakter di dekat api dan menjaganya dari kedinginan untuk sementara. Nilai ini hanya berlaku untuk karakter baru — juga setelah mati —, bukan untuk pemain yang kembali ke karakter tersimpannya. Panel menuliskannya ke mod sisi servernya sebelum setiap server dijalankan.",
+  "server.maxPing": "Pemain yang ping-nya terus di atas milidetik ini akan di-kick. Kosong: tanpa batas. 200–300 cocok untuk kebanyakan server; lebih rendah akan menendang pemain yang jauh.",
+  "server.pingWarning": "Nilai saat indikator koneksi pemain berubah kuning dan merah (ping, ms), serta FPS server yang di bawahnya server tampak kewalahan. Hanya mengubah tampilan pemain — tidak menendang siapa pun.",
+  "server.debugMonitor": "Menampilkan jendela kecil berisi kesehatan, darah, dan posisi untuk tiap pemain — berguna di server uji dan PvE, biasanya mati di PvP.",
+  "server.battlEye": "BattlEye melindungi server dari cheat; RCon dan ban berdasarkan GUID juga bergantung padanya. Matikan hanya untuk uji lokal.",
+  "server.speedhack": "Seberapa ketat server menangkap gerakan yang terlalu cepat: 1 ketat, 10 longgar (boleh pecahan). Naikkan sedikit jika pemain berkoneksi buruk ikut ditandai.",
+  "server.shotValidation": "Server memeriksa bahwa setiap tembakan benar-benar mungkin terjadi — perlindungan dari cheat yang memalsukan kena. Bawaan: DayZ yang menentukan; matikan hanya jika tembakan sah hilang.",
+  "server.allowFilePatching": "Mengizinkan pemain yang dijalankan dengan -filePatching (file lepas, bukan arsip bertanda tangan). Hanya untuk server pengembangan — melemahkan perlindungan.",
+  "server.mtReplication": "Membagi replikasi — pengiriman dunia ke pemain — ke thread kerja. Jumlahnya diatur dayzsetting.xml (di bawah, Performa).",
+  "server.simulatedPlayersBatch": "Berapa pemain yang disimulasikan server per batch. Bawaan (20) cocok untuk hampir semua server; ubah hanya saat menyetel server yang sangat penuh.",
+  "server.networkRange": "Gelembung jaringan: seberapa jauh dari pemain server mengirim objek dekat berisi barang, barang inventaris, objek jauh, dan suara jauh (meter; kosong = bawaan DayZ berwarna abu-abu). Jangkauan lebih kecil meringankan server dan jaringan; terlalu kecil membuat benda muncul terlambat.",
+  "server.visibility": "Jarak terjauh server memperlihatkan medan dan objek (meter; kosong = bawaan 1375). Pemain dengan pengaturan sendiri yang lebih rendah tetap memakainya. Nilai lebih rendah meringankan server dan FPS pemain.",
+  "server.logFile": "File di folder profil tempat server menulis keluaran konsolnya (misalnya server_console.log). Kosong: tidak ditulis.",
+  "server.motd": "Pesan hari ini: baris-baris ini tampil bergantian di chat, berjarak motdInterval detik, setelah pemain bergabung. Untuk pengingat berkala dan hitung mundur restart gunakan halaman Pesan server (messages.xml).",
+  "srvupd": "SteamCMD mengunduh server DayZ (aplikasi Steam 223350, eksperimental 1042420) ke folder server ini. Sebelum pembaruan, panel menyisihkan berkas Anda — serverDZ.cfg, dayzsetting.xml, daftar ban dan whitelist, konfigurasi battleye, dan semua berkas misi kecuali simpanan dunia — lalu mengembalikan setiap berkas yang pernah Anda ubah; versi baru Bohemia disimpan di sampingnya untuk dibandingkan dan diambil. Berkas yang tidak pernah Anda ubah mendapat versi baru. Server harus berhenti selama pembaruan.",
+  "srvupd.mode": "Saat Bohemia merilis patch besar, berkas misi dan mod sering perlu diubah sebelum server bisa jalan lagi: pilih “Beri tahu saya” lalu perbarui manual saat siap. “Pasang otomatis” cocok untuk minggu-minggu tenang: pemeriksaan menemukan build baru, server dimulai ulang dengan hitung mundur biasa dan kembali dengan build itu. Pembaruan yang gagal tidak diulang otomatis untuk build yang sama."
  },
  "gameplay": {
   "version": "Versi format file. DayZ yang menulisnya — biarkan seperti apa adanya.",

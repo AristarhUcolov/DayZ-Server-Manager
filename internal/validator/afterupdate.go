@@ -97,6 +97,22 @@ func readGear(missionDir string) gearState {
 // gearGaps lists the registered loadout files holding items DayZ would not
 // spawn the way the panel shows them — no condition (ruined) or no amount
 // (empty) — and how many such items there are.
+// gearLegacy lists the registered loadout files with an older panel's
+// condition ranges (see types.GearPreset.LegacyConditions).
+func gearLegacy(missionDir string, registered []string) (files []string, items int) {
+	for _, rel := range registered {
+		p, err := dztypes.LoadGearPreset(filepath.Join(missionDir, filepath.FromSlash(rel)))
+		if err != nil {
+			continue
+		}
+		if n := p.LegacyConditions(); n > 0 {
+			files = append(files, rel)
+			items += n
+		}
+	}
+	return files, items
+}
+
 func gearGaps(missionDir string, registered []string) (files []string, items int) {
 	for _, rel := range registered {
 		p, err := dztypes.LoadGearPreset(filepath.Join(missionDir, filepath.FromSlash(rel)))
@@ -156,6 +172,11 @@ func checkAfterUpdate(o Options) []Issue {
 			Message: fmt.Sprintf("%d loadout items have no condition or amount set (%s) — DayZ spawns them ruined or empty", n, strings.Join(files, ", ")),
 			Args:    A("n", n, "files", strings.Join(files, ", "))})
 	}
+	if files, n := gearLegacy(md, g.registered); n > 0 {
+		out = append(out, Issue{File: filepath.Join(md, filepath.FromSlash(files[0])), Severity: SevWarning, Code: "gear.cond", Fix: "gear.cond",
+			Message: fmt.Sprintf("loadout items with the condition ranges of panels before 1.3 (items: %d; %s) — DayZ spawns them one level better: worn ones pristine, damaged ones worn", n, strings.Join(files, ", ")),
+			Args:    A("n", n, "files", strings.Join(files, ", "))})
+	}
 	if len(g.registered) == 0 && len(g.unlinked) > 0 {
 		out = append(out, Issue{File: g.gameplay, Severity: SevWarning, Code: "gear.unlinked", Fix: "gear.unlinked",
 			Message: fmt.Sprintf("loadout files are in the mission folder but cfggameplay.json does not list them (%s) — players spawn from init.c", strings.Join(g.unlinked, ", ")),
@@ -211,6 +232,27 @@ func fixAfterUpdate(o Options, do func(string) bool) ([]Fixed, error) {
 			out = append(out, F("gearFilled", fmt.Sprintf("set the condition and amount of %d items in %s (pristine, full)", n, rel), "n", n, "file", rel))
 		}
 	}
+	if do("gear.cond") {
+		files, _ := gearLegacy(md, g.registered)
+		for _, rel := range files {
+			path := filepath.Join(md, filepath.FromSlash(rel))
+			p, err := dztypes.LoadGearPreset(path)
+			if err != nil {
+				continue
+			}
+			n := p.FixLegacyConditions()
+			if n == 0 {
+				continue
+			}
+			if err := util.BackupBeforeWrite(path); err != nil {
+				return out, err
+			}
+			if err := p.Save(path); err != nil {
+				return out, err
+			}
+			out = append(out, F("gearCond", fmt.Sprintf("corrected the condition of %d loadout items in %s to DayZ's levels", n, rel), "n", n, "file", rel))
+		}
+	}
 	list := g.registered
 	changed := false
 	if do("gear.broken") && len(g.broken) > 0 {
@@ -262,6 +304,10 @@ func fixAfterUpdate(o Options, do func(string) bool) ([]Fixed, error) {
 // emptied on purpose is left alone: only the validator mentions it. Loadout
 // items saved without a condition or amount (older panels wrote attachments
 // that way, and DayZ spawned them ruined) get pristine and full.
+//
+// Old condition ranges (gear.cond) are NOT changed here: 0.45–0.65 is also
+// vanilla's own SetRandomHealth range, so a kit written by hand that way is
+// not the panel's mistake. The validator and the loadout editor offer it.
 func HealAfterUpdate(o Options) ([]string, error) {
 	md := o.missionDir()
 	if md == "" {

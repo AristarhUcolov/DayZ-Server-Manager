@@ -47,3 +47,26 @@ func TestWriteReadsBack(t *testing.T) {
 		t.Error("bad SHA-1 trailer")
 	}
 }
+
+// Prefix reads the property without the file table, and a PBO without one is
+// mounted under its file name.
+func TestPrefix(t *testing.T) {
+	dir := t.TempDir()
+	with := filepath.Join(dir, "Market_Scripts.pbo")
+	if err := Write(with, [][2]string{{"product", "dayz"}, {"prefix", `DayZExpansion\Market\Scripts`}}, []WriteFile{{Name: "a.c", Data: []byte("x")}}); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := Prefix(with); err != nil || p != `DayZExpansion\Market\Scripts` {
+		t.Fatalf("prefix %q %v", p, err)
+	}
+	without := filepath.Join(dir, "CF_GUI.pbo")
+	if err := Write(without, [][2]string{{"product", "dayz"}}, []WriteFile{{Name: "a.c", Data: []byte("x")}}); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := Prefix(without); err != nil || p != "CF_GUI" {
+		t.Fatalf("no prefix: %q %v", p, err)
+	}
+	if _, err := Prefix(filepath.Join(dir, "missing.pbo")); err == nil {
+		t.Fatal("a missing file read")
+	}
+}

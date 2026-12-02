@@ -167,3 +167,33 @@ func TestBrokenLoadoutEntry(t *testing.T) {
 		t.Errorf("the switch was not turned on:\n%s", data)
 	}
 }
+
+// A kit with vanilla's own range (SetRandomHealth 0.45–0.65) looks like an
+// older panel's "damaged": the validator mentions it, but the start-up repair
+// leaves the file alone — only an explicit fix changes it.
+func TestLegacyConditionsNotChangedBeforeStart(t *testing.T) {
+	o, m := updatedServer(t)
+	path := filepath.Join(m, "fresh_spawn.json")
+	src := `{
+    "spawnWeight": 1, "name": "Vanilla-like", "characterTypes": [],
+    "attachmentSlotItemSets": [
+        { "slotName": "Body", "discreteItemSets": [
+            { "itemType": "TShirt_Grey", "spawnWeight": 1, "quickBarSlot": -1,
+              "attributes": { "healthMin": 0.45, "healthMax": 0.65, "quantityMin": 1, "quantityMax": 1 } } ] }
+    ],
+    "discreteUnsortedItemSets": []
+}`
+	os.WriteFile(path, []byte(src), 0o644)
+	if err := dztypes.SetRegisteredGearFiles(filepath.Join(m, "cfggameplay.json"), []string{"fresh_spawn.json"}); err != nil {
+		t.Fatal(err)
+	}
+	if codes(checkAfterUpdate(o))["gear.cond"] == 0 {
+		t.Fatal("the old range is not reported")
+	}
+	if _, err := HealAfterUpdate(o); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != src {
+		t.Errorf("the start-up repair changed the kit:\n%s", b)
+	}
+}

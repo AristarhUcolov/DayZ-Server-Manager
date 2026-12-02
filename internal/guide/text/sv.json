@@ -25,6 +25,30 @@
    ]
   },
   {
+   "id": "install",
+   "title": "Installera och uppdatera servern",
+   "intro": "Panelen installerar själva DayZ-servern och håller den uppdaterad med Valves SteamCMD — samma SteamCMD och Steam-konto som Moddar → Direkt nedladdning. En uppdatering kostar dig aldrig dina ändrade filer.",
+   "steps": [
+    {
+     "title": "Logga in en gång",
+     "body": "På Serveruppdateringar hämtar du SteamCMD och loggar in med ett Steam-konto som äger DayZ — Steam ger servern bara till ägare. Lösenordet går bara till SteamCMD, som behåller sin egen inloggning."
+    },
+    {
+     "title": "Installera eller uppdatera",
+     "body": "En mapp utan server får en med Installera. Finns en server visar Sök efter uppdatering det senaste bygget; Uppdatera nu installerar det med servern stoppad, Uppdatera vid en omstart efter den vanliga nedräkningen."
+    },
+    {
+     "title": "Välj hur uppdateringar kommer",
+     "body": "Meddela mig: panelen kontrollerar och säger till när ett bygge kommit — på sidan, översikten och i Discord — och du uppdaterar när du är redo. Installera automatiskt: omstart med nedräkning och uppdatering av sig själv."
+    }
+   ],
+   "tips": [
+    "Före varje uppdatering lägger panelen undan serverDZ.cfg, uppdragen och dina andra konfigurationer. Varje fil du ändrat kommer tillbaka; Bohemias nya version väntar bredvid — jämför och ta den om du vill ha ändringarna.",
+    "Väntar en stor patch? Välj Meddela mig: när den kommer uppdaterar du först moddar och uppdragsfiler, sedan servern.",
+    "Servrar → Lägg till en server → Ladda ner med SteamCMD gör en ny server i en ny mapp, på lediga portar, direkt i panelen."
+   ]
+  },
+  {
    "id": "mods",
    "title": "Moddar",
    "intro": "En server behöver en egen kopia av varje modd, moddens .bikey i serverns keys-mapp och modden listad i startparametern -mod. Managern sköter alla tre och hämtar moddarna från källan du valt: spelklientens !Workshop, en modd- eller SteamCMD-mapp eller — i läget Endast server — moddarna du själv laddat upp.",
@@ -69,7 +93,7 @@
     },
     {
      "title": "Usage och value = var det spawnar",
-     "body": "usage är byggnadstypen (Military, Police, Farm…), value är lootnivån (Tier1 är kusten, Tier4 är djupt inne i landet / militärt). Ett föremål utan usage har ingenstans att spawna. Båda namnen måste finnas i cfglimitsdefinition.xml."
+     "body": "usage är byggnadstypen (Military, Police, Farm…), value är lootnivån (Tier1 är kusten, Tier4 är djupt inne i landet / militärt). Ett föremål utan usage dyker aldrig upp i byggnader — men det kan komma från infekterade, som last eller från events. Båda namnen måste finnas i cfglimitsdefinition.xml."
     },
     {
      "title": "Använd förinställningar för massändringar",
@@ -155,6 +179,30 @@
     "Inställningar → Beteende vid omstart kan kicka alla en viss tid före en omstart och låsa servern så att ingen ansluter igen den sista minuten. Karaktärer sparas när spelaren kopplar från, så inget går förlorat.",
     "Sidan Chatt sparar ett arkiv för varje dag — inklusive meddelanden som skickats från panelen och de schemalagda meddelandena — med sökning och nedladdning som .txt. Hur länge det sparas ställer du in på samma ställe.",
     "Under Spelare → Online nu kan du skriva till alla, kicka alla (till exempel inför underhåll) och låsa anslutning till nästa omstart. En spelares profil visar andra konton som setts från samma IP och vad spelaren byggt eller förstört."
+   ]
+  },
+  {
+   "id": "messages",
+   "title": "Servermeddelanden",
+   "intro": "db/messages.xml är DayZ:s eget meddelandesystem: ett välkomstmeddelande efter anslutning, påminnelser med timer och nedräkningen som stänger servern för en omstart. Sidan Servermeddelanden redigerar det utan XML.",
+   "steps": [
+    {
+     "title": "Välkomna spelarna",
+     "body": "Skriv vad en spelare läser efter anslutningen — direkt eller några minuter senare. Flera välkomstmeddelanden visas efter varandra."
+    },
+    {
+     "title": "Påminnelser med timer",
+     "body": "Regler, Discord-länken, ett event: en påminnelse upprepas var N:e minut medan servern körs."
+    },
+    {
+     "title": "Nedräkningen till omstart",
+     "body": "Slå på den och ställ in minuterna: DayZ varnar spelarna och stänger servern vid slutet. Panelen vet att det stoppet är en omstart, startar servern igen och räknar ingen krasch."
+    }
+   ],
+   "tips": [
+    "De här meddelandena behöver inget RCon: DayZ visar dem själv.",
+    "Avancerat visar en omstartscykel på en tidslinje, varje meddelande med alla inställningar och filen som XML — kommentarer behålls.",
+    "Panelens egna meddelanden (RCon), längre ner på sidan, är det andra sättet: vid en tid på dygnet eller med några minuters mellanrum, medan servern kör."
    ]
   },
   {
@@ -302,6 +350,30 @@
    ]
   },
   {
+   "id": "rules",
+   "title": "Globala variabler och gameplay",
+   "intro": "Två filer sätter reglerna i din värld: db/globals.xml — smittade och djur, lootens skick, städ- och inloggningstimrar — och cfggameplay.json — uthållighet, nätter, temperaturer, byggande, kartan, träffindikatorn. Båda sidorna visar dem som bilder.",
+   "steps": [
+    {
+     "title": "Välj en stil",
+     "body": "Globala → Visuellt: ett klick på Vanilla, Avslappnad PvE, Snabb PvP eller Hardcore ställer in smittade, djur, lootens skick, kroppsstädning och inloggningstimrar på en gång — och visar vad som ändras innan det sparas."
+    },
+    {
+     "title": "Finjustera",
+     "body": "Dra reglagen: hur många smittade och djur som lever samtidigt, lootskick-stapelns två handtag, timrarna. Alla variabler listar varje värde med beskrivning."
+    },
+    {
+     "title": "Gameplay som bilder",
+     "body": "Gameplay visar cfggameplay.json som kort: hur mörka nätterna är, temperaturer månad för månad, kartan i händerna, träffindikatorn, byggkontroller. Panelen slår på filen åt dig."
+    }
+   ],
+   "tips": [
+    "Att spara kräver stoppad server; filens gamla version hamnar först i Historiken.",
+    "En DayZ-uppdatering kan ge nya inställningar i cfggameplay.json: panelen erbjuder bara de som din servers bygge läser.",
+    "Sidan Server visar på samma sätt inställningarna i serverDZ.cfg som bilder."
+   ]
+  },
+  {
    "id": "servers",
    "title": "Flera servrar",
    "intro": "En manager kan köra flera DayZ-servrar — Chernarus och Livonia, till exempel, eller en vanilla-server och en moddad. Varje server bor i en egen mapp och har egna inställningar, moddar, spelare, chatt, bannlysningar, säkerhetskopior, schema och Discord-aviseringar; panelinloggningen, fjärråtkomsten och gränssnittets språk är gemensamma.",
@@ -345,6 +417,30 @@
    "tips": [
     "Ingen adminlogg — inga spelare: historiken kräver startparametern -adminlog (sidan Server → Startparametrar).",
     "Bannlysningar → ”Bannlys via ID” bannlyser någon som inte är på servern: klistra in Steam64-ID:t från länken till hens Steam-profil, spelar-ID:t från adminloggen, ett BattlEye-GUID eller en IP-adress."
+   ]
+  },
+  {
+   "id": "arena",
+   "title": "Arena och säkra zoner",
+   "intro": "Deathmatchrundor på en cirkel av kartan i fem lägen — alla mot alla, lag-deathmatch, sist kvar, gun game, kungen på kullen — och säkra zoner där spelare inte kan skada varandra. Båda körs i panelens egen servermod: spelarna laddar inte ner något.",
+   "steps": [
+    {
+     "title": "Sätt arenan på kartan",
+     "body": "Arena: välj ett läge, placera mitten och radien, spawnpunkterna (egna för varje lag i lag-deathmatch), väntplatsen och kullen; ställ in rundan, nedräkningen och vad som vinner."
+    },
+    {
+     "title": "Utrustning och server",
+     "body": "Spelarna får utrustningen från sidan Spelarens utrustning; direkt respawn helar dem och fyller magasinen. Ett klick skriver det en arenaserver behöver: ingen respawn-väntan, inga inloggningstimrar, inga smittade."
+    },
+    {
+     "title": "Säkra zoner",
+     "body": "Säkra zoner: cirklar där ingen spelare skadar en annan (eller inget skadar någon), ett meddelande vid in- och utgång och en ny karaktär skyddad några sekunder."
+    }
+   ],
+   "tips": [
+    "Att slå på eller av arenan eller zonerna kräver en omstart av servern; resten gäller från nästa runda, zonändringar inom en minut.",
+    "Arenan byter spelarnas utrustning och flyttar dem: kör den på en separat server (Servrar) eller säkerhetskopiera världen först.",
+    "Sidan visar poängen live och de senaste rundorna; resultaten går även till Discord."
    ]
   },
   {
@@ -469,9 +565,9 @@
   "types.quant": "Fyllnadsgrad i procent för föremål med en mängd (drycker, bränsle). Använd -1 för att stänga av, annars 0–100.",
   "types.restock": "Sekunder som servern väntar innan den fyller på föremålet igen. 0 betyder direkt.",
   "types.tag": "Begränsar var i en byggnad föremålet hamnar: floor, shelves, ground. Ett föremål utan tag kan använda alla ytor som dess usage tillåter.",
-  "types.usage": "Vilka byggnadstyper föremålet får spawna i (Military, Police, Farm…). Ingen usage betyder ingen plats att spawna på.",
+  "types.usage": "Vilka byggnadstyper föremålet får spawna i (Military, Police, Farm…). Utan usage dyker det aldrig upp i byggnader, men kan komma från infekterade, som last eller från events.",
   "types.value": "Lootnivå: Tier1 är kusten, Tier4 är djupt inne i landet och militärt. Styr hur långt från spawnen föremålet dyker upp.",
-  "validator.autofix": "Lägger till okända usage-/value-/tag-/category-namn i cfglimitsdefinition.xml. Det är oftast det som får moddloot att börja spawna — namnen måste finnas där, annars ignorerar DayZ posten.",
+  "validator.autofix": "Reparerar allt som har en säker reparation, med en säkerhetskopia av varje fil som rörs: registrerar types-filer som DayZ inte laddar, lägger till okända usage/value/tag/category-namn i cfglimitsdefinition.xml och tar bort allt som kommit in två gånger — en fil registrerad två gånger, en kopia av en types-fil, ett föremål, en händelse eller ett preset definierat två gånger (filen som laddas först behåller det), upprepade spawnpunkter och inställningar. Problem som kräver ditt beslut visas bara.",
   "validator.severity": "Fel förstör något redan nu. Varningar är sådant som DayZ tolererar men som oftast betyder att konfigurationen inte gör det du tänkt dig.",
   "vehicles.lifetime": "Den lifetime som den centrala ekonomin använder för det här eventet (vaniljens fordon: 300). Den får inte hela bilar att försvinna — vaniljens fordon finns kvar tills de förstörs eller världen wipas. Behåll vaniljvärdet om inte en modds guide säger något annat.",
   "vehicles.loot": "Variantens lootmin / lootmax från events.xml, oförändrade (vaniljens fordon använder 0). Ett fordons delar — hjul, dörrar, batteri, tändstift — kommer från cfgspawnabletypes: använd knapparna ”Delar vid spawn” nedan, eller sidan Tillbehör för chanser per del.",
@@ -497,7 +593,22 @@
   "server.adminLogBuildActions": "Skriver byggande, nedmontering och förstörelse av basdelar i adminloggen.",
   "wsdl": "SteamCMD är Valves egen Steam-klient för kommandoraden. Panelen installerar den i sin mapp, loggar in den en gång med ditt Steam-konto (DayZ:s Workshop-filer lämnas bara ut till konton som äger spelet) och laddar sedan ner moddarna du klistrar in: var och en hamnar i SteamCMD:s mapp, kopieras till servern som @Namn med sina nycklar och slås på. Att uppdatera är samma nedladdning igen. Spelarna behöver fortfarande moddarna: de prenumererar i Workshop som vanligt.",
   "veh.tweaks": "Bränsle och kylare vid spawn kräver ingen installation: när servern startar bygger panelen en pytteliten serverside-modd (@DZM_ServerTweaks) med de här inställningarna och laddar den med -serverMod. Spelarna laddar inte ner något. Värdena gäller fordon som ekonomin skapar efter nästa start; bilar som redan står på kartan behåller sina.",
-  "loadout.stats": "Mat och vatten är karaktärens energi- och vattenreserver (0–5000 i DayZ; en ny karaktär får 600 av varje, därför dyker hunger- och törstikonerna upp snart). Värme är värmebufferten: den värmereserv en karaktär bygger upp vid en eld och som en stund skyddar mot kyla. Värdena gäller bara nya karaktärer — även efter en död —, inte spelare som återvänder till sin sparade karaktär. Panelen skriver dem till sin servermod före varje serverstart."
+  "loadout.stats": "Mat och vatten är karaktärens energi- och vattenreserver (0–5000 i DayZ; en ny karaktär får 600 av varje, därför dyker hunger- och törstikonerna upp snart). Värme är värmebufferten: den värmereserv en karaktär bygger upp vid en eld och som en stund skyddar mot kyla. Värdena gäller bara nya karaktärer — även efter en död —, inte spelare som återvänder till sin sparade karaktär. Panelen skriver dem till sin servermod före varje serverstart.",
+  "server.maxPing": "Spelare vars ping ligger över så många millisekunder sparkas. Tomt: ingen gräns. 200–300 passar de flesta servrar; lägre sparkar spelare som bor långt bort.",
+  "server.pingWarning": "Värdena där spelarnas anslutningsindikatorer blir gula och röda (ping, ms), och server-FPS under vilket servern visas som överbelastad. De ändrar bara vad spelarna ser — ingen sparkas.",
+  "server.debugMonitor": "Visar varje spelare ett litet fönster med hälsa, blod och position — praktiskt på test- och PvE-servrar, oftast avstängt på PvP.",
+  "server.battlEye": "BattlEye skyddar servern mot fusk; RCon och bannlysningar per GUID hänger också på det. Stäng bara av för lokala tester.",
+  "server.speedhack": "Hur strikt servern fångar för snabb förflyttning: 1 är strikt, 10 tolerant (decimaler går bra). Höj lite om spelare med dålig anslutning flaggas.",
+  "server.shotValidation": "Servern kontrollerar att varje skott verkligen kunde ske — skydd mot fusk som förfalskar träffar. Standard: DayZ avgör; stäng bara av om riktiga träffar försvinner.",
+  "server.allowFilePatching": "Släpper in spelare som startat med -filePatching (lösa filer i stället för signerade arkiv). Bara för utvecklingsservrar — det försvagar skyddet.",
+  "server.mtReplication": "Fördelar replikeringen — att skicka världen till spelarna — på arbetstrådar. Hur många det är styrs av dayzsetting.xml (nedan, Prestanda).",
+  "server.simulatedPlayersBatch": "Hur många spelare servern simulerar per omgång. Standardvärdet (20) passar nästan alla; ändra bara när du finjusterar en mycket full server.",
+  "server.networkRange": "Nätverksbubblan: hur långt från en spelare servern skickar nära föremål med innehåll, inventarieföremål, avlägsna föremål och avlägsna ljud (meter; tomt = DayZ:s standard i grått). Kortare räckvidd avlastar server och nät; för kort gör att saker dyker upp sent.",
+  "server.visibility": "Det längsta avstånd servern låter spelarna se terräng och föremål (meter; tomt = 1375 som standard). En spelare med lägre egen inställning behåller den. Lägre värden avlastar servern och spelarnas FPS.",
+  "server.logFile": "Filen i profilmappen där servern skriver konsolens utdata (till exempel server_console.log). Tomt: skrivs inte.",
+  "server.motd": "Dagens meddelande: raderna visas i chatten efter varandra, motdInterval sekunder isär, när en spelare ansluter. För påminnelser och nedräkning till omstart finns sidan Servermeddelanden (messages.xml).",
+  "srvupd": "SteamCMD laddar ner DayZ-servern (Steam-app 223350, den experimentella 1042420) till den här serverns mapp. Före en uppdatering lägger panelen undan dina filer — serverDZ.cfg, dayzsetting.xml, bann- och vitlistan, battleye-konfigurationer och alla uppdragsfiler utom världssparningen — och lägger sedan tillbaka varje fil du hade ändrat; Bohemias nya version sparas bredvid för jämförelse och övertagande. Filer du aldrig ändrat får den nya versionen. Servern måste vara stoppad under uppdateringen.",
+  "srvupd.mode": "När Bohemia släpper en stor patch behöver uppdragsfiler och moddar ofta ändras innan servern kan köras igen: välj då ”Meddela mig” och uppdatera för hand när du är redo. ”Installera automatiskt” passar lugna veckor: kontrollen hittar det nya bygget, servern startar om med den vanliga nedräkningen och kommer tillbaka på det. En misslyckad uppdatering försöks inte igen automatiskt för samma bygge."
  },
  "gameplay": {
   "version": "Filens formatversion. DayZ skriver den — låt den vara som den är.",

@@ -25,6 +25,7 @@ const (
 	EntryClass                      // class Foo { ... };
 	EntryComment                    // // ...
 	EntryBlank
+	EntryArray // key[] = {"a", "b"}; — on one line or over several (motd[])
 )
 
 type ServerCfgEntry struct {
@@ -53,6 +54,10 @@ var (
 	// The same line split around its value: prefix, value, the rest.
 	reKVSplit = regexp.MustCompile(`^(\s*[A-Za-z_][A-Za-z0-9_]*\s*=\s*)("(?:[^"]|"")*"|[^;]*?)(\s*;.*)$`)
 	reClass   = regexp.MustCompile(`^\s*class\s+[A-Za-z_][A-Za-z0-9_]*\b`)
+	// An array setting: `motd[] = {"Welcome", "Rules on Discord"};`.
+	reArrStart = regexp.MustCompile(`^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\[\s*\]\s*=`)
+	reArrEnd   = regexp.MustCompile(`\}\s*;`)
+	reArrItem  = regexp.MustCompile(`"((?:[^"]|"")*)"`)
 )
 
 func LoadServerCfg(path string) (*ServerCfg, error) {
@@ -91,9 +96,23 @@ func LoadServerCfg(path string) (*ServerCfg, error) {
 	var depth int
 	var sawOpen bool
 	var classBuf strings.Builder
+	// An array spread over several lines, until its `};`.
+	var arrKey string
+	var arrBuf strings.Builder
 
 	for scan.Scan() {
 		line := scan.Text()
+
+		if arrKey != "" {
+			arrBuf.WriteString(line)
+			arrBuf.WriteByte('\n')
+			if reArrEnd.MatchString(maskCfg(line, true)) {
+				cfg.Entries = append(cfg.Entries, ServerCfgEntry{Kind: EntryArray, Key: arrKey, Raw: arrBuf.String()})
+				arrBuf.Reset()
+				arrKey = ""
+			}
+			continue
+		}
 
 		if collecting {
 			classBuf.WriteString(line)
@@ -139,6 +158,16 @@ func LoadServerCfg(path string) (*ServerCfg, error) {
 			}
 			continue
 		}
+		if m := reArrStart.FindStringSubmatch(line); m != nil {
+			if reArrEnd.MatchString(maskCfg(line, true)) {
+				cfg.Entries = append(cfg.Entries, ServerCfgEntry{Kind: EntryArray, Key: m[1], Raw: line})
+			} else {
+				arrKey = m[1]
+				arrBuf.WriteString(line)
+				arrBuf.WriteByte('\n')
+			}
+			continue
+		}
 		if m := reKV.FindStringSubmatch(line); m != nil {
 			cfg.Entries = append(cfg.Entries, ServerCfgEntry{
 				Kind: EntryKV, Key: m[1], Value: strings.TrimSpace(m[2]), Comment: m[3], Raw: line,
@@ -156,6 +185,10 @@ func LoadServerCfg(path string) (*ServerCfg, error) {
 	if collecting && classBuf.Len() > 0 {
 		cfg.Entries = append(cfg.Entries, ServerCfgEntry{Kind: EntryClass, Raw: classBuf.String()})
 	}
+	// An array that never closed is kept as it was read.
+	if arrKey != "" && arrBuf.Len() > 0 {
+		cfg.Entries = append(cfg.Entries, ServerCfgEntry{Kind: EntryComment, Raw: arrBuf.String()})
+	}
 	return cfg, nil
 }
 
@@ -165,7 +198,7 @@ func (c *ServerCfg) Save(path string) error {
 		switch e.Kind {
 		case EntryKV:
 			b.WriteString(e.render())
-		case EntryClass, EntryComment:
+		case EntryClass, EntryComment, EntryArray:
 			b.WriteString(strings.TrimRight(e.Raw, "\n"))
 		case EntryBlank:
 			b.WriteString(e.Raw)
@@ -226,6 +259,146 @@ func (c *ServerCfg) IsQuoted(key string) bool {
 		}
 	}
 	return false
+}
+
+// GetArray returns the strings of `key[] = {...};` and whether the file has
+// the array.
+func (c *ServerCfg) GetArray(key string) ([]string, bool) {
+	for _, e := range c.Entries {
+		if e.Kind == EntryArray && strings.EqualFold(e.Key, key) {
+			return arrayItems(e.Raw), true
+		}
+	}
+	return nil, false
+}
+
+// Arrays returns every array of the file by its key.
+func (c *ServerCfg) Arrays() map[string][]string {
+	out := map[string][]string{}
+	for _, e := range c.Entries {
+		if e.Kind == EntryArray {
+			out[e.Key] = arrayItems(e.Raw)
+		}
+	}
+	return out
+}
+
+// maskCfgComments blanks the // and /* */ comments of a config text that are
+// outside "strings" (where "" is a quote), keeping its length and line
+// breaks: a motd line switched off with // is no item, and a "};" inside a
+// string or a comment ends no array.
+func maskCfgComments(s string) string { return maskCfg(s, false) }
+
+// maskCfg blanks the comments, and with strs the text inside "strings" too
+// (the quotes stay): where an array ends is only looked for in what is left.
+func maskCfg(s string, strs bool) string {
+	b := []byte(s)
+	inStr, line, block := false, false, false
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		switch {
+		case line:
+			if c == '\n' {
+				line = false
+			} else if c != '\r' {
+				b[i] = ' '
+			}
+		case block:
+			if c == '*' && i+1 < len(b) && b[i+1] == '/' {
+				b[i], b[i+1] = ' ', ' '
+				i++
+				block = false
+			} else if c != '\n' && c != '\r' {
+				b[i] = ' '
+			}
+		case inStr:
+			if c == '"' {
+				if i+1 < len(b) && b[i+1] == '"' {
+					if strs {
+						b[i], b[i+1] = ' ', ' '
+					}
+					i++ // "" is a quote inside the string
+				} else {
+					inStr = false
+				}
+			} else if strs && c != '\n' && c != '\r' {
+				b[i] = ' '
+			}
+		case c == '"':
+			inStr = true
+		case c == '/' && i+1 < len(b) && b[i+1] == '/':
+			b[i], b[i+1] = ' ', ' '
+			i++
+			line = true
+		case c == '/' && i+1 < len(b) && b[i+1] == '*':
+			b[i], b[i+1] = ' ', ' '
+			i++
+			block = true
+		}
+	}
+	return string(b)
+}
+
+func arrayItems(raw string) []string {
+	body := maskCfgComments(raw)
+	if i := strings.Index(body, "{"); i >= 0 {
+		body = body[i+1:]
+	}
+	if j := strings.LastIndex(body, "}"); j >= 0 {
+		body = body[:j]
+	}
+	out := []string{}
+	for _, m := range reArrItem.FindAllStringSubmatch(body, -1) {
+		out = append(out, strings.ReplaceAll(m[1], `""`, `"`))
+	}
+	return out
+}
+
+// SetArray writes `key[] = {"a", "b"};` on one line in place of the array
+// the file has (any further copy of it goes), or adds it at the end.
+func (c *ServerCfg) SetArray(key string, vals []string) {
+	parts := make([]string, len(vals))
+	for i, v := range vals {
+		parts[i] = `"` + strings.ReplaceAll(v, `"`, `""`) + `"`
+	}
+	line := key + "[] = {" + strings.Join(parts, ", ") + "};"
+	out := c.Entries[:0]
+	done := false
+	for _, e := range c.Entries {
+		if e.Kind == EntryArray && strings.EqualFold(e.Key, key) {
+			if done {
+				continue
+			}
+			// A comment after the closing "};" stays with the new line.
+			raw := strings.TrimRight(e.Raw, "\r\n")
+			if loc := reArrEnd.FindAllStringIndex(maskCfg(raw, true), -1); len(loc) > 0 {
+				if rest := strings.TrimSpace(raw[loc[len(loc)-1][1]:]); strings.HasPrefix(rest, "//") || strings.HasPrefix(rest, "/*") {
+					line += " " + rest
+				}
+			}
+			e.Raw, done = line, true
+		}
+		out = append(out, e)
+	}
+	c.Entries = out
+	if !done {
+		c.Entries = append(c.Entries, ServerCfgEntry{Kind: EntryArray, Key: key, Raw: line})
+	}
+}
+
+// DeleteArray removes the array key[]; false when there was none.
+func (c *ServerCfg) DeleteArray(key string) bool {
+	out := c.Entries[:0]
+	gone := false
+	for _, e := range c.Entries {
+		if e.Kind == EntryArray && strings.EqualFold(e.Key, key) {
+			gone = true
+			continue
+		}
+		out = append(out, e)
+	}
+	c.Entries = out
+	return gone
 }
 
 // Set updates or inserts a key=value pair. When val is a string it is quoted;

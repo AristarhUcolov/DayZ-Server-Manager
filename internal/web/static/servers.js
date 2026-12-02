@@ -322,7 +322,7 @@ Views.servers = async (root) => {
 
   function renderModeBar() {
     modeBar.innerHTML = '';
-    for (const [id, key] of [['existing', 'servers.add.existing'], ['copy', 'servers.add.copy']]) {
+    for (const [id, key] of [['existing', 'servers.add.existing'], ['copy', 'servers.add.copy'], ['steam', 'servers.add.steam']]) {
       modeBar.append(h('button', { type: 'button', role: 'tab', class: 'section-tab' + (mode === id ? ' active' : ''),
         'aria-selected': String(mode === id), i18n: key, onclick: () => { mode = id; renderModeBar(); renderBody(); } }));
     }
@@ -381,6 +381,8 @@ Views.servers = async (root) => {
           }) }),
         ]),
       );
+    } else if (mode === 'steam') {
+      renderSteamBody();
     } else {
       const srcSel = h('select', { 'aria-label': t('servers.copy.from') }, Srv.list.filter(s => !s.error).map(s => h('option', { value: s.id, text: s.name })));
       srcSel.value = Srv.current() && !Srv.current().error ? Srv.id : 'main';
@@ -410,6 +412,91 @@ Views.servers = async (root) => {
       );
     }
     applyI18n();
+  }
+
+  // ---- a new server downloaded with SteamCMD (the Steam account of the
+  // Server updates page; one SteamCMD job at a time).
+  const steamHost = h('div', { class: 'srv-job' });
+  let steamTimer = 0;
+  function renderSteamBody() {
+    const dirInp = h('input', { type: 'text', value: d.suggestDir || '', spellcheck: 'false', 'aria-label': t('servers.copy.to') });
+    const nameInp = h('input', { type: 'text', maxlength: '40', placeholder: t('servers.name.ph'), 'aria-label': t('servers.name') });
+    const status = h('div', { class: 'srv-inspect' });
+    const check = inspectLine(status, dirInp, { forCopy: true });
+    if (dirInp.value) check();
+    const fp = d.freePorts || {};
+    const steamLine = h('div');
+    body.append(
+      h('p', { class: 'hint', i18n: 'servers.add.steam.hint' }),
+      h('div', { class: 'grid-2' }, [field('servers.copy.to', dirInp), field('servers.name', nameInp)]),
+      status,
+      h('p', { class: 'hint', text: t('servers.copy.ports').replace('{game}', fp.game || '—').replace('{query}', fp.query || '—').replace('{rcon}', fp.rcon || '—') }),
+      steamLine,
+      h('div', { class: 'actions' }, [
+        h('button', { class: 'primary', i18n: 'servers.steam.button', onclick: (e) => withBusy(e.currentTarget, async () => {
+          try {
+            await api.post('/api/servers/install', { dir: dirInp.value.trim(), name: nameInp.value.trim() });
+            watchSteam();
+          } catch (err) { handleErr(err); check(); }
+        }) }),
+      ]),
+      steamHost,
+    );
+    // Whether SteamCMD and the Steam account are ready (Server updates).
+    (async () => {
+      let su;
+      try { su = await api.get('/api/serverupdate/status'); } catch { return; }
+      const sm = su.steam || {};
+      const ok = sm.installed && !!sm.user && (sm.loggedIn === true || (sm.loggedIn == null && !!sm.saved));
+      steamLine.replaceChildren(ok
+        ? h('p', { class: 'hint', text: t('servers.steam.as').replace('{user}', sm.user) + ' · ' + (su.branch === 'experimental' ? t('srvupd.branch.exp') : t('srvupd.branch.stable')) })
+        : h('div', { class: 'warning-bar' }, [h('span', { i18n: 'servers.steam.need' }), ' ', h('a', { href: '#serverupdate', i18n: 'nav.serverupdate' })]));
+      applyI18n();
+      const j = sm.job;
+      if (j && j.kind === 'server' && j.server && j.server.name) { renderSteamJob(j); if (j.state === 'running') watchSteam(); }
+    })();
+  }
+  function renderSteamJob(j) {
+    steamHost.innerHTML = '';
+    if (!j || !j.server) return;
+    const sj = j.server;
+    if (j.state === 'running') {
+      const p = sj.progress || null;
+      const line = sj.phase === 'add' ? t('servers.steam.adding') : t('servers.steam.progress').replace('{name}', sj.name || '');
+      steamHost.append(h('div', { class: 'wsdl-progress', text: line }));
+      if (p && p.total > 0) {
+        steamHost.append(h('div', { class: 'progress' }, h('div', { class: 'progress-bar', style: { width: Math.min(100, p.percent) + '%' } })),
+          h('div', { class: 'hint mono', text: p.percent.toFixed(1) + ' % · ' + bytes(p.done) + ' / ' + bytes(p.total) }));
+      } else if (sj.bytes) {
+        steamHost.append(h('div', { class: 'hint mono', text: bytes(sj.bytes) }));
+      }
+    } else if (sj.added) {
+      steamHost.append(h('div', { class: 'info-bar' }, [
+        h('span', { text: t('servers.steam.done').replace('{name}', sj.name || '') + ' ' }),
+        h('button', { class: 'small primary', i18n: 'servers.open', onclick: () => Srv.switchTo(sj.added) }),
+      ]));
+    } else if (j.state === 'error') {
+      const e = j.error === 'login' ? t('wsdl.loginLost') : /nosub/.test(j.error || '') ? t('srvupd.err.nosub') : t('servers.steam.failed') + ' ' + (j.error || '');
+      steamHost.append(h('div', { class: 'warning-bar err-bar', text: e }));
+    }
+    applyI18n();
+  }
+  function watchSteam() {
+    clearInterval(steamTimer);
+    const poll = async () => {
+      if (!steamHost.isConnected) { clearInterval(steamTimer); return; }
+      let su;
+      try { su = await api.get('/api/serverupdate/status'); } catch { return; }
+      const j = su.steam && su.steam.job;
+      if (!j || j.kind !== 'server' || !j.server || !j.server.name) return;
+      renderSteamJob(j);
+      if (j.state !== 'running') {
+        clearInterval(steamTimer);
+        if (j.server.added) await redraw();
+      }
+    };
+    poll();
+    steamTimer = setInterval(poll, 1500);
   }
 
   // ---- copy progress
@@ -475,7 +562,7 @@ Views.servers = async (root) => {
     if (grid.contains(document.activeElement)) return;
     try { await loadServers(); renderGrid(); } catch {}
   }, 5000);
-  root._teardown = () => { clearInterval(poll); clearInterval(jobTimer); };
+  root._teardown = () => { clearInterval(poll); clearInterval(jobTimer); clearInterval(steamTimer); };
 };
 
 // #servers/add opens the page at the add form.

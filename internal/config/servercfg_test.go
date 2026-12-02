@@ -218,3 +218,46 @@ func TestDeleteRemovesEveryLineOfTheKey(t *testing.T) {
 		t.Fatalf("after delete:\n%s", got)
 	}
 }
+
+// motd[] and other array settings are read, rewritten and removed; the rest
+// of the file stays as it was, and a multi-line array counts as one.
+func TestServerCfgArrays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "serverDZ.cfg")
+	src := "hostname = \"X\";\nmotd[] = {\n    \"Welcome\",\n    \"Say \"\"hi\"\"\"\n};\nmotdInterval = 5;\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadServerCfg(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := cfg.GetArray("motd")
+	if !ok || len(got) != 2 || got[0] != "Welcome" || got[1] != `Say "hi"` {
+		t.Fatalf("motd = %q %v", got, ok)
+	}
+	if v, _ := cfg.Get("motdInterval"); v != "5" {
+		t.Fatalf("motdInterval after the array = %q", v)
+	}
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != src {
+		t.Fatalf("untouched save changed the file:\n%s", b)
+	}
+	cfg.SetArray("motd", []string{"One", `Two "2"`})
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.Contains(string(b), `motd[] = {"One", "Two ""2"""};`) || strings.Contains(string(b), "Welcome") || !strings.Contains(string(b), "motdInterval = 5;") {
+		t.Fatalf("SetArray wrote:\n%s", b)
+	}
+	cfg, _ = LoadServerCfg(path)
+	if !cfg.DeleteArray("motd") {
+		t.Fatal("DeleteArray found nothing")
+	}
+	cfg.Save(path)
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "motd[]") {
+		t.Fatalf("DeleteArray left:\n%s", b)
+	}
+}

@@ -129,6 +129,12 @@ func maskComments(src string) string {
 
 // LoadSpawnable parses every live <type> in cfgspawnabletypes.xml.
 func LoadSpawnable(path string) ([]SpawnableType, error) {
+	return spawnableCache.get(path, func() ([]SpawnableType, error) { return loadSpawnable(path) }, cloneSpawnable)
+}
+
+// loadSpawnable parses path (LoadSpawnable keeps the result until the file
+// changes).
+func loadSpawnable(path string) ([]SpawnableType, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -285,6 +291,108 @@ func SaveSpawnableType(path string, st *SpawnableType) error {
 	return writeAtomic(path, []byte(src))
 }
 
+// typeBlockReCI is typeBlockRe with the name matched in any letter case.
+func typeBlockReCI(name string) *regexp.Regexp {
+	return regexp.MustCompile(`(?s)[ \t]*<type\s+name="(?i:` + regexp.QuoteMeta(name) + `)"\s*(?:/>|>.*?</type>)[ \t]*\r?\n?`)
+}
+
+var (
+	reDamageEl   = regexp.MustCompile(`<damage\b[^>]*?(?:/>|>\s*</damage\s*>)`)
+	reDamageLine = regexp.MustCompile(`[ \t]*<damage\b[^>]*?(?:/>|>\s*</damage\s*>)[ \t]*\r?\n?`)
+	reTypeOpen   = regexp.MustCompile(`^[ \t]*<type\b[^>]*?(/?)>`)
+	reFirstTag   = regexp.MustCompile(`(?m)^([ \t]*)<type\b`)
+	reChildTag   = regexp.MustCompile(`(?m)^([ \t]*)<(?:damage|tag|hoarder|cargo|attachments)\b`)
+)
+
+// spawnLayout is how the file indents a <type> and its children, and its
+// line end.
+func spawnLayout(src string) (outer, inner, eol string) {
+	outer, inner, eol = "    ", "        ", "\n"
+	if strings.Contains(src, "\r\n") {
+		eol = "\r\n"
+	}
+	m := maskComments(src)
+	if f := reFirstTag.FindStringSubmatch(m); f != nil {
+		outer = f[1]
+	}
+	if c := reChildTag.FindStringSubmatch(m); c != nil && len(c[1]) > len(outer) {
+		inner = c[1]
+	} else {
+		inner = outer + strings.Repeat(string(outer[len(outer)-1:]), len(outer))
+		if outer == "" {
+			inner = "    "
+		}
+	}
+	return
+}
+
+// SetSpawnableDamage writes the condition of the first live <type> of a name
+// into its own <damage .../> element: everything else in the block — its
+// cargo, attachments, comments and the file's indentation — stays. A type the
+// file does not have yet gets a block of its own, laid out like the others.
+func SetSpawnableDamage(path, name, min, max string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	src := string(data)
+	masked := maskComments(src)
+	el := `<damage min="` + xmlAttr(min) + `" max="` + xmlAttr(max) + `"/>`
+	outer, inner, eol := spawnLayout(src)
+	loc := typeBlockReCI(name).FindStringIndex(masked)
+	if loc == nil {
+		idx := strings.LastIndex(masked, "</spawnabletypes>")
+		if idx < 0 {
+			return fmt.Errorf("cfgspawnabletypes.xml: closing </spawnabletypes> not found")
+		}
+		block := outer + `<type name="` + xmlAttr(name) + `">` + eol + inner + el + eol + outer + "</type>" + eol
+		return writeAtomic(path, []byte(src[:idx]+block+src[idx:]))
+	}
+	block, mb := src[loc[0]:loc[1]], masked[loc[0]:loc[1]]
+	if d := reDamageEl.FindStringIndex(mb); d != nil {
+		block = block[:d[0]] + el + block[d[1]:]
+	} else {
+		o := reTypeOpen.FindStringSubmatchIndex(mb)
+		if o == nil {
+			return fmt.Errorf("cfgspawnabletypes.xml: <type name=%q> not understood", name)
+		}
+		head := block[:o[1]]
+		if o[3] > o[2] { // <type name="X"/>: open it
+			head = strings.TrimSuffix(strings.TrimRight(block[:o[2]], " \t"), "/") + ">"
+			block = head + eol + inner + el + eol + outer + "</type>" + block[o[1]:]
+		} else {
+			block = head + eol + inner + el + block[o[1]:]
+		}
+	}
+	return writeAtomic(path, []byte(src[:loc[0]]+block+src[loc[1]:]))
+}
+
+// ClearSpawnableDamage removes the <damage .../> of the first live <type> of
+// a name; a block left with nothing else in it goes (only that block).
+func ClearSpawnableDamage(path, name string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	src := string(data)
+	masked := maskComments(src)
+	loc := typeBlockReCI(name).FindStringIndex(masked)
+	if loc == nil {
+		return nil
+	}
+	block, mb := src[loc[0]:loc[1]], masked[loc[0]:loc[1]]
+	d := reDamageLine.FindStringIndex(mb)
+	if d == nil {
+		return nil
+	}
+	block, mb = block[:d[0]]+block[d[1]:], mb[:d[0]]+mb[d[1]:]
+	// Nothing left but the <type> tags (and comments): the block goes.
+	if strings.Count(mb, "<") <= 2 {
+		block = ""
+	}
+	return writeAtomic(path, []byte(src[:loc[0]]+block+src[loc[1]:]))
+}
+
 // DeleteSpawnableType removes every live <type> block with this name and
 // returns how many were removed. Commented-out blocks are left alone: an admin
 // who disabled an entry by commenting it out did not ask for it to be erased.
@@ -311,5 +419,6 @@ func writeAtomic(path string, data []byte) error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
+	defer forgetParsed(path)
 	return os.Rename(tmp, path)
 }

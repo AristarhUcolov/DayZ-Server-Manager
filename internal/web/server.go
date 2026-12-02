@@ -441,6 +441,9 @@ func (s *Server) startInstance(ctx context.Context, inst *instance) {
 	// The Steam Workshop mod source: SteamCMD updates for the auto-update,
 	// and the source folder kept on the panel's SteamCMD.
 	inst.h.app.SetWorkshopHooks(inst.h.workshopHooks())
+	// The DayZ server's own updates: the restart window and the check loop.
+	inst.h.app.SetServerUpdateHooks(inst.h.serverUpdateHooks())
+	warmServerKnows(inst.h.app.ServerDir)
 	inst.h.syncSteamCMDSource()
 	h := inst.h
 	lg := h.app.Log
@@ -449,12 +452,27 @@ func (s *Server) startInstance(ctx context.Context, inst *instance) {
 	go util.SafeLoop(lg, "auto backup loop", func() { h.autoBackupLoop(ictx) })
 	// 30s CPU/RAM/players sampler for the dashboard performance charts.
 	go util.SafeLoop(lg, "metrics sampler", func() { h.metricsSampler(ictx) })
+	go util.SafeLoop(lg, "discord daily summary", func() { h.dailySummaryLoop(ictx) })
+	// The arena's rounds (and its kills, which the admin log does not see)
+	// for Discord.
+	go util.SafeLoop(lg, "arena results", func() { h.arenaWatchLoop(ictx) })
 	// Keep the player DB ingesting ADM lines even with no page open.
 	go util.SafeLoop(lg, "players ingest loop", func() { h.playersIngestLoop(ictx) })
 	// Chat archive writer.
 	go util.SafeLoop(lg, "chat archive writer", func() { h.chat.run(ictx) })
 	// Timed bans end on time (DayZ's ban.txt has no expiry of its own).
 	go util.SafeLoop(lg, "ban expiry loop", func() { h.bansExpiryLoop(ictx) })
+	// Warm-up: the mission's files parsed and validated once in the
+	// background shortly after start, so the Validator, Health and the loot
+	// pages open at once instead of parsing every XML on the first visit.
+	go util.SafeGo(lg, "warm-up", func() {
+		select {
+		case <-ictx.Done():
+			return
+		case <-time.After(20 * time.Second):
+		}
+		_, _, _ = h.runValidation(h.validatorOptions(), false)
+	})
 }
 
 func (s *Server) Start(ctx context.Context) error {

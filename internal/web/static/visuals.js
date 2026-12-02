@@ -2,10 +2,9 @@
 //
 // Pictures for settings that are easier seen than read: the Gameplay page's
 // interface options (the hit indicator, the 2D or 3D map, the glow around a
-// player at night) picked from drawings, and the Globals page's main numbers
-// as sliders over a picture of what they do (infected and animals on the map,
-// the condition loot spawns in, how far away infected appear, the logout
-// timer, how often a base flag needs raising). All drawings are our own.
+// player at night) picked from drawings, and the Server page's gameplay
+// settings. The Globals page's guided cards are in globalsviz.js. All
+// drawings are our own.
 
 // gpPicker shows a setting's values as pictures to pick from (the night
 // lighting picker's look): options [{ v, art() → svg, title, sub }].
@@ -120,128 +119,8 @@ function gpLightPicker(cur, onPick, disabled) {
 
 // ------------------------------------------------------------------ Globals
 
-// Deterministic spots for drawn figures (x, ground y, scale), back to front.
-const GL_SPOTS = [
-  [22, 58, .55], [46, 57, .5], [70, 58, .55], [96, 56, .5], [122, 57, .55], [146, 58, .5],
-  [12, 66, .7], [36, 67, .72], [60, 66, .7], [86, 68, .72], [110, 66, .7], [136, 67, .72],
-  [26, 78, .9], [52, 80, .92], [78, 79, .9], [104, 80, .92], [128, 78, .9], [150, 80, .92],
-  [8, 86, 1.05], [40, 88, 1.05], [92, 88, 1.08], [118, 87, 1.05], [64, 89, 1.08], [144, 88, 1.05],
-];
+// An infected, drawn (the Server page's crosshair picture).
 const glZombie = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})" fill="#5c7a4c" stroke="#2c3b24" stroke-width=".6"><circle cx="0" cy="-19" r="3.4"/><path d="M-3.5 -15 h7 l1.5 9 h-2.2 l-.6 9 h-2.4 l-.4 -7 -.4 7 h-2.4 l-.6 -9 h-2.2 Z"/><path d="M3.4 -14 l8 2.5 -.8 1.8 -7.4 -1.6 Z M-3.4 -14 l7 4.5 -.8 1.6 -6.6 -3.6 Z"/></g>`;
-const glDeer = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})" fill="#8a6644"><ellipse cx="0" cy="-10" rx="9" ry="4.4"/><path d="M6 -12 l4 -8 2.4 .4 -3 8.6 Z"/><ellipse cx="11.6" cy="-20" rx="3" ry="2"/><path d="M-7 -7 v8 h1.6 v-7 Z M-3 -7 v8 h1.6 v-7 Z M3 -7 v8 h1.6 v-7 Z M6.6 -7 v8 h1.6 v-7 Z"/><path d="M11 -22 l-2 -6 M12.5 -22 l2.6 -5.4" stroke="#8a6644" stroke-width="1.1" fill="none"/></g>`;
-
-function glSky(top, bottom, id, inner) {
-  return `<svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <defs><linearGradient id="gls${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient></defs>
-  <rect width="160" height="90" fill="url(#gls${id})"/>
-  <path d="M0 56 Q40 46 80 53 T160 50 V90 H0 Z" fill="#43583a"/>
-  <path d="M0 68 Q50 60 100 66 T160 64 V90 H0 Z" fill="#37492f"/>
-  ${inner}
-</svg>`;
-}
-
-// The DayZ condition a damage value (0 pristine … 1 ruined) spawns in.
-const GL_COND = [[0.3, 'loadout.cond.pristine', '#3ecf8e'], [0.5, 'loadout.cond.worn', '#a3d65c'], [0.7, 'loadout.cond.damaged', '#f5b740'], [0.9999, 'loadout.cond.badly', '#f08a3c'], [Infinity, 'gl.vis.ruined', '#e5484d']];
-const glCond = (d) => GL_COND.find(c => d < c[0]) || GL_COND[GL_COND.length - 1];
-
-// The tiles: which variables each one moves, the slider ranges, the picture
-// and the sentence under it. A slider can show another unit than the file
-// (the flag in days, the file in seconds) through in/out.
-const GL_TILES = [
-  { id: 'zombies', vars: [{ name: 'ZombieMaxCount', min: 0, max: 3000, step: 50 }],
-    draw: ([v]) => glSky('#2b3350', '#7d6a6a', 'z', GL_SPOTS.slice(0, Math.max(0, Math.min(GL_SPOTS.length, Math.round(v / 1000 * 10)))).map(([x, y, s]) => glZombie(x, y, s)).join('')),
-    say: ([v]) => tn('gl.vis.zombies', { n: Math.round(v) }) },
-  { id: 'animals', vars: [{ name: 'AnimalMaxCount', min: 0, max: 800, step: 10 }],
-    draw: ([v]) => glSky('#7fb0d8', '#d6e6c2', 'a', GL_SPOTS.slice(0, Math.max(0, Math.min(GL_SPOTS.length, Math.round(v / 200 * 5)))).map(([x, y, s]) => glDeer(x, y, s)).join('')),
-    say: ([v]) => tn('gl.vis.animals', { n: Math.round(v) }) },
-  { id: 'loot', vars: [{ name: 'LootDamageMin', min: 0, max: 1, step: 0.01 }, { name: 'LootDamageMax', min: 0, max: 1, step: 0.01 }],
-    draw: ([lo, hi]) => {
-      const a = Math.min(lo, hi), b = Math.max(lo, hi), X = (d) => 10 + 140 * Math.max(0, Math.min(1, d));
-      let zones = '', prev = 0;
-      for (const [to, , col] of GL_COND) { const end = Math.min(1, to); zones += `<rect x="${X(prev)}" y="46" width="${Math.max(0, X(end) - X(prev))}" height="14" fill="${col}" opacity=".85"/>`; prev = end; if (end >= 1) break; }
-      return `<svg viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#1b2130"/>
-        ${zones}<rect x="${X(1) - 2}" y="46" width="4" height="14" fill="#e5484d"/>
-        <rect x="${X(a)}" y="40" width="${Math.max(2, X(b) - X(a))}" height="26" rx="3" fill="none" stroke="#fff" stroke-width="2"/>
-        <path d="M${X(a)} 34 v-8 M${X(b)} 34 v-8" stroke="#fff" stroke-width="1.4"/>
-        <g fill="#c7cfdd" font-size="8" font-family="sans-serif"><text x="10" y="78">0</text><text x="146" y="78">1</text></g>
-        <path d="M58 14 h44 v14 h-44 Z" fill="#c9a96e" stroke="#7d6640"/><path d="M62 14 q18 -8 36 0" stroke="#7d6640" fill="none"/></svg>`;
-    },
-    say: ([lo, hi]) => t('gl.vis.loot').replace('{from}', t(glCond(Math.min(lo, hi))[1])).replace('{to}', t(glCond(Math.max(lo, hi))[1])) },
-  { id: 'dist', vars: [{ name: 'ZoneSpawnDist', min: 50, max: 1000, step: 10 }],
-    draw: ([v]) => {
-      const r = 8 + Math.max(0, Math.min(1, v / 1000)) * 34;
-      const dots = [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a = i / 8 * Math.PI * 2 + .3; return `<circle cx="${(80 + Math.cos(a) * r).toFixed(1)}" cy="${(45 + Math.sin(a) * r).toFixed(1)}" r="2.6" fill="#7da35f"/>`; }).join('');
-      return `<svg viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#3f5634"/>
-        <path d="M0 20 Q40 30 70 18 T160 26 M0 70 Q50 60 90 74 T160 64" stroke="#55703f" stroke-width="6" fill="none"/>
-        <circle cx="80" cy="45" r="${r.toFixed(1)}" fill="rgba(255,255,255,.06)" stroke="#fff" stroke-width="1.2" stroke-dasharray="4 3"/>
-        ${dots}<circle cx="80" cy="45" r="4" fill="#fff"/></svg>`;
-    },
-    say: ([v]) => t('gl.vis.dist').replace('{m}', Math.round(v)) },
-  { id: 'logout', vars: [{ name: 'TimeLogout', min: 0, max: 120, step: 1 }],
-    draw: ([v]) => {
-      const f = Math.max(0, Math.min(1, v / 60)), a = f * Math.PI * 2 - Math.PI / 2;
-      const big = f > 0.5 ? 1 : 0, x = 80 + Math.cos(a) * 26, y = 45 + Math.sin(a) * 26;
-      const arc = f >= 0.999 ? '<circle cx="80" cy="45" r="26" fill="none" stroke="#ff9a52" stroke-width="6"/>'
-        : f <= 0 ? '' : `<path d="M80 19 A26 26 0 ${big} 1 ${x.toFixed(1)} ${y.toFixed(1)}" stroke="#ff9a52" stroke-width="6" fill="none"/>`;
-      return `<svg viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#1b2130"/>
-        <circle cx="80" cy="45" r="26" fill="#252d3f" stroke="#3a445c" stroke-width="6"/>${arc}
-        <path d="M80 45 V28 M80 45 L91 51" stroke="#e8ecf4" stroke-width="2.4" stroke-linecap="round"/>
-        <g fill="#56607a"><circle cx="128" cy="40" r="5"/><path d="M122 46 h12 l2 18 h-5 l-1 14 h-4 l-1 -10 -1 10 h-4 l-1 -14 h-5 Z"/></g>
-        <path d="M20 30 h14 v34 h-14 Z" fill="none" stroke="#56607a" stroke-width="2"/><path d="M34 47 h10 m-4 -4 l4 4 -4 4" stroke="#56607a" stroke-width="2" fill="none"/></svg>`;
-    },
-    say: ([v]) => t('gl.vis.logout').replace('{t}', v > 0 ? fmtLifetime(v) : '0') },
-  { id: 'flag', vars: [{ name: 'FlagRefreshFrequency', min: 1, max: 30, step: 1, in: (s) => Math.round(s / 86400), out: (d) => String(d * 86400) }],
-    draw: ([v]) => {
-      const days = Math.max(1, Math.round(v / 86400)), h = Math.max(10, 50 - Math.min(30, days) * 1.2);
-      return glSky('#7fb0d8', '#d6e6c2', 'f', `<path d="M112 82 V${h - 4}" stroke="#d8d8d8" stroke-width="3"/>
-        <path d="M113 ${h} h30 l-6 8 6 8 h-30 Z" fill="#c0392b"/>
-        <path d="M44 82 h46 v-18 l-23 -14 -23 14 Z" fill="#7d6640" stroke="#4f3f27"/>`);
-    },
-    say: ([v]) => t('gl.vis.flag').replace('{t}', fmtLifetime(v)) },
-];
-
-// glVisuals builds the Globals page's picture tiles over its rows ({name,
-// read(), set(), paint()}); changed() after a slider moves. The returned
-// paint() redraws everything (after typing in a row, a reset, a discard).
-function glVisuals(rows, changed, disabled, label) {
-  const byName = new Map(rows.map(r => [r.name, r]));
-  const tiles = [];
-  for (const def of GL_TILES) {
-    const rs = def.vars.map(v => byName.get(v.name));
-    if (rs.some(r => !r)) continue;
-    const art = h('div', { class: 'gl-vis-art' });
-    const say = h('p', { class: 'gl-vis-say' });
-    const vals = () => rs.map(r => parseFloat(String(r.read()).replace(',', '.')) || 0);
-    const sliders = def.vars.map((v, i) => {
-      const r = rs[i];
-      const s = h('input', { type: 'range', class: 'wslider', min: String(v.min), max: String(v.max), step: String(v.step), disabled, 'aria-label': label(v.name) });
-      s.oninput = () => {
-        const x = Number(s.value);
-        r.set(v.out ? v.out(x) : (v.step < 1 ? x.toFixed(2) : String(x)));
-        r.paint();
-        changed();
-      };
-      return { s, v, r };
-    });
-    const paint = () => {
-      const x = vals();
-      for (const sl of sliders) {
-        const raw = parseFloat(String(sl.r.read()).replace(',', '.')) || 0;
-        const val = sl.v.in ? sl.v.in(raw) : raw;
-        sl.s.value = String(val);
-        sl.s.style.setProperty('--val', ((Math.max(sl.v.min, Math.min(sl.v.max, val)) - sl.v.min) / (sl.v.max - sl.v.min) * 100) + '%');
-      }
-      art.innerHTML = def.draw(x);
-      say.textContent = def.say(x);
-    };
-    paint();
-    tiles.push({ paint, el: h('div', { class: 'gl-vis-tile' }, [
-      art, say,
-      ...sliders.map(sl => h('label', { class: 'gl-vis-sl' }, [h('span', { text: label(sl.v.name) }), sl.s])),
-    ]) });
-  }
-  return { el: h('div', { class: 'gl-vis' }, tiles.map(x => x.el)), paint: () => tiles.forEach(x => x.paint()), count: tiles.length };
-}
 
 // ------------------------------------------------------------- Server page
 
@@ -460,7 +339,21 @@ function srvVisuals(card, groupId, section, gameplayOn) {
   }
   if (!box.childElementCount) return;
   const title = section.querySelector('.cfg-group-title');
-  if (title) title.after(box); else section.prepend(box);
+  // The group's cfggameplay.json note stays on top, full width.
+  const note = section.querySelector(':scope > .cfg-override-note');
+  const anchor = note || title;
+  if (anchor) anchor.after(box); else section.prepend(box);
+  // A picture tile (voice, login queue) stands beside the group's own
+  // fields, not alone on a row of its own with the fields below it.
+  const tile = box.querySelector(':scope > .srv-vis-tile');
+  const rest = [...section.children].filter(el => el !== box && el !== title && el !== note);
+  if (tile && rest.some(el => !el.classList.contains('cfg-hidden'))) {
+    const fields = h('div', { class: 'srv-vis-fields' });
+    const side = h('div', { class: 'srv-vis-side' }, [tile, fields]);
+    box.after(side);
+    fields.append(...rest);
+    if (!box.childElementCount) box.remove();
+  }
 }
 
 // ----------------------------------------------------------- Gameplay page
@@ -469,13 +362,24 @@ function srvVisuals(card, groupId, section, gameplayOn) {
 // as a band over the months; read() returns [min[12], max[12]] at draw time.
 function gpTempChart(read, months) {
   const el = h('div', { class: 'gp-temps', 'data-gpvis': '1' });
+  // Drawn at the width it has, so the labels keep their size on a phone.
+  let drawnW = 0;
+  if (typeof ResizeObserver === 'function') {
+    let tmr = 0;
+    new ResizeObserver(() => {
+      clearTimeout(tmr);
+      tmr = setTimeout(() => { if (el.isConnected && Math.abs(el.clientWidth - drawnW) > 24) el._redraw(); }, 80);
+    }).observe(el);
+  }
   el._redraw = () => {
     const [lo, hi] = read();
     if (!Array.isArray(lo) || !Array.isArray(hi) || lo.length < 12 || hi.length < 12) { el.replaceChildren(); return; }
     const all = [...lo, ...hi].map(Number).filter(Number.isFinite);
     if (!all.length) { el.replaceChildren(); return; }
     const top = Math.ceil((Math.max(...all) + 3) / 5) * 5, bot = Math.floor((Math.min(...all) - 3) / 5) * 5;
-    const W = 900, H = 200, L = 38, R = 10, T = 12, B = 28;
+    drawnW = el.clientWidth;
+    const W = drawnW > 100 ? Math.max(300, drawnW - 26) : 900, H = W < 560 ? 190 : 200, L = 38, R = 10, T = 12, B = 28;
+    const every = W < 420 ? 3 : W < 640 ? 2 : 1; // month names that fit
     const X = (i) => L + (W - L - R) * (i + 0.5) / 12;
     const Y = (v) => T + (H - T - B) * (top - v) / Math.max(1, top - bot);
     let grid = '';
@@ -487,7 +391,7 @@ function gpTempChart(read, months) {
     const band = line(hi) + ' ' + lo.map((v, i) => `L${X(11 - i).toFixed(1)} ${Y(Number(lo[11 - i])).toFixed(1)}`).join(' ') + ' Z';
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const dots = (arr, cls) => arr.map((v, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(Number(v)).toFixed(1)}" r="3" class="${cls}"><title>${esc(months[i])}: ${esc(v)}°C</title></circle>`).join('');
-    const labels = months.map((m, i) => `<text x="${X(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="gpt-ax">${esc(m)}</text>`).join('');
+    const labels = months.map((m, i) => i % every ? '' : `<text x="${X(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="gpt-ax">${esc(m)}</text>`).join('');
     el.innerHTML = `<div class="gp-temps-head"><b>${esc(t('gp.vis.temps'))}</b>
       <span class="gp-temps-leg"><i class="hi"></i>${esc(t('gp.environmentMaxTemps'))}</span>
       <span class="gp-temps-leg"><i class="lo"></i>${esc(t('gp.environmentMinTemps'))}</span></div>

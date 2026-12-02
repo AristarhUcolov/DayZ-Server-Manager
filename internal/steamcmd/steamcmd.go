@@ -159,28 +159,43 @@ func (t *Tool) Login(ctx context.Context, user, pass, code string) LoginResult {
 	args = append(args, "+quit")
 	out, _, err := t.Run(ctx, 5*time.Minute, args...)
 	r := ParseLogin(out)
+	if errors.Is(err, ErrNeed32bit) {
+		r.OK, r.Reason, r.Detail = false, "lib32", ""
+		return r
+	}
 	if err != nil && !r.OK && r.Reason == "" {
 		r.Reason = "timeout"
 		if !errors.Is(err, context.DeadlineExceeded) {
 			r.Reason, r.Detail = "unknown", err.Error()
 		}
 	}
+	if pass == "" && r.Reason == "password" {
+		// No password was given: SteamCMD has no (valid) saved login for
+		// this account — not a wrong password.
+		r.Reason = "nocache"
+	}
 	return r
 }
 
 // Forget removes SteamCMD's saved login, so the next sign-in asks for the
-// password again.
+// password again — from every place SavedLogin reads it (on Linux some builds
+// keep it under ~/Steam or ~/.steam/steam), or a sign-out could leave a token
+// the next check signs in with.
 func (t *Tool) Forget() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, name := range []string{"config.vdf", "loginusers.vdf"} {
-		if err := os.Remove(filepath.Join(t.Dir, "config", name)); err != nil && !os.IsNotExist(err) {
-			return err
+		for _, p := range t.steamFiles("config", name) {
+			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
 	}
-	matches, _ := filepath.Glob(filepath.Join(t.Dir, "ssfn*"))
-	for _, m := range matches {
-		_ = os.Remove(m)
+	for _, dir := range t.steamFiles() {
+		matches, _ := filepath.Glob(filepath.Join(dir, "ssfn*"))
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
 	}
 	return nil
 }
@@ -208,14 +223,29 @@ func (t *Tool) SavedLogin(user string) bool {
 // configFiles are where SteamCMD may keep config.vdf: its own folder, and on
 // Linux the Steam folder in the home directory some builds use.
 func (t *Tool) configFiles() []string {
-	out := []string{filepath.Join(t.Dir, "config", "config.vdf")}
+	return t.steamFiles("config", "config.vdf")
+}
+
+// steamFiles are the places SteamCMD may keep one of its files: its own
+// folder and, on Linux, the Steam folders in the home directory.
+func (t *Tool) steamFiles(parts ...string) []string {
+	out := []string{filepath.Join(append([]string{t.Dir}, parts...)...)}
 	if runtime.GOOS != "windows" {
-		if home, err := os.UserHomeDir(); err == nil {
-			out = append(out, filepath.Join(home, "Steam", "config", "config.vdf"),
-				filepath.Join(home, ".steam", "steam", "config", "config.vdf"))
-		}
+		home := t.home()
+		out = append(out, filepath.Join(append([]string{home, "Steam"}, parts...)...),
+			filepath.Join(append([]string{home, ".steam", "steam"}, parts...)...))
 	}
 	return out
+}
+
+// home is the home directory SteamCMD runs with on Linux: the user's, or
+// SteamCMD's own folder for a service started without one — it keeps
+// ~/.steam there and could not start at all with HOME unset or "/".
+func (t *Tool) home() string {
+	if h, err := os.UserHomeDir(); err == nil && h != "" && h != "/" {
+		return h
+	}
+	return t.Dir
 }
 
 func savedLoginIn(cfg, user string, sentry bool) bool {
@@ -231,20 +261,44 @@ func savedLoginIn(cfg, user string, sentry bool) bool {
 }
 
 var (
-	reLoginOK   = regexp.MustCompile(`(?i)(Logging in user .*\.\.\.OK|Waiting for user info\.\.\.OK)`)
-	reFailed    = regexp.MustCompile(`(?i)FAILED[ :]*\(([^)]+)\)`)
-	reMobile    = regexp.MustCompile(`(?i)confirm the login in the Steam Mobile app`)
-	reGuard     = regexp.MustCompile(`(?i)(Steam Guard code|has not been authenticated for your account using Steam Guard|Account Logon Denied)`)
-	re2FA       = regexp.MustCompile(`(?i)(Two-factor code:|Mobile Authenticator|Need Two Factor)`)
-	reNoCache   = regexp.MustCompile(`(?i)(cached credentials|NoPromptForPassword|No password)`)
+	// After CleanOutput: "Logging in user 'x' [U:1:…] to Steam Public...OK",
+	// "Waiting for user info...OK" (the OK may come after a space).
+	reLoginOK = regexp.MustCompile(`(?i)(Logging in user [^\n]*\.\.\.\s*OK|Waiting for user info\.\.\.\s*OK|Logged in OK)`)
+	// SteamCMD writes a failed login in capitals ("...FAILED (Invalid
+	// Password)", "FAILED login with result code …"); a failed download is
+	// "ERROR! Download item 1 failed (Failure)" — lower case, and no login
+	// problem.
+	reFailed = regexp.MustCompile(`FAILED(?: login with result code\s*([^\n(]+)|[ :]*\(([^)]+)\))`)
+	reMobile = regexp.MustCompile(`(?i)confirm the login in the Steam Mobile app`)
+	reGuard  = regexp.MustCompile(`(?i)(Steam Guard code|has not been authenticated for your account using Steam Guard|Account Logon Denied)`)
+	re2FA    = regexp.MustCompile(`(?i)(Two-factor code:|Mobile Authenticator|Need Two Factor)`)
+	// The saved login is gone: not "Logging in using cached credentials",
+	// which is what a working saved login prints.
+	reNoCache   = regexp.MustCompile(`(?i)(cached credentials not found|no cached credentials|not found in cache|password[^\n]*(required|not (given|set|provided|specified))|no password)`)
 	reDownOK    = regexp.MustCompile(`(?i)Success\. Downloaded item (\d+) to "([^"]+)"(?: \((\d+) bytes\))?`)
 	reDownFail  = regexp.MustCompile(`(?i)ERROR! Download item (\d+) failed \(([^)]+)\)`)
 	reDownTime  = regexp.MustCompile(`(?i)ERROR! Timeout downloading item (\d+)`)
-	reLoginLine = regexp.MustCompile(`(?i)Logging in user[^\r\n]*`)
+	reLoginLine = regexp.MustCompile(`(?i)Logging in user[^\n]*`)
+
+	// Terminal escapes: colour codes (CSI), titles (OSC) and the rest.
+	reANSI = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]`)
 )
 
-// ParseLogin reads a login run's output.
+// CleanOutput makes SteamCMD's output plain text. On Linux it colours its
+// lines with terminal escapes even into a pipe ("...\x1b[0mOK"), which hid a
+// successful login from the parser; progress lines end in a bare \r.
+func CleanOutput(s string) string {
+	if strings.IndexByte(s, 0x1b) >= 0 {
+		s = reANSI.ReplaceAllString(s, "")
+	}
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return s
+}
+
+// ParseLogin reads a login run's output (raw or cleaned).
 func ParseLogin(out string) LoginResult {
+	out = CleanOutput(out)
 	var r LoginResult
 	r.Mobile = reMobile.MatchString(out)
 	if m := reLoginLine.FindString(out); m != "" {
@@ -257,7 +311,7 @@ func ParseLogin(out string) LoginResult {
 	}
 	reason := ""
 	if fail != nil {
-		reason = strings.TrimSpace(fail[1])
+		reason = strings.TrimSpace(fail[1] + fail[2])
 		r.Detail = reason
 	}
 	low := strings.ToLower(reason)
@@ -299,6 +353,7 @@ type ItemResult struct {
 // ParseDownloads reads a download run's per-item results; ids without a
 // result line get errNoResult.
 func ParseDownloads(out string, ids []string) []ItemResult {
+	out = CleanOutput(out)
 	got := map[string]ItemResult{}
 	for _, m := range reDownOK.FindAllStringSubmatch(out, -1) {
 		r := ItemResult{ID: m[1], OK: true, Path: m[2]}
@@ -380,7 +435,14 @@ func (t *Tool) downloadOnce(ctx context.Context, user string, ids []string) ([]I
 	args = append(args, "+quit")
 	out, _, err := t.Run(ctx, 3*time.Hour, args...)
 	lr := ParseLogin(out)
-	if !lr.OK && lr.Reason == "" && lr.Need == "" && !reDownOK.MatchString(out) {
+	if reDownOK.MatchString(out) {
+		// Something downloaded: the login worked, whatever it printed.
+		lr.OK, lr.Reason, lr.Need = true, "", ""
+	}
+	if errors.Is(err, ErrNeed32bit) {
+		lr.OK, lr.Reason = false, "lib32"
+	}
+	if !lr.OK && lr.Reason == "" && lr.Need == "" {
 		lr.Reason = "unknown"
 	}
 	res := ParseDownloads(out, ids)
@@ -411,6 +473,9 @@ func (t *Tool) runLocked(ctx context.Context, timeout time.Duration, args ...str
 	defer cancel()
 	cmd := exec.CommandContext(cctx, t.Exe(), args...)
 	cmd.Dir = t.Dir
+	if runtime.GOOS != "windows" && t.home() == t.Dir {
+		cmd.Env = append(os.Environ(), "HOME="+t.Dir)
+	}
 	util.HideWindow(cmd)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
@@ -420,27 +485,116 @@ func (t *Tool) runLocked(ctx context.Context, timeout time.Duration, args ...str
 	if cmd.ProcessState != nil {
 		code = cmd.ProcessState.ExitCode()
 	}
+	out := CleanOutput(buf.String())
 	if cctx.Err() != nil {
-		return buf.String(), code, cctx.Err()
+		return out, code, cctx.Err()
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		err = nil // a non-zero exit is reported by the output, not as a failure to run
 	}
-	return buf.String(), code, err
+	if e := missingLibs(out); e != nil {
+		return out, code, e
+	}
+	return out, code, err
+}
+
+// ErrNeed32bit: SteamCMD is a 32-bit program; a 64-bit Linux without the
+// 32-bit C libraries cannot start it (Debian/Ubuntu: lib32gcc-s1).
+var ErrNeed32bit = errors.New("SteamCMD needs the 32-bit libraries: install lib32gcc-s1 (Debian/Ubuntu: sudo apt install lib32gcc-s1)")
+
+// missingLibs tells a SteamCMD that could not start at all on Linux.
+func missingLibs(out string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	if needs32bit(out) {
+		return ErrNeed32bit
+	}
+	return nil
+}
+
+func needs32bit(out string) bool {
+	// Line by line: a normal run prints "No such file or directory" too
+	// (for steamservice.so, harmless).
+	for _, l := range strings.Split(strings.ToLower(out), "\n") {
+		if strings.Contains(l, "error while loading shared libraries") ||
+			(strings.Contains(l, "linux32/steamcmd") && strings.Contains(l, "no such file or directory")) {
+			return true
+		}
+	}
+	return false
+}
+
+// logPath is the console log SteamCMD writes now (on Linux some builds keep
+// it under the home folder): the newest of the places it may be.
+func (t *Tool) logPath() string {
+	path, newest := t.ConsoleLog(), time.Time{}
+	for _, p := range t.steamFiles("logs", "console_log.txt") {
+		if st, err := os.Stat(p); err == nil && st.ModTime().After(newest) {
+			path, newest = p, st.ModTime()
+		}
+	}
+	return path
+}
+
+// LogSize is the console log's size now: where the next run's lines begin.
+func (t *Tool) LogSize() int64 {
+	st, err := os.Stat(t.logPath())
+	if err != nil {
+		return 0
+	}
+	return st.Size()
+}
+
+// LogSince returns the last n lines SteamCMD logged after offset (a log
+// that started anew — smaller than the offset — is read from its start).
+func (t *Tool) LogSince(off int64, n int) []string {
+	f, err := os.Open(t.logPath())
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	if st.Size() < off {
+		off = 0
+	}
+	if st.Size()-off > 64<<10 {
+		off = st.Size() - 64<<10
+	}
+	if _, err := f.Seek(off, io.SeekStart); err != nil {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, l := range strings.Split(CleanOutput(string(data)), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	if len(out) > n {
+		out = out[len(out)-n:]
+	}
+	return out
 }
 
 // LogTail returns the last lines of SteamCMD's console log (what it is
 // doing right now — its stdout arrives only at the end).
 func (t *Tool) LogTail(n int) []string {
-	data, err := os.ReadFile(t.ConsoleLog())
+	data, err := os.ReadFile(t.logPath())
 	if err != nil {
 		return nil
 	}
 	if len(data) > 64<<10 {
 		data = data[len(data)-64<<10:]
 	}
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r", "\n"), "\n")
+	lines := strings.Split(CleanOutput(string(data)), "\n")
 	var out []string
 	for _, l := range lines {
 		if l = strings.TrimSpace(l); l != "" {

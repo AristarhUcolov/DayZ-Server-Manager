@@ -25,6 +25,7 @@ import (
 	"dayzmanager/internal/admlog"
 	dzlogs "dayzmanager/internal/logs"
 	"dayzmanager/internal/mods"
+	"dayzmanager/internal/rcon"
 	"dayzmanager/internal/util"
 )
 
@@ -226,6 +227,20 @@ func (h *handlers) dashboardMetrics(w http.ResponseWriter, r *http.Request) {
 		if events, err := admlog.Recent(admPath, 20, "", ""); err == nil {
 			out["recentAdm"] = events
 		}
+	}
+	// The players' latest chat beside them (modern DayZ writes no chat into
+	// the .ADM; the panel keeps what the RCon stream delivers).
+	if h.chat != nil {
+		var chat []rcon.ChatMsg
+		for _, m := range h.chat.recent(40) {
+			if m.Source == rcon.ChatFromPlayer && time.Since(time.UnixMilli(m.At)) < 7*24*time.Hour {
+				chat = append(chat, m)
+			}
+		}
+		if len(chat) > 6 {
+			chat = chat[len(chat)-6:]
+		}
+		out["recentChat"] = chat
 	}
 
 	writeJSON(w, out)

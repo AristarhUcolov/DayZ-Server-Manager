@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"dayzmanager/internal/config"
 	"dayzmanager/internal/util"
 )
 
@@ -371,6 +372,7 @@ func (c *Controller) StartAutoRestartLoop() {
 	go util.SafeLoop(c.log, "announcement loop", func() { c.scheduledAnnounceLoop(stop) })
 	go util.SafeLoop(c.log, "interval announcement loop", func() { c.intervalAnnounceLoop(stop) })
 	go util.SafeLoop(c.log, "mod update check loop", func() { c.modUpdateCheckLoop(stop) })
+	go util.SafeLoop(c.log, "server update check loop", func() { c.serverUpdateCheckLoop(stop) })
 	go util.SafeLoop(c.log, "memory restart loop", func() { c.memRestartLoop(stop) })
 }
 
@@ -571,6 +573,54 @@ func (c *Controller) modUpdateCheckLoop(stop <-chan struct{}) {
 		c.log.Printf("mod update available — updating and restarting")
 		c.forceModUpdate.Store(true)
 		go util.SafeGo(c.log, "mod update restart", func() { c.restartSoon("modupdate") })
+	}
+}
+
+// serverUpdateCheckLoop asks Steam for a new DayZ server build on the
+// configured cadence (notify and auto modes; the hook tells the admin about a
+// new one). In auto mode a running server then restarts with the usual
+// countdown and the update runs in its down-window (beforeRestart). A stopped
+// server is only told about: the admin stopped it, the admin starts it.
+func (c *Controller) serverUpdateCheckLoop(stop <-chan struct{}) {
+	var lastCheck time.Time
+	first := true
+	for {
+		wait := time.Minute
+		if first {
+			wait = 2 * time.Minute // the panel has just started: let it settle
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(wait):
+		}
+		first = false
+		s := c.schedSnapshot()
+		if s.serverUpdateMode == config.ServerUpdateOff || c.ServerUpdateAvailable == nil {
+			continue
+		}
+		every := s.serverUpdateEvery
+		if every < 10 {
+			every = 10
+		}
+		if time.Since(lastCheck) < time.Duration(every)*time.Minute {
+			continue
+		}
+		lastCheck = time.Now()
+		avail, err := c.ServerUpdateAvailable()
+		if err != nil {
+			c.log.Printf("server update check: %v", err)
+			continue
+		}
+		if !avail || s.serverUpdateMode != config.ServerUpdateAuto {
+			continue
+		}
+		if !c.IsRunning() || c.loopPaused.Load() || c.restarting.Load() {
+			continue
+		}
+		c.log.Printf("DayZ server update available — updating in a restart")
+		c.forceServerUpdate.Store(true)
+		go util.SafeGo(c.log, "server update restart", func() { c.restartSoon("serverupdate") })
 	}
 }
 

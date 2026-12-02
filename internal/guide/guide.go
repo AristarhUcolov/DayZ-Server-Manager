@@ -57,13 +57,17 @@ type chapterSpec struct {
 // specs defines the chapter order and everything non-translatable about them.
 var specs = []chapterSpec{
 	{ID: "start", Icon: "i-dashboard", Shot: "dashboard", Routes: []string{"", "settings", "dashboard"}},
+	{ID: "install", Icon: "i-download", Shot: "serverupdate", Routes: []string{"serverupdate", "serverupdate", "serverupdate"}},
 	{ID: "mods", Icon: "i-mods", Shot: "mods", Routes: []string{"", "mods", "", ""}},
 	{ID: "economy", Icon: "i-types", Shot: "types", Routes: []string{"types", "", "", ""}},
 	{ID: "presets", Icon: "i-economy", Shot: "economy", Routes: []string{"economy", "economy", "randompresets"}},
+	{ID: "rules", Icon: "i-globals", Shot: "globals", Routes: []string{"globals", "globals", "gameplay"}},
 	{ID: "attachments", Icon: "i-attach", Shot: "attachments", Routes: []string{"attachments", "", ""}},
 	{ID: "loadout", Icon: "i-loadout", Shot: "loadout", Routes: []string{"loadout", "", ""}},
-	{ID: "rcon", Icon: "i-rcon", Shot: "players", Routes: []string{"rcon", "", "settings/restarts"}},
+	{ID: "rcon", Icon: "i-rcon", Shot: "rcon", Routes: []string{"rcon", "", "messages"}},
+	{ID: "messages", Icon: "i-messages", Shot: "messages", Routes: []string{"messages", "messages", "messages"}},
 	{ID: "players", Icon: "i-players", Shot: "players", Routes: []string{"players", "players", "players"}},
+	{ID: "arena", Icon: "i-arena", Shot: "arena", Routes: []string{"arena", "arena", "safezones"}},
 	{ID: "discord", Icon: "i-chat", Shot: "discord", Routes: []string{"settings/discord", "settings/discord", "settings/discord"}},
 	{ID: "weather", Icon: "i-weather", Shot: "weather", Routes: []string{"weather", "", ""}},
 	{ID: "maps", Icon: "i-eventmap", Shot: "eventmap", Routes: []string{"missions", "eventmap", "vehicles"}},

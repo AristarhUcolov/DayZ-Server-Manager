@@ -104,7 +104,8 @@ func TestAutoFixRegistersUnregisteredModedFile(t *testing.T) {
 `), 0o644)
 	typesXML := `<?xml version="1.0"?><types><type name="X"><nominal>1</nominal></type></types>`
 	os.WriteFile(filepath.Join(moded, "registered.xml"), []byte(typesXML), 0o644)
-	os.WriteFile(filepath.Join(moded, "custom.xml"), []byte(typesXML), 0o644)
+	// Its own items: a copy of registered.xml would be set aside instead.
+	os.WriteFile(filepath.Join(moded, "custom.xml"), []byte(strings.Replace(typesXML, `"X"`, `"Y"`, 1)), 0o644)
 
 	fixed, err := AutoFix(dir, mission)
 	if err != nil {
@@ -468,5 +469,65 @@ func TestOrphanFixWaitsForUnparseableModEvents(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(m, "cfgeventspawns.xml"))
 	if !strings.Contains(string(data), "ModHeli") {
 		t.Fatalf("positions of an event in an unparseable mod file were deleted:\n%s", data)
+	}
+}
+
+// An empty spawn entry (vanilla ships <event name="VehicleTransitBus"/>) is no
+// issue; points of an event a mod defines in a file of its own are named as
+// such and kept by the fix; only points nothing defines are removed.
+func TestEventSpawnsEmptyAndModEvents(t *testing.T) {
+	dir := t.TempDir()
+	mission := "dayzOffline.chernarusplus"
+	m := filepath.Join(dir, "mpmissions", mission)
+	write := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(m, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("db/events.xml", `<events><event name="VehicleCivilianSedan"><nominal>1</nominal></event></events>`)
+	write("cfgeventspawns.xml", `<eventposdef>
+	<event name="VehicleCivilianSedan"><pos x="1" z="2" a="0"/></event>
+	<event name="VehicleTransitBus" />
+	<event name="MF_Moose"><pos x="3" z="4" a="0"/></event>
+	<event name="Ghost"><pos x="5" z="6" a="0"/></event>
+</eventposdef>`)
+	modFile := filepath.Join(dir, "@MutantFauna", "extras", "events.xml")
+	if err := os.MkdirAll(filepath.Dir(modFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modFile, []byte(`<events><event name="MF_Moose"><nominal>5</nominal></event></events>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	o := Options{ServerDir: dir, Mission: mission, Mods: []string{"@MutantFauna"}}
+	var warn, info []string
+	for _, i := range checkEventsWith(o, m) {
+		if i.Severity == SevInfo {
+			info = append(info, i.Message)
+		} else {
+			warn = append(warn, i.Message)
+		}
+	}
+	all := strings.Join(append(append([]string{}, warn...), info...), "\n")
+	if strings.Contains(all, "VehicleTransitBus") {
+		t.Fatalf("an empty entry was reported:\n%s", all)
+	}
+	if len(info) != 1 || !strings.Contains(info[0], "MF_Moose") || !strings.Contains(info[0], "@MutantFauna/extras/events.xml") {
+		t.Fatalf("mod event: %v", info)
+	}
+	if len(warn) != 1 || !strings.Contains(warn[0], `"Ghost"`) {
+		t.Fatalf("orphans: %v", warn)
+	}
+	if _, err := AutoFixWith(o, []string{"eventspawns.orphan"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(m, "cfgeventspawns.xml"))
+	s := string(got)
+	if strings.Contains(s, "Ghost") || !strings.Contains(s, "MF_Moose") || !strings.Contains(s, "VehicleTransitBus") || !strings.Contains(s, "VehicleCivilianSedan") {
+		t.Fatalf("after the fix:\n%s", s)
 	}
 }

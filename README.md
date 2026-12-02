@@ -39,13 +39,13 @@ DayZ Server и превращает обычный сервер в удобну�
   </tr>
   <tr>
     <td width="50%"><img src="docs/img/ru/guide.webp" alt="Инструкция для новичков"><br>
-      <b>Инструкция</b> — пятнадцать глав с пошаговыми объяснениями, скриншотом раздела и переходом прямо в нужную страницу</td>
+      <b>Инструкция</b> — девятнадцать глав с пошаговыми объяснениями, скриншотом раздела и переходом прямо в нужную страницу</td>
     <td width="50%"><img src="docs/img/ru/attachments.webp" alt="Редактор обвесов"><br>
-      <b>Обвесы</b> — cfgspawnabletypes.xml с реальными процентами спавна вместо сырых весов</td>
+      <b>Обвесы</b> — оружие нарисовано со своими слотами: прицел, приклад, глушитель, цевьё, магазин — и реальные проценты спавна вместо сырых весов</td>
   </tr>
   <tr>
     <td><img src="docs/img/ru/types.webp" alt="Редактор types.xml"><br>
-      <b>Лут</b> — types.xml с поиском, правкой прямо в таблице и массовыми заготовками</td>
+      <b>Лут</b> — types.xml с поиском, правкой прямо в таблице, быстрым бустом, отменой и массовыми заготовками</td>
     <td><img src="docs/img/ru/weather.webp" alt="Погода и время"><br>
       <b>Погода</b> — пресеты, ручная настройка и плавность перехода</td>
   </tr>
@@ -67,27 +67,67 @@ DayZ Server и превращает обычный сервер в удобну�
     <td><img src="docs/img/ru/server.webp" alt="Настройки сервера картинками"><br>
       <b>Сервер</b> — камера, прицел, голосовой чат и очередь входа картинками; третье лицо DayZ 1.30</td>
   </tr>
+  <tr>
+    <td><img src="docs/img/ru/arena.webp" alt="Арена"><br>
+      <b>Арена</b> — Deathmatch на круге карты: пять режимов, точки появления команд, мгновенный респавн без экрана смерти</td>
+    <td><img src="docs/img/ru/safezones.webp" alt="Безопасные зоны"><br>
+      <b>Безопасные зоны</b> — круги на карте, где игроки не ранят друг друга (или нет урона вообще), и защита свежего персонажа</td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/ru/globals.webp" alt="Глобальные переменные картинками"><br>
+      <b>Глобальные</b> — стиль сервера одним щелчком, заражённые и животные, состояние лута, таймеры уборки и входа — картинками</td>
+    <td><img src="docs/img/ru/gameplay.webp" alt="cfggameplay.json картинками"><br>
+      <b>Геймплей</b> — cfggameplay.json картинками: темнота ночей, температуры по месяцам, карта в руках, индикатор попаданий</td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/ru/serverupdate.webp" alt="Обновление сервера"><br>
+      <b>Обновление сервера</b> — установка и обновление сервера DayZ через SteamCMD: вручную, при рестарте или автоматически; ваши правки в файлах сохраняются</td>
+    <td><img src="docs/img/ru/messages.webp" alt="Сообщения сервера"><br>
+      <b>Сообщения сервера</b> — messages.xml без XML: приветствие, напоминания по таймеру, отсчёт до рестарта</td>
+  </tr>
 </table>
 
-## Последнее обновление — 1.2 «Ноябрьское»
+## Последнее обновление — 1.3 «Новогоднее»
 
-**Настоящие карты**: панель сама рисует мир по файлам вашего сервера — рельеф
-с горизонталями, воду, леса, дороги, железные дороги и каждое здание — с
-названиями мест на языке панели; ничего не скачивается и не распространяется.
-С 1.2.1 рисуются **все карты**: Сахал, Насдара и модовые — по навигационной
-сетке мира и файлам миссии.
-Новая страница **Заражённые зоны**: газовые зоны на карте (добавить, сдвинуть,
-изменить размер и все настройки), безопасные точки, динамические зоны и лут
-внутри зон. **Steam Workshop** исправлен: ссылка скачивает именно этот мод,
-обязательные моды (CF и т. п.) добавляются сами, проверка обновлений больше не
-путает актуальные моды с устаревшими, обновление ставится в папку, где мод уже
-лежит, кнопка «Обновить» в таблице модов обновляет мод прямо из Steam, а
-SteamCMD больше не просит пароль после каждого перезапуска панели. Моды можно
-загружать **двумя способами** (-mod и -serverMod), третье лицо **DayZ 1.30**
-(в том числе «только в транспорте»), новые картинки на страницах «Сервер» и
-«Геймплей», **Транспорт** объясняет, что делают числа, у **Вайпа** появился
-вариант «Только мир» (персонажи остаются), а окно приложения само
-восстанавливается после «белого экрана».
+**Арена в ротации** — несколько арен со своими точками появления: после
+раунда следующий идёт на следующей арене (или на случайной), порядок задаётся
+перетаскиванием. **Причина сбоя** в Логах — что уронило сервер и какой мод
+виноват. **Валидатор** исправляет любые дубли — копии файлов, повторную
+регистрацию, предметы и события в двух файлах.
+
+**Обновление сервера** — сам сервер DayZ теперь ставится и обновляется через
+SteamCMD панели: в пустую папку при первом запуске, в новую папку из
+«Серверы → Добавить сервер», вручную, при рестарте или автоматически — а при
+крупном патче панель только сообщит и подождёт вас. **Ваши правки в файлах
+сохраняются**: serverDZ.cfg, миссии и другие конфиги возвращаются после
+обновления, а новая версия от Bohemia лежит рядом — сравнить и принять.
+
+**SteamCMD** исправлен и переделан: на Linux сохранённый вход снова
+распознаётся (раньше коды цветов в выводе SteamCMD прятали «OK»), неудачная
+загрузка больше не выдаётся за ошибку входа, есть **вход через терминал на
+сервере** для серверов без рабочего стола, а карточка стала компактной и
+удобной на телефоне. **Карты рисуются для всех миссий**, модовые тоже: мир
+ищется во всех папках модов, а страница «Миссии» сама рисует карты каждой
+установленной миссии. **Набор игрока**: поношенная одежда теперь появляется
+поношенной (раньше выходила новой — пороги DayZ иные). Новая страница
+**История чата** — поиск по всем дням, по игроку, каналу и словам, выгрузка в
+CSV. **Discord**: свой канал для каждого типа сообщений (для игроков, тревоги,
+подключения, килфид, чат, модерация) и **итоги дня**. Картинки в «Геймплее» и
+на странице «Сервер» стоят на своих местах, а разделы с лутом открываются в
+несколько раз быстрее. Ещё в 1.3: страница **Сообщения сервера** для
+`messages.xml` (приветствие, напоминания, отсчёт до рестарта — после него
+панель сама запускает сервер), **Globals** с наглядным видом (стили, толпы,
+полоса состояния лута, таймеры) рядом с полным списком, **Геймплей** с картой
+миссии и графиком температур прямо в форме, **Типы** с таблицей в центре
+(быстрый буст отмеченных строк, отмена, вставка записей `<type>` из мода,
+комментарии сохраняются), лут заражённых зон как в «Наборе игрока»,
+**бэкапы мира** при рестартах и удаление модов SteamCMD вместе с загрузкой
+или без неё. И две новые страницы: **Арена** — раунды Deathmatch на круге
+карты в пяти режимах (каждый сам за себя, командный бой, последний выживший,
+Gun Game, Царь горы) с мгновенным респавном без экрана смерти, — и
+**Безопасные зоны**, где игроки не могут ранить друг друга, плюс защита
+свежего персонажа. Обе работают через серверный мод панели — игрокам ничего
+скачивать не нужно.
 
 Полный список изменений по версиям — в [CHANGELOG.md](CHANGELOG.md#русский).
 
@@ -592,13 +632,13 @@ It comes in two builds that share the same settings — pick either:
   </tr>
   <tr>
     <td width="50%"><img src="docs/img/en/guide.webp" alt="Beginner's guide"><br>
-      <b>Guide</b> — fifteen chapters of step-by-step explanations, each with a screenshot and a jump to the section it describes</td>
+      <b>Guide</b> — nineteen chapters of step-by-step explanations, each with a screenshot and a jump to the section it describes</td>
     <td width="50%"><img src="docs/img/en/attachments.webp" alt="Attachments editor"><br>
-      <b>Attachments</b> — cfgspawnabletypes.xml showing real spawn percentages instead of raw weights</td>
+      <b>Attachments</b> — the weapon drawn with its slots: optic, buttstock, suppressor, handguard, magazine — and real spawn percentages instead of raw weights</td>
   </tr>
   <tr>
     <td><img src="docs/img/en/types.webp" alt="types.xml editor"><br>
-      <b>Loot</b> — types.xml with search, in-table editing and bulk spawn presets</td>
+      <b>Loot</b> — types.xml with search, in-table editing, a quick boost, undo and bulk spawn presets</td>
     <td><img src="docs/img/en/weather.webp" alt="Weather and time"><br>
       <b>Weather</b> — presets, manual tuning and transition smoothness</td>
   </tr>
@@ -620,26 +660,67 @@ It comes in two builds that share the same settings — pick either:
     <td><img src="docs/img/en/server.webp" alt="Server settings as pictures"><br>
       <b>Server</b> — camera, crosshair, voice chat and login queue as pictures; DayZ 1.30 third person</td>
   </tr>
+  <tr>
+    <td><img src="docs/img/en/arena.webp" alt="Arena"><br>
+      <b>Arena</b> — deathmatch on a circle of the map: five modes, each team's spawn points, instant respawn with no death screen</td>
+    <td><img src="docs/img/en/safezones.webp" alt="Safe zones"><br>
+      <b>Safe zones</b> — circles on the map where players cannot hurt each other (or nothing hurts at all), and protection for a fresh character</td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/en/globals.webp" alt="Global variables as pictures"><br>
+      <b>Globals</b> — the server's feel in one click, infected and animals, loot condition, cleanup and login timers — as pictures</td>
+    <td><img src="docs/img/en/gameplay.webp" alt="cfggameplay.json as pictures"><br>
+      <b>Gameplay</b> — cfggameplay.json as pictures: how dark nights are, temperatures month by month, the map in the hands, the hit indicator</td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/en/serverupdate.webp" alt="Server updates"><br>
+      <b>Server updates</b> — the DayZ server installed and updated with SteamCMD: by hand, at a restart or by itself; your edited files are kept</td>
+    <td><img src="docs/img/en/messages.webp" alt="Server messages"><br>
+      <b>Server messages</b> — messages.xml without XML: a welcome, reminders on a timer, the restart countdown</td>
+  </tr>
 </table>
 
-## Latest update — 1.2, “The November Update”
+## Latest update — 1.3, “The New Year Update”
 
-**Real maps**: the panel draws the world from your server's own files — relief
-with contour lines, water, forests, roads, railways and every building — with
-the place names in the panel's language; nothing is downloaded or shared.
-Since 1.2.1 **every map** is drawn: Sakhal, Nasdara and modded maps from the
-world's navigation mesh and the mission's files.
-A new **Contaminated zones** page: the gas zones on the map (add, move, resize,
-every setting), safe positions, the dynamic zones and the loot inside.
-**Steam Workshop** fixed: a pasted link downloads that mod, required mods (CF
-and the like) come along, the update check no longer mistakes current mods for
-outdated ones, an update goes into the folder the mod already has, Update in
-the mods table updates a mod straight from Steam, and SteamCMD no longer asks
-for the password after every panel restart. Mods can be loaded **both ways**
-(-mod and -serverMod), **DayZ 1.30** third person is supported (vehicles only
-too), the Server and Gameplay pages gain pictures, **Vehicles** explains what
-its numbers do, **Wipe** gains “World only” (characters stay), and the desktop
-window recovers from a white screen by itself.
+**The arena in a rotation** — several arenas, each with its own spawn points:
+after a round the next one is played on the next arena (or a random one), the
+order set by dragging. **The crash reason** in Logs — what brought the server
+down and which mod did it. The **Validator** repairs every kind of duplicate —
+copied files, double registrations, items and events in two files.
+
+**Server updates** — the DayZ server itself is now installed and updated with
+the panel's SteamCMD: into an empty folder at the first run, into a new folder
+from Servers → Add a server, by hand, at a restart or by itself — and for a
+big patch the panel only tells you and waits. **Your edited files are kept**:
+serverDZ.cfg, the missions and the other configs come back after the update,
+with Bohemia's new version beside each to compare and take over.
+
+**SteamCMD**, fixed and reworked: on Linux a saved sign-in is recognised again
+(the colour codes in SteamCMD's output hid its “OK”), a failed download is no
+longer reported as a failed sign-in, headless servers can **sign in from a
+terminal on the server**, and the card is compact and phone-friendly. **Maps
+are drawn for every mission**, modded ones included: the world is looked for in
+every mod folder, and the Missions page draws the map of each installed
+mission by itself. **Player loadout**: worn clothes now spawn worn (they came
+out new — DayZ's thresholds differ). A new **Chat history** page searches all
+days by player, channel and words, with a CSV export. **Discord** gets a
+channel for each kind of message (for players, alerts, connections, kill
+feed, chat, moderation) and a **daily summary**. Pictures on the Gameplay and
+Server pages stand where they belong, and the loot pages open several times
+faster. Also in 1.3: a **Server messages** page for `messages.xml` (welcome,
+reminders, the restart countdown — the panel restarts the server when it
+ends), **Globals** with a visual view (feels, crowds, a loot-condition bar,
+timers) next to the full list, **Gameplay** with the mission's map and an
+editable temperature chart inside the form, **Types** table-first (a quick
+loot boost of ticked rows, undo, pasting a mod's `<type>` entries, comments
+kept on save), loadout-style loot for contaminated zones, **world backups** of
+the players' save at restarts, and SteamCMD mods removed with or without
+their download. And two new pages: **Arena** — deathmatch rounds on a circle
+of the map in five modes (free for all, team deathmatch, last man standing,
+gun game, king of the hill) with instant respawn and no death screen — and
+**Safe zones**, where players cannot hurt each other, plus protection for a
+fresh character. Both run in the panel's server-side mod: players download
+nothing.
 
 The full list of changes, version by version, is in [CHANGELOG.md](CHANGELOG.md#english).
 

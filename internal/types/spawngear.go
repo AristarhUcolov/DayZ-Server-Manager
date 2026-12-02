@@ -201,6 +201,69 @@ func (p *GearPreset) Gaps() int {
 	return n
 }
 
+// DayZ's health levels (GameConstants): pristine above 0.7, worn above 0.5,
+// damaged above 0.3, badly damaged above 0, ruined at 0. The editor's named
+// conditions sit inside them: worn 0.55–0.65, damaged 0.35–0.45.
+//
+// legacyConds are the named conditions panels before 1.3 wrote, one level too
+// good: their "worn" (0.7–0.9) spawned pristine and their "damaged"
+// (0.45–0.65) mostly worn. [min, max] → the range they were meant to be.
+var legacyConds = [][4]float64{{0.7, 0.9, 0.55, 0.65}, {0.45, 0.65, 0.35, 0.45}}
+
+func near(a *float64, b float64) bool { return a != nil && *a-b < 0.001 && b-*a < 0.001 }
+
+// walkAttrs calls fn for every item's attributes (worn, attached, carried).
+func (p *GearPreset) walkAttrs(fn func(a *GearAttributes)) {
+	var visit func(it *GearItem)
+	visit = func(it *GearItem) {
+		if it.Attributes != nil {
+			fn(it.Attributes)
+		}
+		for i := range it.ComplexChildrenTypes {
+			visit(&it.ComplexChildrenTypes[i])
+		}
+	}
+	for si := range p.AttachmentSlotItemSets {
+		for ii := range p.AttachmentSlotItemSets[si].DiscreteItemSets {
+			visit(&p.AttachmentSlotItemSets[si].DiscreteItemSets[ii])
+		}
+	}
+	for i := range p.DiscreteUnsortedItemSets {
+		visit(&p.DiscreteUnsortedItemSets[i])
+	}
+}
+
+// LegacyConditions counts the items with an older panel's condition range.
+func (p *GearPreset) LegacyConditions() int {
+	n := 0
+	p.walkAttrs(func(a *GearAttributes) {
+		for _, l := range legacyConds {
+			if near(a.HealthMin, l[0]) && near(a.HealthMax, l[1]) {
+				n++
+				return
+			}
+		}
+	})
+	return n
+}
+
+// FixLegacyConditions gives those items the range they were meant to have
+// and returns how many it changed.
+func (p *GearPreset) FixLegacyConditions() int {
+	n := 0
+	p.walkAttrs(func(a *GearAttributes) {
+		for _, l := range legacyConds {
+			if near(a.HealthMin, l[0]) && near(a.HealthMax, l[1]) {
+				lo, hi := l[2], l[3]
+				a.HealthMin, a.HealthMax = &lo, &hi
+				n++
+				return
+			}
+		}
+	})
+	return n
+}
+
 // LooksLikeGearPreset reports whether JSON data is a spawn-gear preset rather
 // than one of the mission's other JSON files (cfggameplay.json,
 // cfgeffectarea.json, …).

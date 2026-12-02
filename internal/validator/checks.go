@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -223,6 +224,13 @@ func missionEventNames(missionDir string) (map[string]bool, bool) {
 // checkEvents validates the mission's events files and the spawn positions
 // that reference them.
 func checkEvents(missionDir string) []Issue {
+	return checkEventsWith(Options{}, missionDir)
+}
+
+// checkEventsWith is checkEvents knowing the server's mods: an event a mod
+// defines in a file of its own (not registered in cfgeconomycore.xml) is
+// named, not taken for a leftover.
+func checkEventsWith(o Options, missionDir string) []Issue {
 	var out []Issue
 	for _, p := range missionEventsFiles(missionDir) {
 		out = append(out, checkEventsFile(p)...)
@@ -230,16 +238,103 @@ func checkEvents(missionDir string) []Issue {
 	// Spawn positions for an event that no longer exists are dead config — the
 	// classic result of renaming an event and forgetting this file. Only this
 	// direction is checked: plenty of events legitimately have no positions.
-	// Events of every registered file count (mods define theirs there).
+	// Events of every registered file count (mods define theirs there). An
+	// entry without positions (vanilla ships <event name="VehicleTransitBus"/>)
+	// is nothing at all.
 	if known, ok := missionEventNames(missionDir); ok {
 		spawnsPath := filepath.Join(missionDir, "cfgeventspawns.xml")
-		for _, name := range eventSpawnNames(spawnsPath) {
-			if !known[strings.ToLower(name)] {
-				out = append(out, Issue{File: spawnsPath, Severity: SevWarning, Code: "eventspawns.orphan", Fix: "eventspawns.orphan",
-					Message: fmt.Sprintf("spawn positions are defined for event %q, which is not in any events file — they are ignored", name),
-					Args:    A("event", name)})
+		var inMods map[string]string
+		for _, e := range eventSpawnEntries(spawnsPath) {
+			if e.positions == 0 || known[strings.ToLower(e.name)] {
+				continue
 			}
+			if inMods == nil {
+				inMods = modEventFiles(o)
+			}
+			if file := inMods[strings.ToLower(e.name)]; file != "" {
+				out = append(out, Issue{File: spawnsPath, Severity: SevInfo, Code: "eventspawns.modEvent",
+					Message: fmt.Sprintf("event %q has spawn points; a mod defines it in %s, which cfgeconomycore.xml does not load — register that file for the event to spawn", e.name, file),
+					Args:    A("event", e.name, "file", file)})
+				continue
+			}
+			out = append(out, Issue{File: spawnsPath, Severity: SevWarning, Code: "eventspawns.orphan", Fix: "eventspawns.orphan",
+				Message: fmt.Sprintf("spawn positions are defined for event %q, which is not in any events file — they are ignored", e.name),
+				Args:    A("event", e.name)})
 		}
+	}
+	return out
+}
+
+type spawnEntry struct {
+	name      string
+	positions int
+}
+
+// eventSpawnEntries lists cfgeventspawns.xml's events with how many
+// positions each has.
+func eventSpawnEntries(path string) []spawnEntry {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		Events []struct {
+			Name string     `xml:"name,attr"`
+			Pos  []struct{} `xml:"pos"`
+		} `xml:"event"`
+	}
+	if xml.Unmarshal(data, &doc) != nil {
+		return nil
+	}
+	out := make([]spawnEntry, 0, len(doc.Events))
+	for _, e := range doc.Events {
+		if e.Name != "" {
+			out = append(out, spawnEntry{e.Name, len(e.Pos)})
+		}
+	}
+	return out
+}
+
+// modEventFiles maps the events the server's mods define in XML files of
+// their own (lower-case name → "@Mod/path/file.xml"). Mods ship them for the
+// admin to register; only small XML files are read.
+func modEventFiles(o Options) map[string]string {
+	out := map[string]string{}
+	if o.ServerDir == "" {
+		return out
+	}
+	reEv := regexp.MustCompile(`<event\s+name="([^"]+)"`)
+	for _, m := range o.activeMods() {
+		root := o.modDir(m)
+		_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				if rel, _ := filepath.Rel(root, p); strings.Count(rel, string(filepath.Separator)) >= 4 {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.EqualFold(filepath.Ext(p), ".xml") {
+				return nil
+			}
+			if info, err := d.Info(); err != nil || info.Size() > 4<<20 {
+				return nil
+			}
+			data, err := os.ReadFile(p)
+			if err != nil || !strings.Contains(string(data), "<events") {
+				return nil
+			}
+			rel, _ := filepath.Rel(o.ServerDir, p)
+			for _, mm := range reEv.FindAllStringSubmatch(string(data), -1) {
+				k := strings.ToLower(mm[1])
+				if _, ok := out[k]; !ok {
+					out[k] = filepath.ToSlash(rel)
+				}
+			}
+			return nil
+		})
 	}
 	return out
 }
@@ -261,7 +356,7 @@ func checkEventsFile(eventsPath string) []Issue {
 		e := &doc.Events[i]
 		key := strings.ToLower(e.Name)
 		if seen[key] {
-			out = append(out, Issue{File: eventsPath, Severity: SevError, Code: "events.duplicate",
+			out = append(out, Issue{File: eventsPath, Severity: SevError, Code: "events.duplicate", Fix: "events.duplicate",
 				Message: fmt.Sprintf("duplicate event %q — DayZ keeps only one of them", e.Name), Args: A("event", e.Name)})
 		}
 		seen[key] = true

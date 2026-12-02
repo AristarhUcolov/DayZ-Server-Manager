@@ -64,11 +64,20 @@ func DiffLines(oldText, newText string, context int) DiffResult {
 	midA := a[pre : len(a)-suf]
 	midB := b[pre : len(b)-suf]
 
+	var ops []DiffOp
 	if len(midA) > maxDiffRegion || len(midB) > maxDiffRegion {
-		return DiffResult{Added: len(midB), Removed: len(midA), Truncated: true}
+		// A big file with changes far apart (an edited types.xml beside
+		// Bohemia's new one): Myers' diff costs only as much as the files
+		// differ, so a few scattered edits in 30 000 lines are cheap — the
+		// unchanged lines between them are folded away.
+		edits, ok := myersDiff(midA, midB, maxMyersEdits)
+		if !ok {
+			return DiffResult{Added: len(midB), Removed: len(midA), Truncated: true}
+		}
+		ops = foldContext(editOps(edits, midA, midB, pre), context)
+	} else {
+		ops = lcsDiff(midA, midB, pre)
 	}
-
-	ops := lcsDiff(midA, midB, pre)
 	added, removed := 0, 0
 	for _, o := range ops {
 		switch o.Kind {
@@ -138,6 +147,138 @@ func lcsDiff(a, b []string, offset int) []DiffOp {
 		ops = append(ops, DiffOp{Kind: "+", NewLine: offset + j + 1, Text: b[j]})
 	}
 	return ops
+}
+
+// maxMyersEdits caps Myers' diff: more changed lines than this is a rewrite,
+// not an edit, and gets the summary.
+const maxMyersEdits = 2000
+
+// edit is one step of an edit script: ' ' both files' line, '-' only a's,
+// '+' only b's (i, j: the line in a and b).
+type edit struct {
+	kind byte
+	i, j int
+}
+
+// myersDiff is Myers' O((N+M)·D) diff ("An O(ND) Difference Algorithm and Its
+// Variations", 1986): the shortest edit script from a to b, or false when it
+// needs more than maxD insertions and deletions. Each step keeps only the
+// diagonals it can reach, so the memory is O(D²).
+func myersDiff(a, b []string, maxD int) ([]edit, bool) {
+	n, m := len(a), len(b)
+	limit := n + m
+	if maxD < limit {
+		limit = maxD
+	}
+	off := limit + 1
+	v := make([]int, 2*limit+3)
+	var trace [][]int // trace[d]: v at the start of step d, over k = -(d+1)..d+1
+	for d := 0; d <= limit; d++ {
+		snap := make([]int, 2*d+3)
+		copy(snap, v[off-d-1:off+d+2])
+		trace = append(trace, snap)
+		for k := -d; k <= d; k += 2 {
+			var x int
+			if k == -d || (k != d && v[off+k-1] < v[off+k+1]) {
+				x = v[off+k+1] // down: an insertion
+			} else {
+				x = v[off+k-1] + 1 // right: a deletion
+			}
+			y := x - k
+			for x < n && y < m && a[x] == b[y] {
+				x++
+				y++
+			}
+			v[off+k] = x
+			if x >= n && y >= m {
+				return myersBacktrack(trace, n, m), true
+			}
+		}
+	}
+	return nil, false
+}
+
+func myersBacktrack(trace [][]int, n, m int) []edit {
+	var rev []edit
+	x, y := n, m
+	for d := len(trace) - 1; d >= 0; d-- {
+		v := trace[d]
+		at := func(k int) int { return v[k+d+1] }
+		k := x - y
+		var pk int
+		if k == -d || (k != d && at(k-1) < at(k+1)) {
+			pk = k + 1
+		} else {
+			pk = k - 1
+		}
+		px := at(pk)
+		py := px - pk
+		for x > px && y > py {
+			x--
+			y--
+			rev = append(rev, edit{' ', x, y})
+		}
+		if d > 0 {
+			if x == px {
+				rev = append(rev, edit{'+', x, py})
+			} else {
+				rev = append(rev, edit{'-', px, y})
+			}
+		}
+		x, y = px, py
+	}
+	out := make([]edit, len(rev))
+	for i := range rev {
+		out[i] = rev[len(rev)-1-i]
+	}
+	return out
+}
+
+// editOps turns an edit script into diff lines (offset: the lines stripped
+// before a and b, so the numbers stay those of the files).
+func editOps(es []edit, a, b []string, offset int) []DiffOp {
+	ops := make([]DiffOp, 0, len(es))
+	for _, e := range es {
+		switch e.kind {
+		case ' ':
+			ops = append(ops, DiffOp{Kind: " ", OldLine: offset + e.i + 1, NewLine: offset + e.j + 1, Text: a[e.i]})
+		case '-':
+			ops = append(ops, DiffOp{Kind: "-", OldLine: offset + e.i + 1, Text: a[e.i]})
+		case '+':
+			ops = append(ops, DiffOp{Kind: "+", NewLine: offset + e.j + 1, Text: b[e.j]})
+		}
+	}
+	return ops
+}
+
+// foldContext keeps `context` unchanged lines around each change and folds
+// each longer unchanged run into one "⋯" line.
+func foldContext(ops []DiffOp, context int) []DiffOp {
+	keep := make([]bool, len(ops))
+	for i, o := range ops {
+		if o.Kind == " " {
+			continue
+		}
+		for j := i - context; j <= i+context; j++ {
+			if j >= 0 && j < len(ops) {
+				keep[j] = true
+			}
+		}
+	}
+	var out []DiffOp
+	folded := false
+	for i, o := range ops {
+		if keep[i] {
+			out = append(out, o)
+			folded = false
+			continue
+		}
+		if !folded {
+			out = append(out, DiffOp{Kind: " ", Text: "⋯"})
+			folded = true
+		}
+	}
+	return out
 }
 
 func splitLines(s string) []string {

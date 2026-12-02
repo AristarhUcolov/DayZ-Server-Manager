@@ -34,6 +34,7 @@ type runningProc struct {
 	cmd       *exec.Cmd
 	startedAt time.Time
 	adopted   bool
+	countdown int // minutes of messages.xml's shutdown countdown it started with, 0 = none
 }
 
 // Controller supervises the DayZServer process.
@@ -93,6 +94,20 @@ type Controller struct {
 	// Runs before every start the manager makes (panel, schedule, watchdog).
 	PreStart func() error
 
+	// Optional — set by app wiring. PlannedExit tells whether a server that
+	// stopped on its own after running this long, started with this
+	// countdown, did so on purpose: the restart countdown of messages.xml
+	// shuts it down at its end. Such a stop is a restart — the server is
+	// started again — not a crash. ShutdownCountdown reads that countdown
+	// (minutes, 0 = none) when the server starts — DayZ reads the file then —
+	// outside the controller's lock.
+	PlannedExit       func(uptime time.Duration, countdownMin int) bool
+	ShutdownCountdown func() int
+
+	// Optional — set by app wiring. BeforeStart runs in the restart's down
+	// window, the server stopped (the world backup).
+	BeforeStart func()
+
 	// Guards against overlapping restart flows: a countdown (or a deferred
 	// wait-for-empty) must not run alongside a second trigger.
 	restarting atomic.Bool
@@ -122,7 +137,8 @@ type Controller struct {
 	// stopRequested distinguishes a manager-initiated Stop/Restart from a
 	// crash in onExit(): only unrequested exits count as crashes for the
 	// watchdog and notifications.
-	stopRequested atomic.Bool
+	stopRequested  atomic.Bool
+	plannedPending atomic.Bool // a start after the messages.xml countdown is due
 
 	// Mod auto-update hooks — set by app wiring so the server package doesn't
 	// import mods. Both take the resolved mod source directory. Nil = the
@@ -136,6 +152,18 @@ type Controller struct {
 	// AutoUpdateModsOnRestart is off (set by the update-check loop, which
 	// restarts precisely because it found a pending update).
 	forceModUpdate atomic.Bool
+
+	// DayZ server updates through SteamCMD (set by the web layer through the
+	// app wiring; nil: unavailable). UpdateServer runs in the restart
+	// down-window with the write lock held — force: the check loop found a
+	// new build or the admin asked for "update at the restart"; otherwise it
+	// updates only when a newer build is known (auto mode).
+	// ServerUpdateAvailable asks Steam for the newest build (and tells the
+	// admin about a new one); true: an update the auto mode should restart
+	// for.
+	UpdateServer          func(force bool) error
+	ServerUpdateAvailable func() (bool, error)
+	forceServerUpdate     atomic.Bool
 
 	// Crash-loop protection — track recent exits to detect a broken mod set.
 	recentExits []time.Time
@@ -179,6 +207,11 @@ type scheduleConfig struct {
 	autoUpdateOnRestart    bool
 	autoUpdateCheckMinutes int
 	modSourceDir           string
+
+	// Server updates (SteamCMD): "" off, "notify", "auto"; minutes between
+	// checks.
+	serverUpdateMode  string
+	serverUpdateEvery int
 
 	// Crash watchdog.
 	restartOnCrash bool
@@ -245,6 +278,8 @@ func (c *Controller) SetScheduleConfig(cfg *config.Manager) {
 		autoUpdateCheckMinutes: cfg.AutoUpdateCheckMinutes,
 		modSourceDir:           cfg.ModSourceDir(),
 		restartOnCrash:         cfg.RestartOnCrash,
+		serverUpdateMode:       cfg.ServerUpdateMode,
+		serverUpdateEvery:      cfg.ServerUpdateEvery(),
 
 		restartOnlyWhenEmpty: cfg.RestartOnlyWhenEmpty,
 		restartEmptyMaxWait:  cfg.RestartEmptyMaxWaitMinutes,
@@ -350,6 +385,7 @@ func (c *Controller) Start() error {
 			return err
 		}
 	}
+	countdown := c.countdown()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.proc != nil {
@@ -364,7 +400,7 @@ func (c *Controller) Start() error {
 	// A still-running server from an earlier session (or started by hand)
 	// would make this second copy fail on the port — pick it up instead.
 	if others := util.FindProcessesByExe(exe); len(others) > 0 {
-		c.adoptLocked(others[0])
+		c.adoptLocked(others[0], countdown)
 		return nil
 	}
 	if err := ensureExecutable(exe); err != nil {
@@ -391,7 +427,7 @@ func (c *Controller) Start() error {
 		}
 		return fmt.Errorf("start DayZServer: %w", err)
 	}
-	p := &runningProc{pid: cmd.Process.Pid, cmd: cmd, startedAt: time.Now()}
+	p := &runningProc{pid: cmd.Process.Pid, cmd: cmd, startedAt: time.Now(), countdown: countdown}
 	c.proc = p
 	c.runGen.Add(1)
 	c.running.Store(true)
@@ -415,21 +451,30 @@ func (c *Controller) AdoptRunning() bool {
 	if len(procs) == 0 {
 		return false
 	}
+	countdown := c.countdown()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.proc != nil {
 		return false
 	}
-	c.adoptLocked(procs[0])
+	c.adoptLocked(procs[0], countdown)
 	return true
 }
 
-func (c *Controller) adoptLocked(pi util.ProcInfo) {
+// countdown reads messages.xml's shutdown countdown through the app's hook.
+func (c *Controller) countdown() int {
+	if c.ShutdownCountdown == nil {
+		return 0
+	}
+	return c.ShutdownCountdown()
+}
+
+func (c *Controller) adoptLocked(pi util.ProcInfo, countdown int) {
 	started := pi.Started
 	if started.IsZero() {
 		started = time.Now()
 	}
-	p := &runningProc{pid: pi.PID, startedAt: started, adopted: true}
+	p := &runningProc{pid: pi.PID, startedAt: started, adopted: true, countdown: countdown}
 	c.proc = p
 	c.runGen.Add(1)
 	c.running.Store(true)
@@ -471,11 +516,14 @@ func (c *Controller) onExit(p *runningProc, err error) {
 	c.proc = nil
 	c.running.Store(false)
 	requested := c.stopRequested.Swap(false)
+	// The countdown of messages.xml ended: the server shut itself down to be
+	// restarted.
+	planned := !requested && c.PlannedExit != nil && c.PlannedExit(time.Since(p.startedAt), p.countdown)
 	// Rolling 5-minute window. Three crashes inside that window = crash loop.
 	// Only unrequested exits count — an admin restarting three times in five
 	// minutes is not a broken mod set.
 	now := time.Now()
-	if !requested {
+	if !requested && !planned {
 		c.recentExits = append(c.recentExits, now)
 	}
 	cutoff := now.Add(-5 * time.Minute)
@@ -487,7 +535,7 @@ func (c *Controller) onExit(p *runningProc, err error) {
 	}
 	c.recentExits = keep
 	loopJustPaused := false
-	if !requested && len(c.recentExits) >= 3 && !c.loopPaused.Load() {
+	if !requested && !planned && len(c.recentExits) >= 3 && !c.loopPaused.Load() {
 		c.loopPaused.Store(true)
 		loopJustPaused = true
 		c.log.Printf("crash-loop detected: %d exits in 5m — auto-restart paused", len(c.recentExits))
@@ -498,9 +546,34 @@ func (c *Controller) onExit(p *runningProc, err error) {
 	} else {
 		c.log.Printf("server exited cleanly")
 	}
+	if planned {
+		c.log.Printf("the restart countdown of messages.xml ended — starting the server again in 10s")
+		c.notify("restart", "messages")
+		// Stop in these 10 s calls the start off (plannedPending).
+		c.plannedPending.Store(true)
+		go util.SafeGo(c.log, "messages.xml restart", func() {
+			time.Sleep(10 * time.Second)
+			unlock := c.lockWrites()
+			defer unlock()
+			if !c.plannedPending.CompareAndSwap(true, false) || c.IsRunning() || c.loopPaused.Load() {
+				return
+			}
+			c.beforeRestart()
+			if err := c.Start(); err != nil {
+				c.log.Printf("restart after the messages.xml countdown failed: %v", err)
+				c.notify("restartfailed", err.Error())
+			}
+		})
+		return
+	}
 	switch {
 	case loopJustPaused:
-		c.notify("crashloop", "")
+		// The exit that paused it is a crash too: its logs are read for why.
+		detail := ""
+		if err != nil {
+			detail = err.Error()
+		}
+		c.notify("crashloop", detail)
 	case requested:
 		// A stop inside a restart is reported as the restart itself.
 		if !c.cycling.Load() {
@@ -565,6 +638,10 @@ func (c *Controller) waitStopped(d time.Duration) bool {
 // every player), and force-kills only if that doesn't happen in time — the old
 // immediate taskkill /F threw away up to a save interval of progress.
 func (c *Controller) Stop() error {
+	// Stop also calls off the start that follows messages.xml's countdown.
+	if c.plannedPending.Swap(false) {
+		c.log.Printf("stop: the restart after the messages.xml countdown is called off")
+	}
 	p := c.current()
 	if p == nil {
 		return nil
@@ -601,6 +678,22 @@ func (c *Controller) lockWrites() func() {
 	}
 	c.WriteLock.Lock()
 	return c.WriteLock.Unlock
+}
+
+// RestartForServerUpdate counts down to a restart that updates the DayZ
+// server in its down-window (the admin's "update at a restart").
+func (c *Controller) RestartForServerUpdate() error {
+	if !c.IsRunning() {
+		return errors.New("the server is not running")
+	}
+	if c.restarting.Load() {
+		// A restart is already counting down: it updates too.
+		c.forceServerUpdate.Store(true)
+		return nil
+	}
+	c.forceServerUpdate.Store(true)
+	go util.SafeGo(c.log, "server update restart", func() { c.restartSoon("serverupdate") })
+	return nil
 }
 
 func (c *Controller) Restart() error {
@@ -692,6 +785,9 @@ func (c *Controller) retryStart() {
 // call on every restart — it no-ops without the hook, a mod source, or a
 // reason to update.
 func (c *Controller) beforeRestart() {
+	if c.BeforeStart != nil {
+		c.BeforeStart()
+	}
 	// Apply a scheduled config-profile swap while the server is down (the only
 	// safe time to overwrite mission/config files).
 	c.pendingMu.Lock()
@@ -706,8 +802,16 @@ func (c *Controller) beforeRestart() {
 		}
 	}
 
-	forced := c.forceModUpdate.Swap(false)
+	// The DayZ server first: the mods are updated for the build it brings.
 	s := c.schedSnapshot()
+	srvForced := c.forceServerUpdate.Swap(false)
+	if c.UpdateServer != nil && (srvForced || s.serverUpdateMode == config.ServerUpdateAuto) {
+		if err := c.UpdateServer(srvForced); err != nil {
+			c.log.Printf("server update: %v", err)
+		}
+	}
+
+	forced := c.forceModUpdate.Swap(false)
 	if !forced && !s.autoUpdateOnRestart {
 		return
 	}

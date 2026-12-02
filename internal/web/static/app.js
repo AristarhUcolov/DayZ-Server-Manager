@@ -188,6 +188,13 @@ function pluralCategory(n) {
 }
 const PLURAL_RE = /\{(\w+),\s*plural,((?:\s*(?:=\d+|zero|one|two|few|many|other)\s*\{(?:[^{}]|\{\w+\})*\})+)\s*\}/g;
 const PLURAL_FORM_RE = /(=\d+|zero|one|two|few|many|other)\s*\{((?:[^{}]|\{\w+\})*)\}/g;
+// fmtTime: a moment's clock time (chat lines).
+function fmtTime(ms) {
+  if (!ms) return '';
+  try { return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+  catch { return ''; }
+}
+
 function fmtCount(n) {
   if (typeof n !== 'number') return String(n);
   try { return n.toLocaleString(State.lang || undefined, { maximumFractionDigits: 2 }); } catch { return String(n); }
@@ -338,8 +345,36 @@ function toast(msg, kind = '') {
   };
   el.onclick = dismiss;
   region.append(el);
+  placeToasts();
   requestAnimationFrame(() => el.classList.add('visible'));
   setTimeout(dismiss, kind === 'error' ? 8000 : 3500);
+}
+
+// placeToasts keeps the toasts at the bottom corner but above a page's save
+// bar (or the Types dock, the loadout's bar, an editor dialog's buttons)
+// while one is stuck to the bottom of the window, so they cover neither its
+// buttons nor the page header. It follows the bar while toasts are shown
+// (the bar hides after a save, scrolling moves it).
+const TOAST_BARS = '#view .types-dock, #view .sticky-save:not([hidden]), #view .lo-savebar.dirty, ' +
+  '.modal-overlay .types-ed-actions, .modal-overlay .modal-card.wide .modal-body > .actions:last-child';
+function placeToasts() {
+  const region = document.getElementById('toast-region');
+  if (!region) return;
+  let lift = 0;
+  if (region.children.length) {
+    for (const bar of document.querySelectorAll(TOAST_BARS)) {
+      const r = bar.getBoundingClientRect();
+      if (!r.height || r.bottom < innerHeight - 80 || r.top > innerHeight) continue; // not at the bottom
+      lift = Math.max(lift, Math.round(innerHeight - r.top + 8));
+    }
+  }
+  region.style.bottom = lift ? lift + 'px' : '';
+  if (region.children.length && !placeToasts.timer) {
+    placeToasts.timer = setInterval(placeToasts, 250);
+  } else if (!region.children.length && placeToasts.timer) {
+    clearInterval(placeToasts.timer);
+    placeToasts.timer = 0;
+  }
 }
 
 // toastAction is a toast with one button (e.g. "Open Vehicles").
@@ -352,6 +387,7 @@ function toastAction(msg, kind, actionLabel, onAction) {
   el.append(h('span', { text: msg }), h('button', { class: 'small', text: actionLabel, onclick: (e) => { e.stopPropagation(); dismiss(); onAction(); } }));
   el.onclick = dismiss;
   region.append(el);
+  placeToasts();
   requestAnimationFrame(() => el.classList.add('visible'));
   setTimeout(dismiss, 9000);
 }
@@ -507,8 +543,26 @@ document.addEventListener('keydown', e => {
     // Always swallow the browser's Save-Page dialog, even on views without a
     // registered save handler — it is never what the user wants here.
     e.preventDefault();
+    // A dialog on top: Ctrl+S is its own Save button (an editor's — the
+    // Types drawer, an event, attachments, a loadout item), never the page's
+    // under it; a dialog without one ignores it.
+    const dialogs = document.querySelectorAll('.modal-overlay');
+    if (dialogs.length) {
+      const top = dialogs[dialogs.length - 1];
+      const btn = [...top.querySelectorAll('button[data-i18n="action.save"]')].find(b => !b.disabled && b.getClientRects().length);
+      if (btn) {
+        const ae = document.activeElement;
+        if (ae && top.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) ae.blur();
+        btn.click();
+      }
+      return;
+    }
     const root = document.getElementById('view');
     if (root && typeof root._save === 'function') {
+      // A typed value is taken on "change", when its field loses focus:
+      // take it now, or Ctrl+S in a field saved without it.
+      const ae = document.activeElement;
+      if (ae && root.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) ae.blur();
       Promise.resolve(root._save()).catch(handleErr);
     }
   } else if (e.key === 'k' || e.key === 'K') {
@@ -883,6 +937,19 @@ async function ensureFirstRunDone() {
   document.querySelectorAll('input[name=fr-login], input[name=fr-exposure]').forEach(r => r.addEventListener('change', frSyncLogin));
   frSyncLogin();
 
+  // No DayZ server in this folder: the next step installs one (Server updates).
+  let frNoServer = false;
+  try {
+    const su = await api.get('/api/serverupdate/status');
+    frNoServer = !su.exe;
+    const box = document.getElementById('fr-noserver');
+    if (box && frNoServer) {
+      box.replaceChildren(h('b', { i18n: 'srvupd.fr.title' }), h('span', { text: ' ' + t('srvupd.fr.hint').replace('{dir}', su.dir) }));
+      box.classList.remove('hidden');
+      applyI18n();
+    }
+  } catch {}
+
   document.getElementById('fr-finish').onclick = (e) => withBusy(e.currentTarget, async () => {
     const exposure = document.querySelector('input[name=fr-exposure]:checked').value;
     const body = {
@@ -910,7 +977,7 @@ async function ensureFirstRunDone() {
       await loadI18n(State.config.language);
       document.getElementById('lang-switch').value = State.config.language;
       modal.classList.add('hidden');
-      await navigate('dashboard');
+      await navigate(frNoServer ? 'serverupdate' : 'dashboard');
     } catch (err) { handleErr(err); }
   });
   document.getElementById('fr-lang').addEventListener('change', async e => {
@@ -920,6 +987,30 @@ async function ensureFirstRunDone() {
 }
 
 // --------------------------------------------------------------------- dashboard
+
+// serverUpdateNotice is the dashboard's line about the DayZ server itself
+// (Server updates): none installed in this folder yet, a new build out, or
+// SteamCMD installing / updating it right now. Filled in after the page shows.
+function serverUpdateNotice() {
+  const host = h('div', { class: 'dash-srvupd-host' });
+  (async () => {
+    let d;
+    try { d = await api.get('/api/serverupdate/status'); } catch { return; }
+    const job = d.steam && d.steam.job;
+    const link = h('a', { href: '#serverupdate', i18n: 'nav.serverupdate' });
+    let bar = null;
+    if (job && job.state === 'running' && job.kind === 'server') {
+      bar = h('div', { class: 'info-bar dash-srvupd' }, [h('span', { i18n: d.exe ? 'srvupd.dash.updating' : 'srvupd.dash.installing' }), link]);
+    } else if (!d.exe) {
+      bar = h('div', { class: 'warning-bar dash-srvupd' }, [h('span', { i18n: 'srvupd.dash.none' }),
+        h('button', { class: 'primary small', i18n: 'srvupd.install', onclick: () => navigate('serverupdate') })]);
+    } else if (d.available && d.latest) {
+      bar = h('div', { class: 'warning-bar dash-srvupd' }, [h('span', { text: t('srvupd.state.available').replace('{build}', d.latest.build) }), link]);
+    }
+    if (bar) { host.append(bar); applyI18n(); }
+  })();
+  return host;
+}
 
 // managerNotices tells the admin how the previous run of the manager ended
 // when that was not a normal exit (a crash — with what Go printed, to send to
@@ -1010,6 +1101,7 @@ Views.dashboard = async (root) => {
   // header (was confusing to have two).
   root.append(pageHeader('nav.dashboard', 'dashboard.subtitle'));
   root.append(managerNotices());
+  root.append(serverUpdateNotice());
   // Open to the internet without a login: the most dangerous setting there is.
   if (State.config && State.config.exposure === 'internet' && !(State.info && State.info.auth && State.info.auth.enabled)) {
     root.append(h('div', { class: 'warning-bar' }, [
@@ -1025,8 +1117,8 @@ Views.dashboard = async (root) => {
       const u = await api.get('/api/update/check');
       // A dismissed version stays dismissed — the banner is a nudge, not a nag.
       if (u.updateAvailable && u.latest && localStorage.getItem('skipVersion') !== u.latest) {
-        const banner = h('div', { class: 'warning-bar', style: { display: 'flex', gap: '10px', alignItems: 'center' } }, [
-          h('span', { style: { flex: '1' }, text: `${t('update.available')}: ${u.current} → ${u.latest}` }),
+        const banner = h('div', { class: 'warning-bar bar-action' }, [
+          h('span', { class: 'bar-text', text: `${t('update.available')}: ${u.current} → ${u.latest}` }),
           u.releaseUrl ? h('a', { href: u.releaseUrl, target: '_blank', rel: 'noopener', i18n: 'update.open' }) : null,
           h('button', { text: '×', 'aria-label': 'dismiss', style: { padding: '2px 9px' },
             onclick: () => { localStorage.setItem('skipVersion', u.latest); banner.remove(); } }),
@@ -1220,6 +1312,18 @@ ${q.info.map} · ${q.info.version || ''}` : '' },
         list.append(admEventRow(e));
       }
     }
+    // The players' latest chat (the .ADM of today's DayZ has none).
+    const chat = Array.isArray(m.recentChat) ? m.recentChat : [];
+    const chatBox = chat.length ? h('div', { class: 'dash-chat' }, [
+      h('div', { class: 'dash-chat-head' }, [h('span', { i18n: 'dashboard.recentChat' }), h('span', { class: 'grow' }),
+        h('button', { class: 'small secondary', i18n: 'nav.chathistory', onclick: () => navigate('chathistory') })]),
+      ...chat.slice().reverse().map(c => h('div', { class: 'chat-line' }, [
+        h('span', { class: 'chat-time', text: fmtTime(c.at) }),
+        c.channel ? h('span', { class: 'chat-ch', text: c.channel }) : null,
+        h('span', { class: 'chat-player', text: c.name || '' }),
+        h('span', { class: 'chat-text', text: c.text || '' }),
+      ])),
+    ]) : null;
     metricsHost.append(
       h('div', { class: 'card' }, [
         h('div', { class: 'card-head' }, [
@@ -1227,7 +1331,8 @@ ${q.info.map} · ${q.info.version || ''}` : '' },
           h('button', { class: 'small secondary', i18n: 'nav.admlog', onclick: () => navigate('admlog') }),
         ]),
         list,
-      ])
+        chatBox,
+      ].filter(Boolean))
     );
   };
 
@@ -1520,18 +1625,19 @@ function pageHeader(titleKey, subKey, actions) {
 // Returns { close, body } so callers can build their UI inside `body` and
 // dismiss programmatically. Click on backdrop or Escape both close. The
 // caller's onClose callback (if provided) runs after the DOM is removed.
-function openModal({ title, onClose, wide, isDirty } = {}) {
+function openModal({ title, onClose, wide, drawer, isDirty } = {}) {
   const body = h('div', { class: 'modal-body' });
   const closeBtn = h('button', { class: 'modal-close', text: '×',
     'aria-label': t('action.close'), onclick: () => tryClose() });
-  const card = h('div', { class: 'modal-card' + (wide ? ' wide' : '') }, [
+  // drawer: a panel along the right edge, the page still in view.
+  const card = h('div', { class: 'modal-card' + (wide ? ' wide' : '') + (drawer ? ' drawer' : '') }, [
     h('div', { class: 'modal-header' }, [
       h('h3', { text: title || '' }),
       closeBtn,
     ]),
     body,
   ]);
-  const overlay = h('div', { class: 'modal modal-overlay' }, card);
+  const overlay = h('div', { class: 'modal modal-overlay' + (drawer ? ' drawer-overlay' : '') }, card);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) tryClose(); });
   // Esc closes only the top dialog (a confirm over an editor, not both).
   const onKey = (e) => {
@@ -1802,8 +1908,8 @@ Views.mods = async (root) => {
   if (!d.sourceDir && d.modSource !== 'steamcmd') {
     // No mod source: server-only hosting (deliberate) or nothing configured yet.
     const serverOnly = d.modSource === 'server';
-    wrap.append(h('div', { class: serverOnly ? 'info-bar' : 'warning-bar', style: { display: 'flex', gap: '10px', alignItems: 'center' } }, [
-      h('span', { style: { flex: '1' }, text: t(serverOnly ? 'mods.serverOnly' : 'mods.noSource') }),
+    wrap.append(h('div', { class: (serverOnly ? 'info-bar' : 'warning-bar') + ' bar-action' }, [
+      h('span', { class: 'bar-text', text: t(serverOnly ? 'mods.serverOnly' : 'mods.noSource') }),
       h('button', { i18n: 'mods.chooseSource', onclick: () => navigate('settings') }),
     ]));
   }
@@ -1957,7 +2063,7 @@ Views.mods = async (root) => {
             const s = await api.get('/api/mods/scan-types?mod=' + encodeURIComponent(m.name));
             const files = s.files || [];
             if (!files.length) { toast(t('modtypes.none')); return; }
-            await openModTypesDialog(m.name, files);
+            await openModTypesDialog(m.name, files, null, s.moded);
           } catch (e) { handleErr(e); }
         }}));
       actions.append(revealBtn({ kind: 'mod', mod: m.name }, { iconOnly: true }));
@@ -2102,7 +2208,10 @@ Views.mods = async (root) => {
       ? h('button', { class: 'primary', i18n: 'mods.syncAll', title: t('mods.wsSource.sync.hint'),
         disabled: !!State.serverStatus.running,
         onclick: () => { wsCard._sync(); wsCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); } })
+      // No source yet: nothing to install from (the bar at the top says
+      // where to choose one).
       : h('button', { class: 'primary', i18n: 'mods.syncAll',
+        disabled: !d.sourceDir, title: d.sourceDir ? '' : t('mods.noSource'),
         onclick: () => openSyncAllPicker(d),
       }),
   ]);
@@ -2234,7 +2343,9 @@ Views.mods = async (root) => {
   ].filter(Boolean)));
   if (!wsCard) {
     wrap.append(collectionCard);
-    wrap.append(h('div', { class: 'info-bar mods-ws-tip' }, [
+    // The Workshop tip only beside a working source: without one, the bar at
+    // the top already asks for a source.
+    if (d.sourceDir) wrap.append(h('div', { class: 'info-bar mods-ws-tip' }, [
       h('span', { class: 'grow', i18n: 'mods.wsSource.tip' }),
       h('button', { type: 'button', class: 'secondary small', i18n: 'mods.chooseSource', onclick: () => navigate('settings') }),
     ]));
@@ -2419,6 +2530,75 @@ Views.types = async (root) => {
   // paging — the checkboxes are redrawn on every refresh, this set is not.
   const selected = new Set();
 
+  // Rows with a problem / with unsaved edits only (the overview and the
+  // toolbar switch these).
+  let issuesOnly = false, changedOnly = false;
+  // Undo and redo of the unsaved edits: snapshots of `dirty`. track(fn)
+  // records one step when fn changed anything.
+  const undoStack = [], redoStack = [];
+  const snap = () => JSON.stringify(dirty);
+  function track(fn) {
+    const before = snap();
+    fn();
+    if (snap() === before) return;
+    undoStack.push(before);
+    if (undoStack.length > 200) undoStack.shift();
+    redoStack.length = 0;
+    syncUndo();
+  }
+  function restoreDirty(json) { clearDirty(); Object.assign(dirty, JSON.parse(json)); updateDirtyUI(); refreshTable(); syncUndo(); }
+  function undo() { if (!undoStack.length) return; redoStack.push(snap()); restoreDirty(undoStack.pop()); }
+  function redo() { if (!redoStack.length) return; undoStack.push(snap()); restoreDirty(redoStack.pop()); }
+  function syncUndo() { undoBtn.disabled = !undoStack.length; redoBtn.disabled = !redoStack.length; }
+  // forgetInHistory drops a deleted type's edits from every step, or Undo
+  // would bring one back for a type no longer in the file (and Save would say
+  // "Saved" while the server skipped it). Steps that no longer change
+  // anything go.
+  function forgetInHistory(name) {
+    for (const st of [undoStack, redoStack]) {
+      const out = [];
+      for (const s of st) {
+        const o = JSON.parse(s);
+        delete o[name];
+        const j = JSON.stringify(o);
+        if (out[out.length - 1] !== j) out.push(j);
+      }
+      st.length = 0;
+      st.push(...out);
+      while (st.length && st[st.length - 1] === snap()) st.pop();
+    }
+    syncUndo();
+  }
+  // A row as edited: the file's values with the unsaved ones over them.
+  const eff = (r) => {
+    const dd = dirty[r.name];
+    if (!dd) return r;
+    const o = { ...r };
+    for (const [k, v] of Object.entries(dd)) o[k] = k === 'category' ? v : (String(v).trim() === '' ? null : Number(v));
+    return o;
+  };
+  // setField puts one unsaved value; the file's own value clears it.
+  const setField = (r, f, v) => {
+    if (String(v) === String(r[f] ?? '')) {
+      if (dirty[r.name]) { delete dirty[r.name][f]; if (!Object.keys(dirty[r.name]).length) delete dirty[r.name]; }
+    } else (dirty[r.name] = dirty[r.name] || {})[f] = String(v);
+  };
+  // The file's numbers, nominal by category and the tier spread
+  // (typesviz.js); a click filters the table.
+  const overview = typesOverview({
+    onCat: (c) => { catFilter = c; currentPage = 1; refreshTable(); },
+    onTier: (v) => {
+      if (v && ![...tierSel.options].some(o => o.value === v)) tierSel.append(h('option', { value: v, text: v }));
+      tierSel.value = v || ''; currentPage = 1; refreshTable();
+    },
+    onIssues: () => { issuesOnly = !issuesOnly; currentPage = 1; refreshTable(); },
+  });
+  function paintOverview() {
+    if (!cache) return;
+    paintFilterChips();
+    overview.paint((cache.d.types || []).map(eff), { cat: catFilter, tier: tierSel.value || null, issuesOnly });
+  }
+
   // Bottom dock: the selection actions and the unsaved-changes bar stay in
   // view while scrolling a long table (Save used to be only at the top).
   const selText = h('span');
@@ -2431,10 +2611,13 @@ Views.types = async (root) => {
     h('option', { value: '', i18n: 'types.presets.apply' }));
   presetSel.title = t('types.presets.hint');
   presetSel.onchange = () => applyPreset();
+  // The ticked rows' quick boost (filled in below, with its buttons).
+  const selBoost = h('span', { class: 'types-selboost' });
   const selBar = h('div', { class: 'sticky-save types-selbar', hidden: true }, [
     selText, selAllBtn,
     h('button', { class: 'secondary small', i18n: 'types.sel.clear', onclick: () => { selected.clear(); syncChecks(); updateSelUI(); } }),
     h('span', { class: 'grow' }),
+    selBoost,
     hlp(h('button', { class: 'small', i18n: 'types.bulk', onclick: () => openBulkEdit() }), 'types.bulk'),
     presetSel,
   ]);
@@ -2442,7 +2625,7 @@ Views.types = async (root) => {
   const saveBtn = h('button', { class: 'primary small', i18n: 'action.save', title: 'Ctrl+S', onclick: (e) => saveDirty(e.currentTarget) });
   const saveBar = h('div', { class: 'sticky-save', hidden: true }, [
     saveText, h('span', { class: 'grow' }),
-    h('button', { class: 'secondary small', i18n: 'action.discard', onclick: () => { clearDirty(); updateDirtyUI(); refreshTable(); } }),
+    h('button', { class: 'secondary small', i18n: 'action.discard', onclick: () => { track(clearDirty); updateDirtyUI(); refreshTable(); } }),
     saveBtn,
   ]);
   const dock = h('div', { class: 'types-dock', hidden: true }, [selBar, saveBar]);
@@ -2452,6 +2635,7 @@ Views.types = async (root) => {
     saveBar.hidden = n === 0;
     saveText.textContent = tn('server.cfg.unsaved', { n });
     updateDock();
+    paintOverview();
   }
   function updateSelUI() {
     const n = selected.size;
@@ -2470,7 +2654,7 @@ Views.types = async (root) => {
     const rows = [], bad = [];
     for (const [name, dd] of Object.entries(dirty)) {
       const patch = {};
-      for (const f of ['nominal', 'min', 'lifetime']) {
+      for (const f of ['nominal', 'min', 'lifetime', 'restock', 'cost']) {
         if (!(f in dd)) continue;
         const v = String(dd[f]).trim();
         if (!/^\d+$/.test(v)) { bad.push(name); continue; }
@@ -2489,6 +2673,8 @@ Views.types = async (root) => {
         // of it as it was before this save stays restorable.
         await api.post('/api/types/patch-many', { file: fileSelect.value, rows });
         clearDirty();
+        undoStack.length = redoStack.length = 0;
+        syncUndo();
         updateDirtyUI();
         toast(t('msg.saved'), 'ok');
         await refreshTable(true);
@@ -2597,6 +2783,7 @@ Views.types = async (root) => {
     d = cache.d;
     tableWrap.innerHTML = '';
     pagerHost.innerHTML = '';
+    paintOverview();
 
     const q = search.value.trim().toLowerCase();
     const us = usageSel.value, tier = tierSel.value, onlySpawn = spawnOnly.checked;
@@ -2605,7 +2792,9 @@ Views.types = async (root) => {
       (!us || (r.usages || []).includes(us)) &&
       (!tier || (r.values || []).includes(tier)) &&
       (catFilter === null || (r.category || '').toLowerCase() === catFilter) &&
-      (!onlySpawn || (r.nominal || 0) > 0));
+      (!onlySpawn || (r.nominal || 0) > 0) &&
+      (!issuesOnly || typesIssues(eff(r)).length > 0) &&
+      (!changedOnly || !!dirty[r.name]));
     renderKindBar(base);
     renderCatFilter();
     const filtered = kindFilter === 'all' ? base : base.filter(r => typeKind(r) === kindFilter);
@@ -2625,7 +2814,7 @@ Views.types = async (root) => {
 
     // Sort by the active column (numeric columns numerically, text columns
     // alphabetically), then paginate.
-    const numericKeys = { nominal: 1, min: 1, lifetime: 1 };
+    const numericKeys = { nominal: 1, min: 1, lifetime: 1, restock: 1 };
     const sorted = filtered.slice().sort((a, b) => {
       const av = a[sortKey], bv = b[sortKey];
       if (numericKeys[sortKey]) return ((Number(av) || 0) - (Number(bv) || 0)) * sortDir;
@@ -2665,7 +2854,9 @@ Views.types = async (root) => {
       hlp(sortTh(t('types.field.nominal'), 'nominal', true), 'types.nominal'),
       hlp(sortTh(t('types.field.min'), 'min', true), 'types.min'),
       hlp(sortTh(t('types.field.lifetime'), 'lifetime', true), 'types.lifetime'),
+      hlp(sortTh(t('types.col.restock'), 'restock', true), 'types.restock'),
       hlp(sortTh(t('types.field.category'), 'category', false), 'types.category'),
+      h('th', { text: t('types.col.tiers') }),
       h('th', { text: '' }),
     ])));
     const tbody = h('tbody');
@@ -2687,17 +2878,10 @@ Views.types = async (root) => {
           list: numeric ? undefined : 'dz-types-cats',
         });
         inp.onchange = () => {
-          const orig = row[field] ?? '';
-          if (String(inp.value) === String(orig)) {
-            if (dirty[row.name]) {
-              delete dirty[row.name][field];
-              if (!Object.keys(dirty[row.name]).length) delete dirty[row.name];
-            }
-          } else {
-            (dirty[row.name] = dirty[row.name] || {})[field] = inp.value;
-          }
+          track(() => setField(row, field, inp.value));
           if (tr) tr.classList.toggle('dirty', !!dirty[row.name]);
           updateDirtyUI();
+          paintStatus();
         };
         if (field === 'lifetime') {
           // The seconds in words beside them: 14400 → 4 h.
@@ -2711,8 +2895,18 @@ Views.types = async (root) => {
         }
         return h('td', { class: numeric ? 'num' : '' }, inp);
       };
-      // Where it spawns and at which tier, in small print under the name.
-      const sub = [(row.usages || []).join(', '), (row.values || []).join(' ')].filter(Boolean).join(' · ');
+      // Where it spawns, in small print under the name (the tiers have a
+      // column of their own).
+      const sub = (row.usages || []).join(', ');
+      // What is wrong with the row, its unsaved edits included.
+      // A row with a problem gets a mark by its name; the others nothing.
+      const mark = h('span', { class: 'types-mark' });
+      const paintStatus = () => {
+        const iss = typesIssues(eff(row));
+        const why = iss.map(k => t('types.issue.' + k)).join('\n');
+        mark.replaceChildren(...(iss.length ? [h('span', { class: 'types-st-bad', title: why, 'aria-label': why, text: '!' })] : []));
+      };
+      paintStatus();
       tr = h('tr', { class: (Number(row.nominal) || 0) === 0 ? 'zero' : '' }, [
         h('td', {}, cb),
         // The name opens the full editor too — on a phone it is the only way
@@ -2720,15 +2914,17 @@ Views.types = async (root) => {
         h('td', {}, h('div', { class: 'types-namecell' }, [
           typeKindIcon(typeKind(row)),
           h('div', { class: 'types-namecol' }, [
-            h('button', { type: 'button', class: 'types-name-btn', text: row.name,
-              title: t('types.openEditor'), onclick: () => openEditor(row.name) }),
+            h('span', { class: 'types-name-line' }, [h('button', { type: 'button', class: 'types-name-btn', text: row.name,
+              title: t('types.openEditor'), onclick: () => openEditor(row.name) }), mark]),
             sub ? h('span', { class: 'types-sub', text: sub, title: sub }) : null,
           ].filter(Boolean)),
         ])),
         mkCell('nominal', true),
         mkCell('min', true),
         mkCell('lifetime', true),
+        mkCell('restock', true),
         mkCell('category', false),
+        h('td', {}, typesTierChips(row.values)),
         h('td', {}, h('button', { type: 'button', class: 'icon-btn types-edit', title: t('action.edit'), 'aria-label': t('action.edit') + ' ' + row.name,
           html: svgIcon('i-edit', 15), onclick: () => openEditor(row.name) })),
       ]);
@@ -2774,12 +2970,12 @@ Views.types = async (root) => {
     // Esc, a backdrop click or × ask before throwing edits away.
     let edited = false;
     const markEdited = () => { edited = true; };
-    const m = openModal({ title: name, wide: true, isDirty: () => edited });
+    const m = openModal({ title: name, drawer: true, isDirty: () => edited });
     m.body.addEventListener('input', markEdited);
     m.body.addEventListener('change', markEdited);
 
     const fields = {};
-    const grid = h('div', { class: 'grid-3 types-fields' });
+    const grid = h('div', { class: 'grid-2 types-fields' });
     for (const f of FIELDS) {
       fields[f.k] = fieldInput(f, f.k === 'category' ? (item.category?.name || '') : item[f.k]);
       grid.append(fieldBox(f, fields[f.k]));
@@ -2814,13 +3010,18 @@ Views.types = async (root) => {
       };
       pendingAdds.push(add);
       render();
-      return h('div', {}, [withHelp(h('label', { for: assocId(inp), i18n: labelKey }), helpKey), wrap]);
+      // The tiers one click away.
+      const quick = labelKey === 'types.filter.tier' ? h('div', { class: 'types-quick' }, TYPES_TIERS.map(tier => h('button', {
+        type: 'button', class: 'secondary small', text: '+ ' + tier,
+        onclick: () => { if (!items.some(x => x.name.toLowerCase() === tier.toLowerCase())) { items.push({ name: tier }); markEdited(); render(); } },
+      }))) : null;
+      return h('div', { class: 'types-ed-list' }, [withHelp(h('label', { for: assocId(inp), i18n: labelKey }), helpKey), wrap, quick].filter(Boolean));
     }
 
     const usages = item.usages || [];
     const values = item.values || [];
     const tags = item.tags || [];
-    const lists = h('div', { class: 'grid-3' }, [
+    const lists = h('div', { class: 'types-ed-lists' }, [
       editableList('types.filter.usage', 'types.usage', usages),
       editableList('types.filter.tier', 'types.value', values),
       editableList('attach.tags', 'types.tag', tags),
@@ -2843,11 +3044,14 @@ Views.types = async (root) => {
     }
 
     m.body.append(
+      h('h4', { class: 'sub-title types-ed-h', i18n: 'types.ed.basic' }),
       grid,
-      lists,
-      h('h4', { class: 'sub-title' }, withHelp(h('span', { i18n: 'types.flags.title' }), 'types.flags')),
+      h('h4', { class: 'sub-title types-ed-h' }, withHelp(h('span', { i18n: 'types.flags.title' }), 'types.flags')),
       flagGrid,
-      h('div', { class: 'actions' }, [
+      h('h4', { class: 'sub-title types-ed-h', i18n: 'types.ed.where' }),
+      lists,
+      h('p', { class: 'info-bar types-ed-note', i18n: 'types.ed.note' }),
+      h('div', { class: 'actions types-ed-actions' }, [
         h('button', { class: 'primary', i18n: 'action.save', onclick: (e) => withBusy(e.currentTarget, async () => {
           pendingAdds.forEach(add => add());
           const body = { name };
@@ -2873,6 +3077,7 @@ Views.types = async (root) => {
                 toast(t('msg.deleted'), 'ok');
                 selected.delete(name);
                 delete dirty[name];
+                forgetInHistory(name);
                 updateDirtyUI();
                 m.close();
                 await refreshTable(true);
@@ -2895,17 +3100,170 @@ Views.types = async (root) => {
     }
     shownFile = fileSelect.value;
     clearDirty(); selected.clear();
+    // Undo steps belong to the file they were made in.
+    undoStack.length = redoStack.length = 0;
+    syncUndo();
     currentPage = 1; kindFilter = 'all'; catFilter = null; usageSel.value = ''; tierSel.value = '';
     updateDirtyUI(); updateSelUI();
     refreshTable(true);
   };
   [usageSel, tierSel, spawnOnly].forEach(el => el.addEventListener('change', () => { currentPage = 1; refreshTable(); }));
+  // Rows with a problem / with unsaved edits: two filter chips with counts.
+  const fchip = (icon, key, onclick) => {
+    const n = h('span', { class: 'kind-count' });
+    const b = h('button', { type: 'button', class: 'kind-chip types-fchip', 'aria-pressed': 'false', onclick }, [h('span', { html: svgIcon(icon, 13) }), h('span', { text: t(key) }), n]);
+    b._n = n;
+    return b;
+  };
+  const issuesCb = fchip('i-validator', 'types.f.issues', () => { issuesOnly = !issuesOnly; currentPage = 1; refreshTable(); });
+  const changedCb = fchip('i-edit', 'types.f.changed', () => { changedOnly = !changedOnly; currentPage = 1; refreshTable(); });
+  function paintFilterChips() {
+    const all = (cache && cache.d.types) || [];
+    issuesCb._n.textContent = String(all.filter(r => typesIssues(eff(r)).length).length);
+    changedCb._n.textContent = String(dirtyCount());
+    for (const [b, on] of [[issuesCb, issuesOnly], [changedCb, changedOnly]]) { b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
+  }
 
   function resetFilters() {
     search.value = ''; usageSel.value = ''; tierSel.value = ''; spawnOnly.checked = false;
+    issuesOnly = changedOnly = false;
     kindFilter = 'all'; catFilter = null; currentPage = 1;
     refreshTable();
   }
+
+  // ---- the quick boost of the ticked rows: nominal and min from the file's
+  // own values (×2 then ×3 is ×3; "No boost" takes it back), into the
+  // unsaved edits.
+  const boostOn = { nominal: true, min: true };
+  function boost(f) {
+    const rows = ((cache && cache.d.types) || []).filter(r => selected.has(r.name));
+    if (!rows.length) return;
+    track(() => { for (const r of rows) for (const k of ['nominal', 'min']) if (boostOn[k]) setField(r, k, f === 1 ? (r[k] ?? '') : Math.round((Number(r[k]) || 0) * f)); });
+    // No toast: the save bar already counts the rows, and a toast sat on
+    // its Save button.
+    updateDirtyUI();
+    refreshTable();
+  }
+  selBoost.append(
+    h('span', { class: 'types-selboost-l', title: t('types.boost.hint'), text: t('types.boost.title') }),
+    ...[1.5, 2, 3, 5, 10].map(f => h('button', { type: 'button', class: 'secondary small types-boost-btn', text: '×' + f, title: t('types.boost.hint'), onclick: () => boost(f) })),
+    h('button', { type: 'button', class: 'linkish types-boost-none', text: t('types.boost.none'), onclick: () => boost(1) }),
+    ...['nominal', 'min'].map(f => {
+      const cb = h('input', { type: 'checkbox' });
+      cb.checked = true;
+      cb.onchange = () => { boostOn[f] = cb.checked; };
+      return h('label', { class: 'types-boost-tog' }, [cb, h('span', { text: t('types.boost.' + f) })]);
+    }),
+  );
+
+  // ---- undo / redo, paste and import <type> entries, export the file
+  const hbtn = (icon, key, onclick) => h('button', { type: 'button', class: 'secondary', onclick }, [h('span', { html: svgIcon(icon, 15) }), h('span', { text: t(key) })]);
+  const ibtn = (icon, key, hint, onclick) => h('button', { type: 'button', class: 'icon-btn types-hicon', title: t(key) + ' (' + hint + ')', 'aria-label': t(key), html: svgIcon(icon, 16), onclick });
+  const undoBtn = ibtn('i-undo', 'types.undo', 'Ctrl+Z', undo);
+  const redoBtn = ibtn('i-redo', 'types.redo', 'Ctrl+Y', redo);
+  undoBtn.disabled = redoBtn.disabled = true;
+  const fileIn = h('input', { type: 'file', accept: '.xml,.txt,.json,text/xml,application/xml,text/plain', hidden: true });
+  fileIn.onchange = async () => {
+    const f = fileIn.files && fileIn.files[0];
+    fileIn.value = '';
+    if (f) openPaste(await f.text());
+  };
+  // Import: a file, or entries pasted — one button with a small menu.
+  const importMenu = h('div', { class: 'types-menu', role: 'menu', hidden: true }, [
+    h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); fileIn.click(); } }, [h('span', { html: svgIcon('i-upload', 15) }), h('span', { text: t('types.import.file') })]),
+    h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); openPaste(''); } }, [h('span', { html: svgIcon('i-paste', 15) }), h('span', { text: t('types.paste') })]),
+  ]);
+  // Open, a click elsewhere or Esc closes it.
+  const onOutside = (e) => { if (!importWrap.contains(e.target)) closeMenu(); };
+  const onEsc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); importBtn.focus(); } };
+  function closeMenu() {
+    importMenu.hidden = true;
+    importBtn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('click', onOutside, true);
+    document.removeEventListener('keydown', onEsc, true);
+  }
+  const importBtn = h('button', { type: 'button', class: 'secondary', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => {
+    if (!importMenu.hidden) { closeMenu(); return; }
+    importMenu.hidden = false;
+    importBtn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('click', onOutside, true);
+    document.addEventListener('keydown', onEsc, true);
+  } }, [h('span', { html: svgIcon('i-upload', 15) }), h('span', { text: t('types.import') }), h('span', { class: 'types-caret', html: svgIcon('i-chevron', 13) })]);
+  const importWrap = h('span', { class: 'types-menu-wrap' }, [importBtn, importMenu]);
+  // A new type picked from the game's items, like the player loadout: written
+  // with vanilla-like numbers (the editor opens on it to tune them).
+  const TYPE_CAT = { clothing: 'clothes', weapons: 'weapons', ammo: 'weapons', magazines: 'weapons', attachments: 'weapons',
+    medical: 'tools', food: 'food', tools: 'tools', containers: 'containers', explosives: 'explosives' };
+  const addBtn = hbtn('i-plus', 'types.add', async () => {
+    const have = new Set(((cache && cache.d.types) || []).map(r => r.name.toLowerCase()));
+    const cat = await loCatalog();
+    const only = cat.items.filter(it => !have.has(it.c.toLowerCase()));
+    loPick({ title: t('types.add.title'), only, cats: true, sourceKey: 'types.add.source', single: true, onAdd: async (it) => {
+      const name = it.c;
+      if (have.has(name.toLowerCase())) { openEditor(name); return; }
+      const body = { name, nominal: 5, min: 2, lifetime: 14400, restock: 0, quantmin: -1, quantmax: -1, cost: 100,
+        flags: { countInCargo: 0, countInHoarder: 0, countInMap: 1, countInPlayer: 0, crafted: 0, deloot: 0 },
+        usages: [], values: [], tags: [] };
+      if (TYPE_CAT[it.k]) body.category = { name: TYPE_CAT[it.k] };
+      try {
+        await api.post(`/api/types/item?file=${encodeURIComponent(fileSelect.value)}&name=${encodeURIComponent(name)}`, body);
+        toast(t('types.add.done').replace('{name}', name), 'ok');
+        await refreshTable(true);
+        openEditor(name);
+      } catch (err) { handleErr(err); }
+    } });
+  });
+  const exportBtn = hbtn('i-download', 'types.export', () => {
+    const a = h('a', { href: srvUrl('/api/types/export?file=' + encodeURIComponent(fileSelect.value)), download: '' });
+    document.body.append(a); a.click(); a.remove();
+  });
+  function openPaste(text) {
+    const ta = h('textarea', { class: 'mono types-paste', rows: '14', spellcheck: 'false', placeholder: '<type name="MyMod_Item">\n    <nominal>5</nominal>\n    …\n</type>', 'aria-label': t('types.paste.title') });
+    ta.value = text || '';
+    const keep = h('input', { type: 'checkbox', class: 'switch' });
+    const info = h('p', { class: 'hint types-paste-info' });
+    let edited = !!text;
+    const m = openModal({ title: t('types.paste.title'), wide: true, isDirty: () => edited && ta.value.trim() !== '' });
+    ta.addEventListener('input', () => { edited = true; info.textContent = ''; });
+    keep.addEventListener('change', () => { info.textContent = ''; });
+    const body = () => ({ file: fileSelect.value, xml: ta.value, keep: keep.checked });
+    const say = (r) => t('types.paste.preview').replace('{added}', r.added.length).replace('{replaced}', r.replaced.length).replace('{kept}', r.kept.length);
+    m.body.append(
+      h('p', { class: 'hint', text: t('types.paste.hint') }),
+      ta,
+      h('label', { class: 'switch-row' }, [keep, h('span', { text: t('types.paste.keep') })]),
+      info,
+      h('div', { class: 'actions' }, [
+        h('button', { type: 'button', class: 'secondary', text: t('types.paste.check'), onclick: (e) => withBusy(e.currentTarget, async () => {
+          try { info.textContent = say(await api.post('/api/types/merge', { ...body(), dryRun: true })); } catch (err) { handleErr(err); }
+        }) }),
+        h('button', { type: 'button', class: 'primary', text: t('types.paste.apply'), onclick: (e) => withBusy(e.currentTarget, async () => {
+          try {
+            const r = await api.post('/api/types/merge', body());
+            edited = false;
+            m.close();
+            toast(t('types.paste.done').replace('{added}', r.added.length).replace('{replaced}', r.replaced.length), 'ok');
+            await refreshTable(true);
+          } catch (err) { handleErr(err); }
+        }) }),
+        h('button', { type: 'button', text: t('action.cancel'), onclick: () => m.close() }),
+      ]),
+    );
+    setTimeout(() => ta.focus(), 30);
+  }
+  // Ctrl+Z / Ctrl+Y outside a field undo and redo the unsaved edits.
+  const onKey = (e) => {
+    if (!(e.ctrlKey || e.metaKey) || document.querySelector('.modal-overlay')) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
+    // e.code too, when the key is not a Latin letter: with a Russian layout
+    // e.key is "я" / "н" (as for Ctrl+S).
+    const k = String(e.key).toLowerCase();
+    const latin = /^[a-z]$/.test(k);
+    const z = k === 'z' || (!latin && e.code === 'KeyZ'), y = k === 'y' || (!latin && e.code === 'KeyY');
+    if (z && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (y || (z && e.shiftKey)) { e.preventDefault(); redo(); }
+  };
+  document.addEventListener('keydown', onKey);
 
   // typeKind sorts an entry into the filter chips. Ammo and magazines are
   // "weapons" in vanilla's category, but admins look for them separately, so
@@ -2955,17 +3313,21 @@ Views.types = async (root) => {
   let _searchT = 0;
   search.oninput = () => { clearTimeout(_searchT); _searchT = setTimeout(() => { currentPage = 1; refreshTable(); }, 250); };
 
-  root.append(catList);
-  root.append(pageHeader('nav.types', 'types.subtitle', [revealBtn(() => typesFilePath ? { path: typesFilePath } : { kind: 'db' })]));
+  root.append(catList, fileIn);
+  root.append(pageHeader('nav.types', 'types.subtitle', [undoBtn, redoBtn, addBtn, importWrap, exportBtn,
+    revealBtn(() => typesFilePath ? { path: typesFilePath } : { kind: 'db' })]));
+  root._teardown = () => { document.removeEventListener('keydown', onKey); closeMenu(); };
   if (State.serverStatus.running) root.append(runningBanner());
   root.append(
+    overview.el,
     h('div', { class: 'card' }, [
       h('div', { class: 'toolbar' }, [
         fileSelect, search, usageSel, tierSel,
         h('label', {}, [spawnOnly, h('span', { i18n: 'types.filter.spawning' })]),
         catHost,
       ]),
-      kindBar,
+      h('div', { class: 'types-chiprow' }, [kindBar, h('span', { class: 'types-fchips' }, [issuesCb, changedCb,
+        h('button', { type: 'button', class: 'linkish', i18n: 'types.f.clear', onclick: resetFilters })])]),
       h('p', { class: 'hint', i18n: 'types.inline.hint' }),
       tableWrap,
       pagerHost,
@@ -3141,7 +3503,7 @@ Views.moded = async (root) => {
             m.close();
             // The list is rebuilt once the dialog closes, so an installed file
             // shows up right away.
-            await openModTypesDialog(mod.name, found, () => navigate('moded'));
+            await openModTypesDialog(mod.name, found, () => navigate('moded'), r.moded);
           } catch (e) { handleErr(e); }
         },
       }, [
@@ -3955,50 +4317,79 @@ function openSyncAllPicker(d) {
   );
 }
 
-// Inline modal-ish dialog that lists candidate types.xml inside a mod and
-// lets the user install each one into the active mission with a chosen name.
-// onDone (optional) runs when the dialog closes after at least one install, so
-// the calling page can show the new file.
-async function openModTypesDialog(mod, files, onDone) {
+// The loot tables (types) a mod ships, judged by content whatever the file is
+// called: each can be installed into the active mission under a chosen name;
+// the mod's other .xml/.txt/.json files are listed folded, each with the
+// reason it is not a loot table. onDone (optional) runs when the dialog closes
+// after at least one install, so the calling page can show the new file.
+async function openModTypesDialog(mod, files, onDone, moded) {
   let installedAny = false;
   const m = openModal({ title: tn('modtypes.title', { mod }), wide: true,
     onClose: () => { if (installedAny && onDone) onDone(); } });
-  if (!files.length) {
-    m.body.append(h('p', { class: 'hint', i18n: 'modtypes.none' }));
-    m.body.append(h('div', { class: 'actions' }, [
-      h('button', { i18n: 'action.cancel', onclick: () => m.close() }),
-    ]));
-    return;
-  }
-  m.body.append(h('p', { class: 'hint', i18n: 'modtypes.dialog.hint' }));
-  for (const f of files) {
-    const nameInput = h('input', { type: 'text',
-      value: mod.replace(/^@/, '').replace(/\s+/g, '_') + '_' + f.rel.split('/').pop() });
-    const btn = h('button', { class: 'primary', i18n: 'modtypes.install', onclick: async () => {
+  const tables = files.filter(f => f.kind === 'types');
+  const others = files.filter(f => f.kind !== 'types');
+  const modedSet = new Set((moded || []).map(n => n.toLowerCase()));
+  m.body.append(h('p', { class: 'hint', i18n: 'modtypes.hint2' }));
+  if (!tables.length) m.body.append(h('p', { class: 'modxml-none', i18n: 'modtypes.noneTypes' }));
+  const base = mod.replace(/^@/, '').replace(/\s+/g, '_');
+  for (const f of tables) {
+    // MyMod + "types.txt" → MyMod_types.xml: always .xml, the mod's name once.
+    let stem = f.rel.split('/').pop().replace(/\.(xml|txt|json)$/i, '');
+    if (!stem.toLowerCase().startsWith(base.toLowerCase())) stem = base + '_' + stem;
+    const nameInput = h('input', { type: 'text', value: f.installed || (stem + '.xml'), spellcheck: 'false', 'aria-label': t('moded.fileName') });
+    const replaceNote = h('span', { class: 'modxml-replace hint' });
+    const sync = () => {
+      let n = nameInput.value.trim().split(/[\\/]/).pop();
+      if (!/\.xml$/i.test(n)) n = n.replace(/\.(txt|json)$/i, '') + '.xml';
+      replaceNote.textContent = modedSet.has(n.toLowerCase()) ? tn('modtypes.replaces', { name: n }) : '';
+    };
+    nameInput.addEventListener('input', sync);
+    sync();
+    const btn = h('button', { class: 'primary', i18n: f.installed ? 'modtypes.reinstall' : 'modtypes.install', onclick: (e) => withBusy(e.currentTarget, async () => {
       try {
-        await api.post('/api/mods/install-types', { mod, rel: f.rel, fileName: nameInput.value });
-        toast(t('modtypes.installed'), 'ok');
+        const r = await api.post('/api/mods/install-types', { mod, rel: f.rel, fileName: nameInput.value });
+        toast(tn('modtypes.installedN', { name: r.file, n: r.types }), 'ok');
         installedAny = true;
+        modedSet.add(String(r.file).toLowerCase());
         btn.disabled = true;
-      } catch (e) { handleErr(e); }
-    }});
-    const tag = f.kind === 'types'
-      ? h('span', { class: 'badge ok',  text: `<types> · ${f.types}` })
-      : (f.kind === 'json'
-          ? h('span', { class: 'badge mute', text: 'json' })
-          : h('span', { class: 'badge mute', text: 'xml' }));
+      } catch (err) { handleErr(err); }
+    }) });
+    const notes = [];
+    if (f.wrapped) notes.push(t('modtypes.wrapped'));
+    if (f.merged) notes.push(t('modtypes.merged'));
+    if (f.converted) notes.push(t('modtypes.converted'));
+    if (f.dupes) notes.push(tn('modtypes.dupes', { n: f.dupes }));
+    if (f.existing) notes.push(tn('modtypes.existing', { n: f.existing }));
     m.body.append(h('div', { class: 'modxml-row' }, [
       h('div', { class: 'modxml-meta' }, [
         h('code', { text: f.rel }),
-        tag,
+        h('span', { class: 'badge ok', text: tn('modtypes.items', { n: f.types }) }),
+        f.installed ? h('span', { class: 'badge mute', text: tn('modtypes.isInstalled', { name: f.installed }) }) : null,
         h('span', { class: 'hint', text: bytes(f.size || 0) }),
       ]),
-      h('div', { class: 'row', style: { gap: '8px', marginTop: '6px' } }, [nameInput, btn]),
+      notes.length ? h('ul', { class: 'modxml-notes' }, notes.map(n => h('li', { text: n }))) : null,
+      h('div', { class: 'row modxml-act' }, [nameInput, btn]),
+      replaceNote,
+    ]));
+  }
+  if (others.length) {
+    const why = (f) => {
+      if (f.reason === 'other') return tn('modtypes.why.other', { root: f.root || '?' });
+      const k = 'modtypes.why.' + (f.reason || 'parse');
+      return State.i18n[k] ? t(k) : f.reason;
+    };
+    m.body.append(h('details', { class: 'modxml-others' }, [
+      h('summary', { text: tn('modtypes.others', { n: others.length }) }),
+      h('div', { class: 'modxml-other-list' }, others.map(f => h('div', { class: 'modxml-other' }, [
+        h('code', { text: f.rel }),
+        h('span', { class: 'hint', text: why(f) }),
+      ]))),
     ]));
   }
   m.body.append(h('div', { class: 'actions' }, [
-    h('button', { i18n: 'action.cancel', onclick: () => m.close() }),
+    h('button', { i18n: 'action.close', onclick: () => m.close() }),
   ]));
+  applyI18n();
 }
 
 // --------------------------------------------------------------------- validator
@@ -4025,9 +4416,14 @@ Views.logs = async (root) => {
   }
   // Earlier runs: DayZ starts a new RPT / ADM on every launch, so after a crash
   // and a watchdog restart the crashed run's log is no longer the newest.
-  const prev = sources.filter(s => s.prev);
+  const prev = sources.filter(s => s.prev && s.kind !== 'crash');
   if (prev.length) {
     picker.append(h('optgroup', { label: t('logs.prevRuns') }, prev.map(s =>
+      h('option', { value: s.id, text: srcLabel(s) + ' · ' + fmtDateTime(s.started) }))));
+  }
+  const reports = sources.filter(s => s.kind === 'crash');
+  if (reports.length) {
+    picker.append(h('optgroup', { label: t('logs.crashReports') }, reports.map(s =>
       h('option', { value: s.id, text: srcLabel(s) + ' · ' + fmtDateTime(s.started) }))));
   }
 
@@ -4193,8 +4589,19 @@ Views.logs = async (root) => {
 
   picker.onchange = () => attach(picker.value);
 
+  // Why it crashed: filled in the background, never holds the viewer up.
+  const crashHost = h('div');
+  const openLog = (id) => {
+    if (!sources.some(s => s.id === id)) return;
+    picker.value = id;
+    attach(id);
+    pane.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  renderCrashCard(crashHost, sources, openLog, myNav);
+
   root.append(
     pageHeader('nav.logs', 'logs.subtitle'),
+    crashHost,
     h('div', { class: 'card' }, [
       h('div', { class: 'toolbar logs-toolbar' }, [
         picker,
@@ -5216,6 +5623,147 @@ async function renderDiagnosis(host, placeAtTop) {
   }
   if (placeAtTop && host.firstChild) host.insertBefore(card, host.firstChild);
   else host.append(card);
+  applyI18n();
+}
+
+// ------------------------------------------------------------- crash reasons
+//
+// Why the server went down and which mod did it: the crashes the panel saw
+// (analysed the moment they happened) and DayZ's own crash reports, each with
+// the mod the script stack points at, the engine's words and the raw lines.
+// Below them, the current run's script errors counted by mod.
+
+async function renderCrashCard(host, sources, openLog, myNav) {
+  let d;
+  try { d = await api.get('/api/logs/crashes'); } catch { return; }
+  if (myNav !== _navSeq || !d) return;
+  const crashes = d.crashes || [];
+  const errs = d.scriptErrors || [];
+  const has = (id) => sources.some(s => s.id === id);
+  // The run's RPT: the newest one is "rpt", an earlier one "rpt:<file>".
+  const rptId = (name) => {
+    const cur = sources.find(s => s.id === 'rpt');
+    if (cur && cur.path && cur.path.replace(/\\/g, '/').split('/').pop() === name) return 'rpt';
+    return 'rpt:' + name;
+  };
+  const causeName = (c) => {
+    const k = 'crash.cause.' + c;
+    return State.i18n[k] ? t(k) : c;
+  };
+
+  const detail = (c) => {
+    const box = h('div', { class: 'crash-detail' });
+    const kv = h('dl', { class: 'crash-kv' });
+    const row = (labelKey, value, cls) => {
+      if (!value) return;
+      kv.append(h('dt', { i18n: labelKey }), h('dd', { class: cls || '', text: value }));
+    };
+    if (c.mod) {
+      kv.append(h('dt', { i18n: 'crash.mod' }), h('dd', {}, [
+        h('strong', { class: 'crash-mod', text: c.mod }),
+        c.modGuess ? h('span', { class: 'crash-guess', i18n: 'crash.modGuess' }) : null,
+      ]));
+    } else if (c.vanilla) {
+      kv.append(h('dt', { i18n: 'crash.mod' }), h('dd', { class: 'crash-vanilla', i18n: 'crash.vanilla' }));
+    }
+    let where = '';
+    if (c.class && c.function) where = c.class + '.' + c.function;
+    else if (c.function) where = c.function;
+    row('crash.where', [where, c.script].filter(Boolean).join(' — '), 'mono');
+    row('crash.said', c.reason, 'mono');
+    row('crash.code', c.code, 'mono');
+    box.append(h('p', { class: 'crash-hint', text: t('crash.cause.' + c.cause + '.hint') }), kv);
+    if ((c.stack || []).length) {
+      box.append(h('details', { class: 'crash-more' }, [
+        h('summary', { text: t('crash.stack') + ' (' + c.stack.length + ')' }),
+        h('pre', { class: 'diag-line', text: c.stack.join('\n') }),
+      ]));
+    }
+    if ((c.lines || []).length) {
+      box.append(h('details', { class: 'crash-more' }, [
+        h('summary', { i18n: 'crash.lines' }),
+        h('pre', { class: 'diag-line', text: c.lines.join('\n') }),
+      ]));
+    }
+    const acts = h('div', { class: 'actions crash-acts' });
+    if (c.file && has('crash:' + c.file)) {
+      acts.append(h('button', { type: 'button', class: 'secondary', i18n: 'crash.openReport', onclick: () => openLog('crash:' + c.file) }));
+    }
+    if (c.rpt && has(rptId(c.rpt))) {
+      acts.append(h('button', { type: 'button', class: 'secondary', i18n: 'crash.openRpt', onclick: () => openLog(rptId(c.rpt)) }));
+    }
+    if (c.mod) {
+      acts.append(h('button', { type: 'button', class: 'secondary', i18n: 'nav.mods', onclick: () => { location.hash = '#mods'; } }));
+    }
+    if (acts.childNodes.length) box.append(acts);
+    return box;
+  };
+
+  const head = (c) => h('div', { class: 'crash-head' }, [
+    h('span', { class: 'crash-time', text: fmtDateTime(c.time) }),
+    h('span', { class: 'diag-badge crash-badge', text: causeName(c.cause) }),
+    c.mod ? h('strong', { class: 'crash-mod', text: c.mod }) : null,
+    h('span', { class: 'crash-src', i18n: c.exit ? 'crash.seen' : 'crash.report' }),
+  ]);
+
+  const card = h('div', { class: 'card crash-card' + (crashes.length ? ' has-crash' : '') }, [
+    h('h3', { i18n: 'crash.title' }),
+    h('p', { class: 'hint', i18n: 'crash.subtitle' }),
+  ]);
+  if (!crashes.length) {
+    card.append(h('p', { class: 'crash-none', i18n: 'crash.none' }));
+  } else {
+    const [last, ...earlier] = crashes;
+    card.append(h('div', { class: 'crash-item latest' }, [head(last), detail(last)]));
+    if (earlier.length) {
+      const list = h('div', { class: 'crash-list' });
+      for (const c of earlier) {
+        list.append(h('details', { class: 'crash-item' }, [h('summary', {}, [head(c)]), detail(c)]));
+      }
+      card.append(h('details', { class: 'crash-earlier' }, [
+        h('summary', { text: tn('crash.earlier', { n: earlier.length }) }), list,
+      ]));
+    }
+    if (crashes.some(c => c.exit)) {
+      card.append(h('div', { class: 'actions' }, [h('button', { type: 'button', class: 'secondary small', i18n: 'crash.forget',
+        title: t('crash.forget.hint'),
+        onclick: async () => {
+          try { await api.post('/api/logs/crashes/clear', {}); } catch (e) { toast(e.message, 'error'); return; }
+          toast(t('crash.forgot'), 'success');
+          host.replaceChildren();
+          renderCrashCard(host, sources, openLog, myNav);
+        } })]));
+    }
+  }
+
+  // The current run's script errors, by mod.
+  const errBox = h('details', { class: 'crash-errors' }, [
+    h('summary', {}, [h('span', { i18n: 'crash.errors.title' }),
+      h('span', { class: 'badge mute', text: String(errs.reduce((n, e) => n + e.count, 0)) })]),
+    h('p', { class: 'hint', i18n: 'crash.errors.hint' }),
+  ]);
+  if (!errs.length) {
+    errBox.append(h('p', { class: 'hint', i18n: d.scriptLog ? 'crash.errors.none' : 'crash.errors.nolog' }));
+  } else {
+    const tbl = h('div', { class: 'crash-err-list' });
+    for (const e of errs) {
+      const who = e.mod ? e.mod : t(e.vanilla ? 'crash.errors.vanilla' : 'crash.errors.other');
+      let where = '';
+      if (e.class && e.function) where = e.class + '.' + e.function;
+      tbl.append(h('div', { class: 'crash-err' }, [
+        h('strong', { class: e.mod ? 'crash-mod' : '', text: who }),
+        h('span', { class: 'crash-err-n', text: tn('crash.errors.n', { n: e.count }) }),
+        h('span', { class: 'crash-err-why mono', text: [e.reason, where, e.script].filter(Boolean).join(' · ') }),
+      ]));
+    }
+    errBox.append(tbl);
+    if (d.scriptLog && has('script')) {
+      errBox.append(h('div', { class: 'actions' }, [h('button', { type: 'button', class: 'secondary', i18n: 'crash.openScript',
+        onclick: () => openLog('script') })]));
+    }
+  }
+  card.append(errBox);
+  host.replaceChildren(card);
   applyI18n();
 }
 
@@ -7220,9 +7768,20 @@ function buildGameMap(map, opts = {}) {
   // The picture, schematic or placeholder under everything else: gm.useImage
   // swaps it for a picture drawn meanwhile without rebuilding the page.
   const base = svgEl('g', { class: 'gm-base' }, svg);
+  // An uploaded picture may cover another square than the world's (margins,
+  // a crop): calib says which, in metres. A drawn picture is exact.
+  let imgEl = null;
+  const placeImage = (img, c) => {
+    const b = c || { x0: 0, z0: 0, x1: size, z1: size };
+    const [ax, ay] = w2s(b.x0, b.z1), [bx, by] = w2s(b.x1, b.z0);
+    img.setAttribute('x', ax.toFixed(2)); img.setAttribute('y', ay.toFixed(2));
+    img.setAttribute('width', Math.max(1, bx - ax).toFixed(2)); img.setAttribute('height', Math.max(1, by - ay).toFixed(2));
+  };
   const putImage = (m) => {
     const img = svgEl('image', { x: 0, y: 0, width: S, height: S, preserveAspectRatio: 'none' }, base);
     img.setAttribute('href', srvUrl('/api/map/image?map=' + encodeURIComponent(m.key) + (m.imageVer ? '&v=' + m.imageVer : '')));
+    placeImage(img, m.terrain ? null : m.calib);
+    imgEl = img;
   };
 
   // The world's picture (drawn from the server's files, or the admin's own),
@@ -7382,6 +7941,8 @@ function buildGameMap(map, opts = {}) {
     applyView();
   }
   gm.resetView = () => { view.x = 0; view.y = 0; view.w = S; view.h = S; applyView(); };
+  // Moves the picture while it is being lined up (calibration, features.js).
+  gm.setImageBounds = (c) => { if (imgEl) placeImage(imgEl, c); };
   // Labels added later (the world's place names) take the current zoom.
   gm.refreshPois = () => { lastPoiK = -1; updatePois(); };
   // useImage shows a picture that appeared since the map was built (the one
@@ -8845,8 +9406,8 @@ Views.globals = async (root) => {
     groupsHost.append(sec);
   }
 
-  // The main numbers as pictures with sliders, tied to the rows above.
-  vis = glVisuals(rows, () => changed(), running, label);
+  // The guided cards over the rows (globalsviz.js).
+  vis = glSections(rows, () => changed(), running, label);
 
   function recount() {
     groupsHost.querySelectorAll('details.gl-group').forEach(sec => {
@@ -8873,7 +9434,15 @@ Views.globals = async (root) => {
   search.addEventListener('input', filter);
 
   // Unsaved changes: a sticky bar, and the page asks before leaving.
-  const edits = () => rows.filter(r => r.read() !== r.orig);
+  // A number written another way ("0.00" for the file's "0.0", after the
+  // loot handles went there and back) is not an edit.
+  const sameValue = (a, b) => {
+    const x = String(a).trim(), y = String(b).trim();
+    if (x === y) return true;
+    const nx = Number(x), ny = Number(y);
+    return x !== '' && y !== '' && !Number.isNaN(nx) && !Number.isNaN(ny) && nx === ny;
+  };
+  const edits = () => rows.filter(r => !sameValue(r.read(), r.orig));
   const barText = h('span');
   const saveBtn = h('button', { type: 'button', class: 'primary small', i18n: 'action.save', title: 'Ctrl+S', disabled: running,
     onclick: (e) => withBusy(e.currentTarget, save) });
@@ -8885,11 +9454,13 @@ Views.globals = async (root) => {
     } }),
     saveBtn,
   ]);
+  let paintSummary = () => {};
   function changed() {
     const n = edits().length;
     bar.hidden = n === 0;
     barText.textContent = tn('server.cfg.unsaved', { n });
     recount();
+    paintSummary();
     if (vis) vis.paint();
   }
   async function save() {
@@ -8905,29 +9476,49 @@ Views.globals = async (root) => {
   root._save = () => save();
   root._isDirty = () => edits().length > 0;
 
-  const changedTotal = rows.filter(r => r.meta.d != null && !same(r.orig, r.meta.d)).length;
-  if (vis.count) {
-    root.append(h('div', { class: 'card gl-vis-card' }, [
-      cardTitle('i-globals', 'gl.vis.title'),
-      h('p', { class: 'hint', i18n: 'gl.vis.hint' }),
-      vis.el,
-    ]));
-  }
-  root.append(h('div', { class: 'card gl-card' }, [
-    h('div', { class: 'players-toolbar gp2-toolbar' }, [
+  // Two views of the same rows: the visual cards, or every variable as a
+  // grouped list. The choice is remembered; a search shows the list.
+  const VIEW_KEY = 'dzm.globals.view';
+  let view = 'visual';
+  try { view = localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'visual'; } catch {}
+  if (!vis.cards.length) view = 'list';
+  const visualHost = h('div', { class: 'glx-visual' }, vis.cards);
+  const listCard = h('div', { class: 'card gl-card' }, [groupsHost, noMatch, h('p', { class: 'hint mono gp2-path', text: d.path })]);
+  const seg = h('div', { class: 'seg glx-viewseg', role: 'tablist', 'aria-label': t('gl.view.label') });
+  const paintView = () => {
+    visualHost.hidden = view !== 'visual';
+    listCard.hidden = view !== 'list';
+    seg.replaceChildren(...[['visual', 'gl.view.visual', 'i-sliders'], ['list', 'gl.all.title', 'i-types']].map(([v, k, ic]) => h('button', {
+      type: 'button', role: 'tab', class: 'seg-btn' + (view === v ? ' active' : ''), 'aria-selected': String(view === v),
+      onclick: () => { view = v; try { localStorage.setItem(VIEW_KEY, v); } catch {} paintView(); },
+    }, [h('span', { html: svgIcon(ic, 14) }), h('span', { text: t(k) })])));
+  };
+  search.addEventListener('input', () => { if (search.value.trim() && view !== 'list') { view = 'list'; paintView(); } });
+  const summaryBadge = h('span', { class: 'badge mute' });
+  const resetAllBtn = h('button', { type: 'button', class: 'secondary', i18n: 'globals.resetAll', onclick: async () => {
+    if (!(await confirmModal(t('globals.resetAll.confirm'), { danger: true, okText: t('globals.resetAll') }))) return;
+    for (const r of rows) if (r.meta.d != null) { r.set(r.meta.d); r.paint(); }
+    changed();
+  } });
+  paintSummary = () => {
+    const n = rows.filter(r => r.meta.d != null && !same(r.read(), r.meta.d)).length;
+    summaryBadge.textContent = tn('globals.summary', { n: vars.length, changed: n });
+    resetAllBtn.disabled = running || !n;
+  };
+  paintSummary();
+  root.append(
+    h('div', { class: 'glx-toolbar' }, [
+      vis.cards.length ? seg : null,
       search,
       h('span', { class: 'grow' }),
-      h('span', { class: 'badge mute', text: tn('globals.summary', { n: vars.length, changed: changedTotal }) }),
-      h('button', { type: 'button', class: 'secondary', i18n: 'globals.resetAll', disabled: running || !changedTotal, onclick: async () => {
-        if (!(await confirmModal(t('globals.resetAll.confirm'), { danger: true, okText: t('globals.resetAll') }))) return;
-        for (const r of rows) if (r.meta.d != null) { r.set(r.meta.d); r.paint(); }
-        changed();
-      } }),
-    ]),
-    groupsHost,
-    noMatch,
-    h('p', { class: 'hint mono gp2-path', text: d.path }),
-  ]), bar);
+      summaryBadge,
+      resetAllBtn,
+    ].filter(Boolean)),
+    visualHost,
+    listCard,
+  );
+  paintView();
+  root.append(bar);
   recount();
   applyI18n();
 };
@@ -9375,12 +9966,6 @@ Views.chat = async (root) => {
     catch (e) { handleErr(e); }
   }
 
-  const fmtTime = (ms) => {
-    if (!ms) return '';
-    try { return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
-    catch { return ''; }
-  };
-
   // chatLine renders one message; lines sent from the panel (and scheduled
   // announcements) are marked as the manager's, other RCon admins as admin.
   // A player the database knows by that name links to the profile.
@@ -9554,6 +10139,8 @@ function gpNightSVG(n) {
 // the yes/no ones among them leave the switch list for the grid.
 const GP_PICTURE_KEYS = ['lightingConfig', 'hitDirectionStyle', 'hitDirectionBehaviour', 'use3DMap', 'disablePersonalLight'];
 const GP_PICTURE_BOOLS = ['use3DMap', 'disablePersonalLight'];
+// GP_MASTER: a group's switch that the rest of the group depends on.
+const GP_MASTER = { HitIndicationData: 'hitDirectionOverrideEnabled' };
 
 // gpNightPicker shows lightingConfig as the four nights to pick from.
 function gpNightPicker(cur, onPick, disabled) {
@@ -9680,12 +10267,18 @@ Views.gameplay = async (root) => {
     if (typeof val === 'boolean' && !GP_PICTURE_BOOLS.includes(key)) {
       const cb = h('input', { type: 'checkbox', class: 'switch', disabled: running });
       cb.checked = val;
-      cb.onchange = () => write(cb.checked);
+      // What the switch means for players, as it is set (gameplayviz.js).
+      const subKeys = typeof GP_SUBS !== 'undefined' ? GP_SUBS[key] : null;
+      const sub = subKeys ? h('small', { class: 'hint gp2-consequence' }) : null;
+      const paintSub = () => { if (sub) sub.textContent = t(cb.checked ? subKeys[0] : subKeys[1]); };
+      cb.onchange = () => { write(cb.checked); paintSub(); };
+      paintSub();
       block = h('label', { class: 'cfg-bool gp2-bool' }, [cb, h('span', { class: 'cfg-bool-text' }, [
-        h('span', { class: 'cfg-bool-label' }, [h('span', { text: label(key) }), gpHelp(key)].filter(Boolean)), keyLine,
+        h('span', { class: 'cfg-bool-label' }, [h('span', { text: label(key) }), gpHelp(key)].filter(Boolean)), sub, keyLine,
         conflict(key, val)].filter(Boolean))]);
     } else {
       let control;
+      let chart = null; // a picture above the field's label
       const hitColour = () => (get(path) || {}).hitDirectionIndicatorColorStr;
       if (key === 'lightingConfig') {
         control = gpNightPicker(Number(val), (n) => write(n), running);
@@ -9742,7 +10335,7 @@ Views.gameplay = async (root) => {
               for (const step of path) dd = dd && dd[step];
               return dd && Array.isArray(dd[k]) ? dd[k] : null;
             };
-            control = h('div', { class: 'gp2-temps-wrap' }, [gpTempChart(() => [cur('environmentMinTemps'), cur('environmentMaxTemps')], monthNames), control]);
+            chart = gpTempChart(() => [cur('environmentMinTemps'), cur('environmentMaxTemps')], monthNames);
           }
         }
       } else if (Array.isArray(val) && val.every(x => typeof x === 'string' || typeof x === 'number')) {
@@ -9767,7 +10360,8 @@ Views.gameplay = async (root) => {
       const lab = h('label', { text: label(key) });
       if (control.tagName === 'INPUT') lab.setAttribute('for', assocId(control));
       const hm = gpHelp(key);
-      block = h('div', { class: 'gp2-field' + (wide ? ' wide' : '') }, [
+      block = h('div', { class: 'gp2-field' + (wide ? ' wide' : '') + (chart ? ' gp2-has-chart' : '') }, [
+        chart,
         h('div', { class: 'cfg-label' }, [hm ? h('span', { class: 'with-help' }, [lab, hm]) : lab, keyLine]),
         control,
         conflict(key, val),
@@ -9787,18 +10381,59 @@ Views.gameplay = async (root) => {
     const grid = h('div', { class: 'gp2-grid' });
     const bools = h('div', { class: 'cfg-bools gp2-bools' });
     const subs = [];
+    const temps = key === 'WorldsData' && typeof gpTempsEditor === 'function';
     for (const k of keysOf(fileObj, defObj)) {
+      if (temps && /^environment(Min|Max)Temps$/.test(k)) continue; // the editor below has both
       const v = (fileObj && typeof fileObj === 'object' && k in fileObj) ? fileObj[k] : defObj[k];
       if (v && typeof v === 'object' && !Array.isArray(v)) subs.push(group(here, k, defObj[k], depth + 1));
       else (typeof v === 'boolean' && !GP_PICTURE_BOOLS.includes(k) ? bools : grid).append(leaf(here, k, defObj[k]));
     }
-    const body = [grid.childElementCount ? grid : null, bools.childElementCount ? bools : null, ...subs].filter(Boolean);
-    // How long a player sprints with these numbers (visuals.js).
+    if (temps) {
+      grid.append(gpTempsEditor({
+        read: () => {
+          const p = get(here);
+          const lo = p && p.environmentMinTemps, hi = p && p.environmentMaxTemps;
+          return Array.isArray(lo) && Array.isArray(hi) && lo.length >= 12 && hi.length >= 12 ? [lo.slice(0, 12), hi.slice(0, 12)] : null;
+        },
+        write: (lo, hi) => { const o = ensure(here); o.environmentMinTemps = lo; o.environmentMaxTemps = hi; changed(); },
+        months: monthNames, vanilla: GP_VANILLA_TEMPS[(d.map || {}).key] || null, disabled: running,
+      }));
+    }
+    // A switch that turns the group's other settings on: first, and the
+    // settings it governs dimmed while it is off.
+    let master = null;
+    const masterKey = GP_MASTER[key];
+    if (masterKey) {
+      master = [...bools.children].find(el => el.querySelector('code.cfg-key')?.textContent === masterKey) || null;
+      if (master) {
+        const cb = master.querySelector('input[type=checkbox]');
+        const paint = () => grid.classList.toggle('gp2-dim', !!cb && !cb.checked);
+        if (cb) cb.addEventListener('change', paint);
+        paint();
+        master = h('div', { class: 'cfg-bools gp2-bools gp2-master' }, master);
+      }
+    }
+    const body = [master, grid.childElementCount ? grid : null, bools.childElementCount ? bools : null, ...subs].filter(Boolean);
+    // The map as players get it, beside the map switches (gameplayviz.js).
+    if (key === 'MapData' && typeof gpMapPreview === 'function' && bools.childElementCount) {
+      const read = (k) => {
+        if (k === 'use3DMap') {
+          const u = get(['UIData']);
+          return u && typeof u === 'object' && 'use3DMap' in u ? u.use3DMap : (defaults.UIData || {}).use3DMap;
+        }
+        const p = get(here);
+        return (p && typeof p === 'object' && k in p) ? p[k] : defObj[k];
+      };
+      body[body.indexOf(bools)] = h('div', { class: 'gp2-map-side' }, [gpMapPreview(d.map, read), bools]);
+    }
+    // How long a player sprints with these numbers (visuals.js), beside them.
+    let side = false;
     if (key === 'StaminaData' && typeof gpStaminaTile === 'function') {
       body.unshift(gpStaminaTile((k) => {
         const p = get(here);
         return (p && typeof p === 'object' && k in p) ? p[k] : defObj[k];
       }));
+      side = true;
     }
     if (depth === 0) {
       const count = h('span', { class: 'gp2-count' });
@@ -9816,7 +10451,7 @@ Views.gameplay = async (root) => {
       sec._count = count;
       return sec;
     }
-    return h('section', { class: 'gp2-sub' }, [
+    return h('section', { class: 'gp2-sub' + (side ? ' gp2-vis-side' : '') }, [
       h('h4', { class: 'gp2-subtitle' }, [h('span', { text: label(key) }), h('code', { class: 'cfg-key', text: key }), gpHelp(key)].filter(Boolean)),
       ...body,
     ]);

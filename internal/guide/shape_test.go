@@ -2,6 +2,8 @@
 package guide
 
 import (
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -82,6 +84,7 @@ func TestStepRoutesAreValid(t *testing.T) {
 		"missions": true, "eventmap": true, "vehicles": true,
 		"settings/access": true, "settings/restarts": true, "settings/backups": true,
 		"settings/discord": true, "servers": true, "servers/add": true,
+		"serverupdate": true, "globals": true, "messages": true, "arena": true, "safezones": true,
 	}
 	for _, lang := range Languages() {
 		for ci, ch := range Get(lang) {
@@ -131,6 +134,22 @@ func TestHelpKeysAreCompleteInEveryLanguage(t *testing.T) {
 		for k := range b.Help {
 			if _, ok := en.Help[k]; !ok {
 				t.Errorf("%s: help key %q does not exist in English", lang, k)
+			}
+		}
+	}
+}
+
+// Every chapter's screenshot is a real file in each language that has its own
+// set (the web package embeds internal/web/static/img/<lang>/).
+func TestChapterImagesExist(t *testing.T) {
+	for lang := range shotSet {
+		for _, sp := range specs {
+			if sp.Shot == "" {
+				continue
+			}
+			p := filepath.Join("..", "web", "static", "img", lang, sp.Shot+".webp")
+			if st, err := os.Stat(p); err != nil || st.Size() == 0 {
+				t.Errorf("%s/%s: no picture %s", lang, sp.ID, p)
 			}
 		}
 	}

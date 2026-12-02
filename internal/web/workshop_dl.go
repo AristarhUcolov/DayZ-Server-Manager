@@ -12,6 +12,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -50,6 +51,8 @@ type wsJob struct {
 	Error    string                `json:"error,omitempty"`
 	Log      []string              `json:"log,omitempty"`
 	ServerID string                `json:"serverId,omitempty"`
+	// Server: the DayZ server's own install or update (serverupdate.go).
+	Server *srvJob `json:"server,omitempty"`
 }
 
 // wsState is the panel's SteamCMD: the tool, the current job and whether
@@ -85,6 +88,8 @@ func (h *handlers) registerWorkshopDL(mux *http.ServeMux) {
 	mux.HandleFunc("/api/workshop/dl/updates", methods(h.wsUpdates, http.MethodPost))
 	mux.HandleFunc("/api/workshop/dl/update", methods(h.wsUpdateMods, http.MethodPost))
 	mux.HandleFunc("/api/workshop/dl/clear", methods(h.wsClear, http.MethodPost))
+	mux.HandleFunc("/api/workshop/dl/installed", methods(h.wsInstalled, http.MethodGet))
+	mux.HandleFunc("/api/workshop/dl/item", methods(h.wsItemInfo, http.MethodGet))
 }
 
 // wsClear takes one finished row off the download list ({id}), or the whole
@@ -164,6 +169,7 @@ func (h *handlers) wsStatus(w http.ResponseWriter, r *http.Request) {
 		"secure":  isLoopback(r) || (h.server != nil && h.server.httpsOn.Load()),
 		"running": h.app.ServerIsRunning(),
 		"dir":     st.tool.Dir,
+		"exe":     st.tool.Exe(), // for signing in in a terminal on the server
 	}
 	st.mu.Unlock()
 	writeJSON(w, out)
@@ -203,6 +209,9 @@ func (h *handlers) wsSetup(w http.ResponseWriter, r *http.Request) {
 		if err := st.tool.Install(context.Background()); err != nil {
 			st.mu.Lock()
 			job.State, job.Error = "error", err.Error()
+			if errors.Is(err, steamcmd.ErrNeed32bit) {
+				job.Error = "lib32" // the page says what to install
+			}
 			st.mu.Unlock()
 			h.app.Log.Printf("SteamCMD: install failed: %v", err)
 			return
@@ -234,6 +243,13 @@ func (h *handlers) wsLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "a Steam account name and password are needed", http.StatusBadRequest)
 		return
 	}
+	if strings.HasPrefix(req.Password, "+") {
+		// SteamCMD would read it as one of its commands (and could print it
+		// in its console log, which the Mods page shows): such a password is
+		// typed into SteamCMD in a terminal instead.
+		authError(w, http.StatusBadRequest, "wsdl.login.plus", nil)
+		return
+	}
 	if err := h.app.MutateConfig(func(c *config.Manager) error { c.SteamUser = req.User; return nil }); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -246,8 +262,26 @@ func (h *handlers) wsLogin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// wsCheck tries the saved login (no password).
+// wsCheck tries the saved login (no password). {"user": …} names the account
+// first: one signed in with SteamCMD in a terminal on the server (a panel
+// opened over plain HTTP from elsewhere never takes a password).
 func (h *handlers) wsCheck(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		User string `json:"user"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if u := strings.TrimSpace(req.User); u != "" {
+		if !validSteamUser(u) {
+			http.Error(w, "not a Steam account name", http.StatusBadRequest)
+			return
+		}
+		if u != h.app.Cfg().SteamUser {
+			if err := h.app.MutateConfig(func(c *config.Manager) error { c.SteamUser = u; return nil }); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+	}
 	user := h.app.Cfg().SteamUser
 	if !validSteamUser(user) {
 		http.Error(w, "no Steam account set", http.StatusBadRequest)
@@ -275,6 +309,13 @@ func (h *handlers) wsForget(w http.ResponseWriter, r *http.Request) {
 	st := h.ws()
 	if st == nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	st.mu.Lock()
+	busy := st.job != nil && st.job.State == "running"
+	st.mu.Unlock()
+	if busy {
+		authError(w, http.StatusConflict, "workshop.busy", nil)
 		return
 	}
 	if err := st.tool.Forget(); err != nil {
@@ -660,6 +701,19 @@ func (h *handlers) trackProgress(st *wsState, job *wsJob, stop chan struct{}) {
 			h.app.Log.Printf("BUG: download progress panicked: %v", r)
 		}
 	}()
+	st.mu.Lock()
+	ids := make([]string, 0, len(job.Items))
+	for _, it := range job.Items {
+		ids = append(ids, it.ID)
+	}
+	st.mu.Unlock()
+	// What each item's download folder already held: an update starts from
+	// the previous download, which is no progress of this one.
+	base := map[string]int64{}
+	for _, id := range ids {
+		base[id] = steamcmd.FolderSize(filepath.Join(st.tool.ContentDir(), id))
+	}
+	seen := map[string]bool{}
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
@@ -668,21 +722,35 @@ func (h *handlers) trackProgress(st *wsState, job *wsJob, stop chan struct{}) {
 			return
 		case <-t.C:
 		}
+		// Measured without the lock: walking a big mod takes a moment and
+		// the page asks for the status meanwhile.
+		size := map[string]int64{}
+		for _, id := range ids {
+			n := steamcmd.FolderSize(filepath.Join(st.tool.DownloadingDir(), id))
+			if n == 0 && (seen[id] || base[id] == 0) {
+				// Moved from the download folder into place (or a first
+				// download written straight there).
+				if c := steamcmd.FolderSize(filepath.Join(st.tool.ContentDir(), id)); c != base[id] {
+					n = c
+				}
+			}
+			if n > 0 {
+				seen[id] = true
+			}
+			size[id] = n
+		}
+		tail := st.tool.LogTail(4)
 		st.mu.Lock()
 		for i := range job.Items {
 			it := &job.Items[i]
 			if it.State != "queued" && it.State != "downloading" {
 				continue
 			}
-			n := steamcmd.FolderSize(filepath.Join(st.tool.DownloadingDir(), it.ID))
-			if n2 := steamcmd.FolderSize(filepath.Join(st.tool.ContentDir(), it.ID)); n2 > n {
-				n = n2
-			}
-			if n > 0 {
+			if n := size[it.ID]; n > 0 {
 				it.State, it.Bytes = "downloading", n
 			}
 		}
-		job.Log = st.tool.LogTail(4)
+		job.Log = tail
 		st.mu.Unlock()
 	}
 }

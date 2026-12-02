@@ -101,11 +101,15 @@ func (h *handlers) register(mux *http.ServeMux) {
 
 	// Missions.
 	mux.HandleFunc("/api/missions", methods(h.missionsList, http.MethodGet))
+	mux.HandleFunc("/api/missions/maps", methods(h.missionMaps, http.MethodGet))
 	mux.HandleFunc("/api/missions/duplicate", methods(h.missionsDuplicate, http.MethodPost))
 
 	// Mods.
 	mux.HandleFunc("/api/mods", methods(h.modsList, http.MethodGet))
 	h.registerWorkshopDL(mux)
+	// The DayZ server installed and updated with SteamCMD (serverupdate.go).
+	h.registerServerUpdate(mux)
+	h.registerCrashes(mux)
 	mux.HandleFunc("/api/mods/install", methods(h.modsInstall, http.MethodPost))
 	mux.HandleFunc("/api/mods/uninstall", methods(h.modsUninstall, http.MethodPost))
 	mux.HandleFunc("/api/mods/update", methods(h.modsUpdate, http.MethodPost))
@@ -133,6 +137,8 @@ func (h *handlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/types/bulk-patch", methods(h.typesBulkPatch, http.MethodPost))
 	// Inline table edits: a different patch per row, one write.
 	mux.HandleFunc("/api/types/patch-many", methods(h.typesPatchMany, http.MethodPost))
+	mux.HandleFunc("/api/types/merge", methods(h.typesMerge, http.MethodPost))
+	mux.HandleFunc("/api/types/export", methods(h.typesExport, http.MethodGet))
 
 	// Loot economy dashboard + CE tuning presets.
 	mux.HandleFunc("/api/economy/stats", methods(h.economyStats, http.MethodGet))
@@ -202,6 +208,14 @@ func (h *handlers) register(mux *http.ServeMux) {
 
 	// Event spawn-point editor (cfgeventspawns.xml on the map).
 	mux.HandleFunc("/api/zones", methods(h.zonesGet, http.MethodGet))
+	// The arena and the safe zones (arena.go), run by the panel's mod.
+	mux.HandleFunc("/api/arena", methods(h.arenaGet, http.MethodGet))
+	mux.HandleFunc("/api/arena/save", methods(h.arenaSave, http.MethodPost))
+	mux.HandleFunc("/api/arena/score", methods(h.arenaScore, http.MethodGet))
+	mux.HandleFunc("/api/arena/prep", methods(h.arenaPrepGet, http.MethodGet))
+	mux.HandleFunc("/api/arena/prep/apply", methods(h.arenaPrepApply, http.MethodPost))
+	mux.HandleFunc("/api/safezones", methods(h.safeZonesGet, http.MethodGet))
+	mux.HandleFunc("/api/safezones/save", methods(h.safeZonesSave, http.MethodPost))
 	mux.HandleFunc("/api/zones/save", methods(h.zonesSave, http.MethodPost))
 	mux.HandleFunc("/api/zones/loot", methods(h.zonesLoot, http.MethodPost))
 	mux.HandleFunc("/api/eventspawns", methods(h.eventSpawnsList, http.MethodGet))
@@ -212,6 +226,11 @@ func (h *handlers) register(mux *http.ServeMux) {
 	// globals.xml variable form.
 	mux.HandleFunc("/api/globals", methods(h.globalsGet, http.MethodGet))
 	mux.HandleFunc("/api/globals/save", methods(h.globalsSave, http.MethodPost))
+	mux.HandleFunc("/api/messages", methods(h.messagesGet, http.MethodGet))
+	mux.HandleFunc("/api/messages/save", methods(h.messagesSave, http.MethodPost))
+	mux.HandleFunc("/api/world-backups", methods(h.worldBackups, http.MethodGet))
+	mux.HandleFunc("/api/world-backups/run", methods(h.worldBackupRun, http.MethodPost))
+	mux.HandleFunc("/api/world-backups/act", methods(h.worldBackupAct, http.MethodPost))
 
 	// "Where does this item spawn?" reverse loot lookup.
 	mux.HandleFunc("/api/loot/where", methods(h.lootWhere, http.MethodGet))
@@ -256,6 +275,7 @@ func (h *handlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/map/terrain", methods(h.mapTerrain, http.MethodGet))
 	mux.HandleFunc("/api/map/terrain/draw", methods(h.mapTerrainDraw, http.MethodPost))
 	mux.HandleFunc("/api/map/size", methods(h.mapSize, http.MethodPost))
+	mux.HandleFunc("/api/map/calib", methods(h.mapCalibSet, http.MethodPost))
 	mux.HandleFunc("/api/gameplay", methods(h.gameplay, http.MethodGet, http.MethodPost))
 	mux.HandleFunc("/api/metrics/history", methods(h.metricsHistory, http.MethodGet))
 	mux.HandleFunc("/api/spawnable", methods(h.spawnableList, http.MethodGet))
@@ -530,6 +550,29 @@ func normalizeConfig(c *config.Manager) error {
 			}
 		}
 	}
+	for id, u := range c.DiscordChannels {
+		u = strings.TrimSpace(u)
+		if !app.ValidDiscordChannel(id) || id == "main" || id == "players" {
+			delete(c.DiscordChannels, id) // those two have fields of their own
+			continue
+		}
+		if u == "" {
+			delete(c.DiscordChannels, id)
+			continue
+		}
+		if err := notify.ValidWebhook(u); err != nil {
+			return err
+		}
+		c.DiscordChannels[id] = u
+	}
+	if c.DiscordDailyHour < 0 || c.DiscordDailyHour > 23 {
+		return fmt.Errorf("the daily summary hour must be 0-23")
+	}
+	for ev, ch := range c.DiscordRoutes {
+		if !app.ValidDiscordEvent(ev) || !app.ValidDiscordChannel(ch) {
+			delete(c.DiscordRoutes, ev)
+		}
+	}
 	c.DiscordMention = strings.TrimSpace(c.DiscordMention)
 	if !app.ValidDiscordMention(c.DiscordMention) {
 		return fmt.Errorf("Discord mention: use here, everyone, or a role ID (digits)")
@@ -728,6 +771,12 @@ func (h *handlers) serverStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) serverStart(w http.ResponseWriter, r *http.Request) {
+	if h.app.UpdatingServer.Load() {
+		// SteamCMD is writing the server's files (Server updates): the
+		// start waits for it, said at once instead of a request that hangs.
+		authError(w, http.StatusConflict, "srvupd.busyStart", nil)
+		return
+	}
 	// Take WriteMu while starting so we can't launch DayZServer mid-write.
 	// Holding it only across the exec.Start call keeps the window tiny.
 	h.app.WriteMu.Lock()
@@ -781,8 +830,10 @@ func (h *handlers) serverCfg(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, map[string]interface{}{
-			"path":    cfgPath,
-			"values":  cfg.AsMap(),
+			"path":   cfgPath,
+			"values": cfg.AsMap(),
+			// The array settings (motd[]), by key.
+			"arrays":  cfg.Arrays(),
 			"mission": cfg.MissionTemplate(),
 			// What this DayZ build reads (serverexe.go).
 			"features": map[string]bool{"thirdPersonView": serverKnows(h.app.ServerDir, "thirdPersonView")},
@@ -804,7 +855,37 @@ func (h *handlers) serverCfg(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	for k, v := range patch {
+	// In a fixed order: keys the file does not have yet are appended in it
+	// (a map's order changed from save to save).
+	keys := make([]string, 0, len(patch))
+	for k := range patch {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		v := patch[k]
+		// "motd[]": an array setting, a list of strings (empty = removed).
+		if strings.HasSuffix(k, "[]") {
+			name := strings.TrimSuffix(k, "[]")
+			list, _ := v.([]interface{})
+			vals := make([]string, 0, len(list))
+			for _, x := range list {
+				if s, ok := x.(string); ok && strings.TrimSpace(s) != "" {
+					vals = append(vals, strings.TrimSpace(s))
+				}
+			}
+			if len(vals) == 0 {
+				cfg.DeleteArray(name)
+			} else {
+				cfg.SetArray(name, vals)
+			}
+			continue
+		}
+		if v == nil {
+			// null: the setting goes back to DayZ's own default.
+			cfg.Delete(k)
+			continue
+		}
 		if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
 			// Empty value. Clear it only for string fields (password,
 			// passwordAdmin, description, ...) so the user can actually REMOVE
@@ -1033,14 +1114,45 @@ func (h *handlers) modsUninstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	name, err := h.modName(r)
-	if err != nil {
+	// {mod, download}: download also deletes SteamCMD's copy of the mod.
+	var req struct {
+		Mod      string `json:"mod"`
+		Download bool   `json:"download"`
+	}
+	if q := strings.TrimSpace(r.URL.Query().Get("mod")); q != "" {
+		req.Mod = q
+	} else if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "mod name (starting with '@') required", http.StatusBadRequest)
+		return
+	}
+	name := strings.TrimSpace(req.Mod)
+	if err := mods.ValidName(name); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	// Its Workshop id, read before the folder goes.
+	pubID := mods.PublishedIDOf(filepath.Join(h.app.ServerDir, name))
+	// The download cannot go while SteamCMD works: refuse before anything is
+	// deleted, not halfway (the mod gone, the config still loading it).
+	if req.Download && pubID != "" && h.wsBusy() {
+		http.Error(w, errWorkshopBusy.Error(), http.StatusConflict)
 		return
 	}
 	if err := mods.Uninstall(h.app.ServerDir, name); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	h.wsForgetMod(name)
+	removedDownload := false
+	downloadErr := ""
+	if req.Download && pubID != "" {
+		// The mod is gone already: whatever happens here, the lists below
+		// are still put right, and the answer says what became of the copy.
+		ok, err := h.wsRemoveDownload(pubID)
+		if err != nil {
+			downloadErr = err.Error()
+		}
+		removedDownload = ok && err == nil
 	}
 	// Also drop from active mod list — atomically, so a concurrent config POST
 	// can't write back a copy that still contains the uninstalled mod.
@@ -1050,7 +1162,8 @@ func (h *handlers) modsUninstall(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	// Its vehicles stop spawning (they stay in the mission, switched off).
-	writeJSON(w, map[string]interface{}{"status": "uninstalled", "mod": name, "vehicles": h.syncModVehicles([]string{name})})
+	writeJSON(w, map[string]interface{}{"status": "uninstalled", "mod": name, "download": removedDownload, "downloadError": downloadErr,
+		"vehicles": h.syncModVehicles([]string{name})})
 }
 
 func (h *handlers) modsUpdate(w http.ResponseWriter, r *http.Request) {
@@ -1274,6 +1387,11 @@ func (h *handlers) typesList(w http.ResponseWriter, r *http.Request) {
 		Category string   `json:"category,omitempty"`
 		Usages   []string `json:"usages,omitempty"` // for the usage filter
 		Values   []string `json:"values,omitempty"` // tiers, for the tier filter
+		// For the page's checks and columns.
+		QuantMin *int `json:"quantmin,omitempty"`
+		QuantMax *int `json:"quantmax,omitempty"`
+		Cost     *int `json:"cost,omitempty"`
+		Deloot   bool `json:"deloot,omitempty"` // spawns by dynamic events, not in buildings
 	}
 	names := func(refs []dztypes.NamedRef) []string {
 		if len(refs) == 0 {
@@ -1290,7 +1408,10 @@ func (h *handlers) typesList(w http.ResponseWriter, r *http.Request) {
 	rows := make([]row, 0, len(doc.Types))
 	for _, t := range doc.Types {
 		r := row{Name: t.Name, Nominal: t.Nominal, Min: t.Min, Lifetime: t.Lifetime, Restock: t.Restock,
-			Usages: names(t.Usages), Values: names(t.Values)}
+			Usages: names(t.Usages), Values: names(t.Values), QuantMin: t.QuantMin, QuantMax: t.QuantMax, Cost: t.Cost}
+		if t.Flags != nil {
+			r.Deloot = t.Flags.Deloot > 0
+		}
 		if t.Category != nil {
 			r.Category = t.Category.Name
 		}
@@ -2585,28 +2706,24 @@ func (h *handlers) steamDetect(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---------------------------------------------------------------------------
-// Mod types.xml auto-install.
+// Mod loot tables (types) auto-install.
 //
-// scan walks @ModName/ and looks for XML files that parse as a <types> root —
-// the loot-table format DayZ expects under moded_types. install copies a
-// chosen file into the active mission's moded_types folder and registers it
-// in cfgeconomycore.xml so the server actually loads it on next start.
+// scan walks @ModName/ and judges every .xml, .txt and .json by what it
+// contains (dztypes.DetectTypes): a loot table — a <types> list, bare <type>
+// entries, several lists in one file — can be installed; anything else is
+// listed with the reason it cannot. install copies the loot table (repaired
+// where it had to be) into the active mission's moded_types folder and
+// registers it in cfgeconomycore.xml so the server loads it on next start.
 
-func (h *handlers) modsScanTypes(w http.ResponseWriter, r *http.Request) {
-	// scan-types is a GET — modName() decodes a JSON body, which on a GET
-	// produces io.EOF and surfaces as the "EOF" toast users have been
-	// seeing. Read the mod name from the query string instead.
-	name := strings.TrimSpace(r.URL.Query().Get("mod"))
-	if name == "" || !strings.HasPrefix(name, "@") {
-		http.Error(w, "mod name (starting with '@') required", http.StatusBadRequest)
-		return
+// maxModLootFile bounds a file the scan reads.
+const maxModLootFile = 10 << 20
+
+// modLootDir is where a mod's files are read from: the server's copy, else
+// the source (!Workshop) one, symlinks resolved.
+func (h *handlers) modLootDir(name string) (string, error) {
+	if name == "" || !strings.HasPrefix(name, "@") || strings.ContainsAny(name, `/\`) || name == "@." || name == "@.." {
+		return "", fmt.Errorf("invalid mod name")
 	}
-	if strings.ContainsAny(name, `/\`) {
-		http.Error(w, "invalid mod name", http.StatusBadRequest)
-		return
-	}
-	// Also probe the workshop side: many !Workshop mods carry their loot
-	// XML under @Mod/dz/... that the server-side copy may not yet have.
 	dir := filepath.Join(h.app.ServerDir, name)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		if alt, err := mods.SourcePath(h.app.Cfg().ModSourceDir(), name); err == nil {
@@ -2620,51 +2737,142 @@ func (h *handlers) modsScanTypes(w http.ResponseWriter, r *http.Request) {
 	if r, err := filepath.EvalSymlinks(dir); err == nil && r != "" {
 		dir = r
 	}
+	return dir, nil
+}
+
+// modLootTarget is the moded_types file name for an install: the admin's
+// choice cleaned, any extension made .xml.
+func modLootTarget(mod, name string) string {
+	target := filepath.Base(strings.TrimSpace(name))
+	if target == "." || target == "" || target == string(filepath.Separator) {
+		target = strings.ReplaceAll(strings.TrimPrefix(mod, "@"), " ", "_") + "_types.xml"
+	}
+	switch strings.ToLower(filepath.Ext(target)) {
+	case ".xml":
+	case ".txt", ".json":
+		target = strings.TrimSuffix(target, filepath.Ext(target)) + ".xml"
+	default:
+		target += ".xml"
+	}
+	return target
+}
+
+func (h *handlers) modsScanTypes(w http.ResponseWriter, r *http.Request) {
+	// scan-types is a GET — modName() decodes a JSON body, which on a GET
+	// produces io.EOF and surfaces as the "EOF" toast users have been
+	// seeing. Read the mod name from the query string instead.
+	name := strings.TrimSpace(r.URL.Query().Get("mod"))
+	dir, err := h.modLootDir(name)
+	if err != nil {
+		http.Error(w, "mod name (starting with '@') required", http.StatusBadRequest)
+		return
+	}
 	type hit struct {
-		Path  string `json:"path"`  // absolute path
-		Rel   string `json:"rel"`   // relative to mod folder
-		Types int    `json:"types"` // how many <type> entries; 0 if not a types doc
-		Size  int64  `json:"size"`
-		Kind  string `json:"kind"` // "types" | "xml" | "json"
+		Rel       string `json:"rel"` // relative to the mod folder
+		Size      int64  `json:"size"`
+		Kind      string `json:"kind"` // "types" | "other"
+		Types     int    `json:"types"`
+		Reason    string `json:"reason,omitempty"` // why it is not a loot table
+		Root      string `json:"root,omitempty"`
+		Dupes     int    `json:"dupes,omitempty"`
+		Wrapped   bool   `json:"wrapped,omitempty"`
+		Merged    bool   `json:"merged,omitempty"`
+		Converted bool   `json:"converted,omitempty"`
+		// Existing: items the mission's loot already defines in another file.
+		// Installed: the moded_types file that already holds exactly this.
+		Existing  int    `json:"existing,omitempty"`
+		Installed string `json:"installed,omitempty"`
+		names     []string
+		xml       []byte
 	}
 	var hits []hit
 	_ = filepath.Walk(dir, func(p string, info os.FileInfo, werr error) error {
-		if werr != nil || info == nil || info.IsDir() {
+		if werr != nil || info == nil {
+			return nil
+		}
+		if info.IsDir() {
+			if n := info.Name(); p != dir && (strings.HasPrefix(n, ".") || strings.EqualFold(n, "addons") || strings.EqualFold(n, "keys")) {
+				return filepath.SkipDir // archives and keys: never a loot table
+			}
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(info.Name()))
-		if ext != ".xml" && ext != ".json" {
-			return nil
-		}
-		if info.Size() > 10*1024*1024 { // skip absurdly-large files
+		if ext != ".xml" && ext != ".json" && ext != ".txt" {
 			return nil
 		}
 		rel, _ := filepath.Rel(dir, p)
-		entry := hit{
-			Path: p, Rel: filepath.ToSlash(rel), Size: info.Size(),
-			Kind: strings.TrimPrefix(ext, "."),
+		e := hit{Rel: filepath.ToSlash(rel), Size: info.Size(), Kind: "other"}
+		if info.Size() > maxModLootFile {
+			e.Reason = "big"
+			hits = append(hits, e)
+			return nil
 		}
-		// Only XML can be a DayZ types doc. We try the strict parser first
-		// and tag the file so the UI can highlight known-good targets, but
-		// non-matching XMLs still appear so the user can pick one whose
-		// author named it differently (cfgeconomycore.xml, events.xml, etc).
-		if ext == ".xml" {
-			if doc, err := dztypes.Load(p); err == nil && len(doc.Types) > 0 {
-				entry.Kind = "types"
-				entry.Types = len(doc.Types)
-			}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil
 		}
-		hits = append(hits, entry)
+		d := dztypes.DetectTypes(data)
+		e.Types, e.Reason, e.Root, e.Dupes = d.Types, d.Reason, d.Root, d.Dupes
+		e.Wrapped, e.Merged, e.Converted = d.Wrapped, d.Merged, d.Converted
+		if d.OK {
+			e.Kind, e.names, e.xml = "types", d.Names, d.XML
+		}
+		hits = append(hits, e)
 		return nil
 	})
-	// Sort: types-rooted files first (best candidates), then by rel path.
+	// What the mission has already: every name in its types files, and the
+	// moded_types files' contents (a table installed before is recognised).
+	modedFiles := []string{}
+	if mission, err := h.missionTemplate(); err == nil {
+		missionDir := dztypes.MissionDir(h.app.ServerDir, mission)
+		modedDir := dztypes.ModedDir(h.app.ServerDir, mission)
+		if entries, err := os.ReadDir(modedDir); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".xml") {
+					modedFiles = append(modedFiles, e.Name())
+				}
+			}
+		}
+		owner := map[string]string{} // lower-cased name -> file rel
+		for _, f := range missionEcoFiles(missionDir, "types") {
+			if doc, err := dztypes.Load(f.Path); err == nil {
+				for _, t := range doc.Types {
+					if k := strings.ToLower(strings.TrimSpace(t.Name)); k != "" {
+						if _, ok := owner[k]; !ok {
+							owner[k] = f.Rel
+						}
+					}
+				}
+			}
+		}
+		for i := range hits {
+			if hits[i].Kind != "types" {
+				continue
+			}
+			for _, mf := range modedFiles {
+				if b, err := os.ReadFile(filepath.Join(modedDir, mf)); err == nil && bytes.Equal(bytes.TrimSpace(b), bytes.TrimSpace(hits[i].xml)) {
+					hits[i].Installed = mf
+					break
+				}
+			}
+			for _, n := range hits[i].names {
+				if f, ok := owner[strings.ToLower(n)]; ok && !strings.EqualFold(filepath.Base(filepath.FromSlash(f)), hits[i].Installed) {
+					hits[i].Existing++
+				}
+			}
+		}
+	}
+	// Loot tables first, then by path.
 	sort.Slice(hits, func(i, j int) bool {
 		if (hits[i].Kind == "types") != (hits[j].Kind == "types") {
 			return hits[i].Kind == "types"
 		}
 		return strings.ToLower(hits[i].Rel) < strings.ToLower(hits[j].Rel)
 	})
-	writeJSON(w, map[string]interface{}{"mod": name, "scannedDir": dir, "files": hits})
+	if hits == nil {
+		hits = []hit{}
+	}
+	writeJSON(w, map[string]interface{}{"mod": name, "scannedDir": dir, "files": hits, "moded": modedFiles})
 }
 
 func (h *handlers) modsInstallTypes(w http.ResponseWriter, r *http.Request) {
@@ -2682,17 +2890,36 @@ func (h *handlers) modsInstallTypes(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if !strings.HasPrefix(req.Mod, "@") || strings.ContainsAny(req.Mod, `/\`) {
+	dir, err := h.modLootDir(req.Mod)
+	if err != nil {
 		http.Error(w, "invalid mod name", http.StatusBadRequest)
 		return
 	}
-	if strings.Contains(req.Rel, "..") {
+	src := filepath.Join(dir, filepath.FromSlash(req.Rel))
+	if rel, err := filepath.Rel(dir, src); err != nil || req.Rel == "" || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(req.Rel) {
 		http.Error(w, "invalid relative path", http.StatusBadRequest)
 		return
 	}
-	src := filepath.Join(h.app.ServerDir, req.Mod, filepath.FromSlash(req.Rel))
-	if _, err := os.Stat(src); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	st, err := os.Stat(src)
+	if err != nil || !st.Mode().IsRegular() {
+		http.Error(w, "the file is not in the mod", http.StatusBadRequest)
+		return
+	}
+	if st.Size() > maxModLootFile {
+		http.Error(w, "the file is too large to be a loot table", http.StatusBadRequest)
+		return
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	// Judged again here: whatever the page sent, only a loot table goes in.
+	d := dztypes.DetectTypes(data)
+	if !d.OK {
+		authError(w, http.StatusUnprocessableEntity, "modtypes.refused", map[string]interface{}{
+			"message": "This file is not a loot table (" + d.Reason + ") — only a <types> list of items can be installed.",
+			"reason":  d.Reason, "root": d.Root})
 		return
 	}
 	mission, err := h.missionTemplate()
@@ -2700,34 +2927,27 @@ func (h *handlers) modsInstallTypes(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	// Sanitize target name: alphanumerics/dashes/underscores + .xml.
-	target := strings.TrimSpace(req.Name)
-	if target == "" {
-		target = strings.ReplaceAll(strings.TrimPrefix(req.Mod, "@"), " ", "_") + "_types.xml"
-	}
-	target = filepath.Base(target)
-	if !strings.HasSuffix(strings.ToLower(target), ".xml") {
-		target += ".xml"
-	}
+	target := modLootTarget(req.Mod, req.Name)
 	modedDir := dztypes.ModedDir(h.app.ServerDir, mission)
 	if err := os.MkdirAll(modedDir, 0o755); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	dst := filepath.Join(modedDir, target)
-	data, err := os.ReadFile(src)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
 	_ = util.BackupBeforeWrite(dst)
-	if err := writeFileAtomic(dst, data); err != nil {
+	if err := writeFileAtomic(dst, d.XML); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// The same item twice in one file: DayZ keeps one of them, which one is
+	// undefined — the first stays.
+	removed, _ := dztypes.DedupTypesFile(dst)
 	ecoPath := filepath.Join(dztypes.MissionDir(h.app.ServerDir, mission), "cfgeconomycore.xml")
-	_ = dztypes.RegisterModedFile(ecoPath, target, "types")
-	writeJSON(w, map[string]string{"status": "installed", "file": target})
+	if err := dztypes.RegisterModedFile(ecoPath, target, "types"); err != nil {
+		http.Error(w, "installed as "+target+", but not registered in cfgeconomycore.xml: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]interface{}{"status": "installed", "file": target, "types": d.Types - len(removed), "dupes": len(removed)})
 }
 
 // ---------------------------------------------------------------------------

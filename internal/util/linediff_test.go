@@ -100,3 +100,98 @@ func TestDiffLinesIgnoresLineEndingStyle(t *testing.T) {
 		t.Errorf("line-ending change reported as content change: +%d -%d", r.Added, r.Removed)
 	}
 }
+
+// Edits far apart in a big file (an admin's types.xml beside Bohemia's new
+// one): the region between them is too big for the LCS table, Myers' diff
+// shows them anyway, with the unchanged run between folded.
+func TestDiffLinesFindsFarApartEdits(t *testing.T) {
+	var a, b strings.Builder
+	for i := 0; i < 30000; i++ {
+		line := fmt.Sprintf("        <nominal>%d</nominal>\n", i)
+		a.WriteString(line)
+		switch i {
+		case 100:
+			b.WriteString("        <nominal>first</nominal>\n")
+		case 29000:
+			b.WriteString(line)
+			b.WriteString("        <type name=\"NewItem\"/>\n")
+		default:
+			b.WriteString(line)
+		}
+	}
+	r := DiffLines(a.String(), b.String(), 2)
+	if r.Truncated {
+		t.Fatal("two small edits were reported as too large to diff")
+	}
+	if r.Added != 2 || r.Removed != 1 {
+		t.Errorf("added=%d removed=%d, want 2/1", r.Added, r.Removed)
+	}
+	if len(r.Ops) > 30 {
+		t.Errorf("ops = %d; the unchanged run between the edits was not folded", len(r.Ops))
+	}
+	var minus, plus []int
+	folds := 0
+	for _, o := range r.Ops {
+		switch {
+		case o.Kind == "-":
+			minus = append(minus, o.OldLine)
+		case o.Kind == "+":
+			plus = append(plus, o.NewLine)
+		case o.Text == "⋯":
+			folds++
+		}
+	}
+	if len(minus) != 1 || minus[0] != 101 || len(plus) != 2 || plus[0] != 101 || plus[1] != 29002 || folds != 1 {
+		t.Errorf("- at %v, + at %v, %d folds", minus, plus, folds)
+	}
+}
+
+// Myers' script is a shortest one: it rebuilds b from a with as many edits as
+// the LCS says are needed.
+func TestMyersMatchesLCS(t *testing.T) {
+	words := []string{"a", "b", "c", "d"}
+	seed := uint32(7)
+	rnd := func(n int) int { seed = seed*1664525 + 1013904223; return int(seed>>16) % n }
+	for round := 0; round < 300; round++ {
+		a := make([]string, rnd(12))
+		b := make([]string, rnd(12))
+		for i := range a {
+			a[i] = words[rnd(len(words))]
+		}
+		for i := range b {
+			b[i] = words[rnd(len(words))]
+		}
+		es, ok := myersDiff(a, b, 100)
+		if !ok {
+			t.Fatal("small inputs must diff")
+		}
+		var rebuilt []string
+		edits := 0
+		for _, e := range es {
+			switch e.kind {
+			case ' ':
+				if a[e.i] != b[e.j] {
+					t.Fatalf("round %d: kept lines differ", round)
+				}
+				rebuilt = append(rebuilt, a[e.i])
+			case '+':
+				rebuilt = append(rebuilt, b[e.j])
+				edits++
+			case '-':
+				edits++
+			}
+		}
+		if strings.Join(rebuilt, ",") != strings.Join(b, ",") {
+			t.Fatalf("round %d: %v → %v rebuilt %v", round, a, b, rebuilt)
+		}
+		lcs := 0
+		for _, o := range lcsDiff(a, b, 0) {
+			if o.Kind == " " {
+				lcs++
+			}
+		}
+		if want := len(a) + len(b) - 2*lcs; edits != want {
+			t.Fatalf("round %d: %d edits, the shortest is %d", round, edits, want)
+		}
+	}
+}

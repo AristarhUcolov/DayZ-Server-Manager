@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	dztypes "dayzmanager/internal/types"
@@ -46,12 +47,18 @@ type zoneDynamic struct {
 }
 
 type zoneLoot struct {
-	Name    string   `json:"name"`
-	Nominal *int     `json:"nominal,omitempty"`
-	Min     *int     `json:"min,omitempty"`
-	File    string   `json:"file"`
-	Usages  []string `json:"usages,omitempty"`
-	Values  []string `json:"values,omitempty"`
+	Name     string   `json:"name"`
+	Nominal  *int     `json:"nominal,omitempty"`
+	Min      *int     `json:"min,omitempty"`
+	QuantMin *int     `json:"quantmin,omitempty"`
+	QuantMax *int     `json:"quantmax,omitempty"`
+	File     string   `json:"file"`
+	Usages   []string `json:"usages,omitempty"`
+	Values   []string `json:"values,omitempty"`
+	// The condition it spawns in (cfgspawnabletypes.xml <damage>), "" when
+	// DayZ decides.
+	DamageMin string `json:"damageMin,omitempty"`
+	DamageMax string `json:"damageMax,omitempty"`
 }
 
 func (h *handlers) zonesGet(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +114,16 @@ func (h *handlers) zonesGet(w http.ResponseWriter, r *http.Request) {
 	}
 	out["dynamic"] = dyn
 
-	// The zones' loot, from every types file of the mission.
+	// The zones' loot, from every types file of the mission, with the
+	// condition cfgspawnabletypes.xml gives it.
+	damage := map[string][2]string{}
+	if sts, err := dztypes.LoadSpawnable(filepath.Join(md, "cfgspawnabletypes.xml")); err == nil {
+		for _, st := range sts {
+			if st.DamageMin != "" || st.DamageMax != "" {
+				damage[strings.ToLower(st.Name)] = [2]string{st.DamageMin, st.DamageMax}
+			}
+		}
+	}
 	loot := []zoneLoot{}
 	for _, f := range missionEcoFiles(md, "types") {
 		doc, err := dztypes.Load(f.Path)
@@ -118,8 +134,12 @@ func (h *handlers) zonesGet(w http.ResponseWriter, r *http.Request) {
 			if !hasRef(t.Usages, zoneUsage) {
 				continue
 			}
-			loot = append(loot, zoneLoot{Name: t.Name, Nominal: t.Nominal, Min: t.Min, File: f.Rel,
-				Usages: refNames(t.Usages), Values: refNames(t.Values)})
+			zl := zoneLoot{Name: t.Name, Nominal: t.Nominal, Min: t.Min, QuantMin: t.QuantMin, QuantMax: t.QuantMax, File: f.Rel,
+				Usages: refNames(t.Usages), Values: refNames(t.Values)}
+			if d, ok := damage[strings.ToLower(t.Name)]; ok {
+				zl.DamageMin, zl.DamageMax = d[0], d[1]
+			}
+			loot = append(loot, zl)
 		}
 	}
 	out["loot"] = loot
@@ -256,9 +276,18 @@ func (h *handlers) zonesLoot(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	var req struct {
 		Rows []struct {
-			Name    string `json:"name"`
-			Nominal *int   `json:"nominal"`
-			Min     *int   `json:"min"`
+			Name     string `json:"name"`
+			Nominal  *int   `json:"nominal"`
+			Min      *int   `json:"min"`
+			QuantMin *int   `json:"quantmin"`
+			QuantMax *int   `json:"quantmax"`
+			// Damage: the condition range (cfgspawnabletypes.xml); Clear: back
+			// to what DayZ decides.
+			Damage *struct {
+				Min float64 `json:"min"`
+				Max float64 `json:"max"`
+			} `json:"damage"`
+			DamageClear bool `json:"damageClear"`
 		} `json:"rows"`
 		Add    []string `json:"add"`
 		Remove []string `json:"remove"`
@@ -271,6 +300,16 @@ func (h *handlers) zonesLoot(w http.ResponseWriter, r *http.Request) {
 		if (row.Nominal != nil && *row.Nominal < 0) || (row.Min != nil && *row.Min < 0) {
 			http.Error(w, "counts cannot be negative", http.StatusBadRequest)
 			return
+		}
+		if d := row.Damage; d != nil && (d.Min < 0 || d.Max > 1 || d.Min > d.Max) {
+			http.Error(w, "the condition range must be 0–1, min ≤ max", http.StatusBadRequest)
+			return
+		}
+		for _, q := range []*int{row.QuantMin, row.QuantMax} {
+			if q != nil && (*q < -1 || *q > 100) {
+				http.Error(w, "the amount must be -1 (default) or 0–100 %", http.StatusBadRequest)
+				return
+			}
 		}
 	}
 	mission, err := h.missionTemplate()
@@ -292,7 +331,7 @@ func (h *handlers) zonesLoot(w http.ResponseWriter, r *http.Request) {
 		}
 		changed := 0
 		for _, row := range req.Rows {
-			changed += doc.BulkPatch([]string{row.Name}, dztypes.BulkFieldPatch{Nominal: row.Nominal, Min: row.Min})
+			changed += doc.BulkPatch([]string{row.Name}, dztypes.BulkFieldPatch{Nominal: row.Nominal, Min: row.Min, QuantMin: row.QuantMin, QuantMax: row.QuantMax})
 		}
 		for _, n := range req.Add {
 			if pending[strings.ToLower(strings.TrimSpace(n))] && doc.SetUsage(strings.TrimSpace(n), zoneUsage, true) {
@@ -322,6 +361,36 @@ func (h *handlers) zonesLoot(w http.ResponseWriter, r *http.Request) {
 		if pending[strings.ToLower(strings.TrimSpace(n))] {
 			notFound = append(notFound, strings.TrimSpace(n))
 		}
+	}
+	// The condition: the <damage> of the item's first <type> in
+	// cfgspawnabletypes.xml, written in place — the block's cargo,
+	// attachments, comments and the file's layout stay; a block left empty
+	// by "DayZ decides" goes (only that block).
+	spPath := filepath.Join(md, "cfgspawnabletypes.xml")
+	backedUp := false
+	for _, row := range req.Rows {
+		if row.Damage == nil && !row.DamageClear {
+			continue
+		}
+		if !backedUp {
+			if err := util.BackupBeforeWrite(spPath); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			backedUp = true
+		}
+		var err error
+		if row.DamageClear {
+			err = dztypes.ClearSpawnableDamage(spPath, row.Name)
+		} else {
+			err = dztypes.SetSpawnableDamage(spPath, row.Name,
+				strconv.FormatFloat(row.Damage.Min, 'f', -1, 64), strconv.FormatFloat(row.Damage.Max, 'f', -1, 64))
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		touched++
 	}
 	writeJSON(w, map[string]interface{}{"touched": touched, "notFound": notFound})
 }

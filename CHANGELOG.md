@@ -12,6 +12,250 @@ list under **What's new**; older versions are on the
 
 [Русская версия ↓](#русский)
 
+## 1.3.0 — the New Year Update (2026-11-29)
+
+- **Arena: several arenas in a rotation.** When a round ends the next one is
+  played on the next arena of the list — or on another one at random, never
+  the same twice in a row; a number sets how many rounds each arena gets.
+  Every arena has its own circle, spawn points, waiting place and hill; the
+  order is changed by dragging a row (or with the arrows), and an arena can be
+  kept but left out of the rotation. Players read the next arena's name when
+  a round ends; the page and Discord say which arena a round was played on.
+- **Map clicks place things directly**: on the Arena page a click adds a spawn
+  point to the arena being edited (the first click puts a new arena there and
+  the map closes in on it); the tools for the centre, the waiting place and
+  the hill place one thing and hand back. On Safe zones a click on the map
+  adds a zone right there.
+- **Logs: the crash reason.** When the server goes down the panel reads that
+  run's logs — DayZ's crash report, the RPT, the script log — and says why:
+  a script error, a memory access error, endless recursion, out of memory,
+  scripts that did not compile, a missing addon, an error message, a closed
+  window. The **mod** the script stack points at is named (a script path's
+  start is the PBO prefix of the mod that ships it), with where it happened
+  and the lines it is based on, and a button opens the crash report or that
+  run's RPT. The current run's **script errors are counted by mod** — the mod
+  that floods the log stands out. The crash message in Discord carries the
+  cause and the mod too.
+- **Validator: everything that got in twice is repaired.** New checks with
+  Auto-fix: a file registered twice in cfgeconomycore.xml; a types file that
+  is a copy of another ("X - Copy.xml", a copied types.xml — set aside, not
+  deleted); an item in two types files, now also between two custom files and
+  in files of any folder (the file loaded first keeps it); an event twice in a
+  file or in two events files; an event listed twice in cfgeventspawns.xml
+  (its points merged) and the same point twice; a preset twice in
+  cfgrandompresets.xml; a serverDZ.cfg setting set twice (the last value,
+  the one the game uses, stays). Every repaired file is backed up first.
+- **Mods → Add mod loot takes only loot tables.** Files are judged by what
+  they contain, whatever they are called: a .xml, .txt or .json holding a
+  `<types>` list — or bare `<type>` entries meant for pasting, or several
+  lists in one file, or a UTF-16 file — is installed as a clean types XML;
+  JSON, other XML (events, spawnabletypes) and text are listed apart with the
+  reason they cannot be. The dialog says how many items a file has, which are
+  already in the mission's loot, and what an install would replace. The
+  server checks it again: a JSON file can no longer end up registered as
+  types.
+- **Announcements moved to Server messages**: the panel's RCon announcements
+  (at set times and every few minutes) now sit under the messages DayZ shows
+  itself, saved as they are typed and editable while the server runs.
+  Settings → Restarts & schedule keeps the restarts.
+- The Server page opens at once the first time (the server program is no
+  longer read whole to see which settings it knows).
+- **Server updates**, a new page: the DayZ server itself installed and
+  updated with the panel's SteamCMD (the same SteamCMD and Steam account as
+  Mods → Direct download; Steam serves the server only to an account that owns
+  DayZ). A folder without a server gets one — the first run of a manager put
+  in an empty folder offers it — and **Servers → Add a server → Download with
+  SteamCMD** makes a fresh server in a new folder, on free ports, already in
+  the panel. Updates come by hand (**Update now** with the server stopped, or
+  **Update at a restart** after the usual countdown) or by themselves: **Tell
+  me** checks Steam and says when a new build is out — on the page, the
+  dashboard and in Discord — and waits for you (a big patch can need new
+  mission files and mods first); **Install automatically** restarts with the
+  countdown and installs the build while the server is down. The stable or
+  the experimental branch. **Your edited files are kept**: before each update
+  the panel takes serverDZ.cfg, the missions, dayzsetting.xml and the other
+  configs aside, puts back every one you had edited, and keeps Bohemia's new
+  version beside it — **Compare** it and **Take** it over when you want its
+  changes; files you never edited get the new version. World saves are never
+  touched.
+- The **Guide** has nineteen chapters: new ones for installing and updating
+  the server, globals and gameplay, server messages, and the arena with the
+  safe zones. The RCon chapter got its own picture, Attachments shows a weapon
+  drawn with its slots and Player loadout the survivor figure again.
+- **Compare** (backups and updates) shows changes far apart in a big file —
+  an edited types.xml beside Bohemia's new one — instead of "too large".
+- **Arena (deathmatch)**, a new page: rounds on a circle of the map in five
+  modes — free for all, team deathmatch (Red and Blue, with armbands of their
+  colour), last man standing, gun game and king of the hill. The circle, the
+  spawn points (each team's own in team deathmatch), the waiting place and the
+  hill are set on the map; the round's length, the countdown, the kills or
+  points that win, the protection after spawning (it ends with the first shot)
+  and the boundary in the form. **Instant respawn**: a lethal hit is cancelled
+  and the player is back at a spawn point at once — healed, magazines full, no
+  death screen and no body. Kits come from the Player loadout page, notices
+  appear on players' screens, the page shows the live score, the last rounds
+  and kills, and the round results go to Discord. One click writes what an
+  arena server wants (no respawn delay, no login timers, no infected). It all
+  runs in the panel's own server-side mod: players download nothing.
+- **Safe zones**, a new page: circles on the map where players cannot hurt
+  each other (or nothing hurts anyone), with a notice on entering and leaving,
+  and a fresh character protected for a few seconds against spawn killing.
+- **SteamCMD on Linux signs in again.** A working saved sign-in was reported
+  as "no saved login": SteamCMD colours its output on Linux even into a pipe,
+  and the colour codes hid the `OK` from the panel. The output is cleaned
+  before it is read (thanks for the detailed report). A failed *download* is
+  no longer taken for a failed *sign-in*; a Linux without SteamCMD's 32-bit
+  libraries is told what to install (`lib32gcc-s1`); a panel run as a service
+  without a home folder can use SteamCMD too.
+- **Sign in from a terminal on the server.** A panel opened over plain HTTP
+  from another device never takes the Steam password, so the card gives the
+  command to run on the server — the password and the Steam Guard code are
+  typed there — and then checks the sign-in by the account name. The way for
+  headless Linux servers.
+- **The SteamCMD card, reworked**: set up, SteamCMD and the account fit into
+  one line; buttons keep their size and wrap on phones; typing is no longer
+  interrupted while a download runs and pasted links survive the page
+  redrawing; an update no longer shows 100 % before it starts; several mods
+  show "N of M ready" with the total size; errors come in the panel's
+  language; "Forget" no longer waits for a running download.
+- **Every map drawn, modded ones included.** The world is looked for in every
+  mod folder — also folders of @mods such as `!Workshop` and mods loaded from
+  elsewhere — and found whatever its terrain file is called. The **Missions**
+  page draws the maps of all installed missions (not only the active one) in
+  the background; each tile updates itself when its map is ready, can draw
+  its map again, and says when a world is not found.
+- **Player loadout: worn means worn.** DayZ counts everything above 70 %
+  health as pristine, and the panel's *Worn* was 70–90 % — worn clothes came
+  out new. Worn is now 55–65 %, Damaged 35–45 %, the menu shows the
+  percentages, and a loadout saved by an earlier version says so when it
+  opens, with one click to correct it (the validator offers it too). Nothing
+  is changed behind your back: 45–65 % is also vanilla's own range for fresh
+  spawns.
+- **Chat history**, a new page: everything players wrote, searched across all
+  days at once — by words, player, channel and dates — with who wrote the
+  most and a CSV export. Chat lines a server writes into the admin log come
+  in too, never twice. The dashboard's recent events show the latest chat
+  again.
+- **Discord channels**: a webhook for each kind of message — for players
+  (online, restarts, wipes, the live status message), alerts, connections,
+  kill feed, in-game chat, moderation — each with a Test button; an empty
+  channel passes its messages on, any event can go to any channel, and the
+  preview shows where. New: the **daily summary** — most players online, who
+  played and how many were new, kills and the top killer, uptime.
+- **Pictures in their places**: Gameplay's temperature chart heads both rows
+  of months and fits a phone, the stamina chart sits beside the stamina
+  numbers, the hit indicator's master switch comes first and dims what it
+  governs; on the Server page voice chat and the login queue stand beside
+  their settings; mission tiles are tidy on phones.
+- **Faster**: a parsed `types.xml` / `cfgspawnabletypes.xml` is kept until the
+  file changes, so Attachments, Vehicles, Zones, Types, Economy and the
+  loadout catalog open several times faster; the mission is validated in the
+  background after start, so the Validator and Health open at once.
+- **DayZ's worker threads**: `dayzsetting.xml` decides how many the server
+  uses (`maxcores − reservedcores`) and ships with a single one on any
+  machine. Server → Performance shows the count, recommends what fits the
+  cores DayZ may use (at most 8 — the engine uses no more) and writes it.
+- **More of serverDZ.cfg on the Server page**, checked against the server's
+  own program and scripts: `respawnTime`, `maxPing`, `pingWarning` /
+  `pingCritical` / `serverFpsWarning`, `enableDebugMonitor`, `BattlEye`,
+  `speedhackDetection`, `shotValidation`, `allowFilePatching`,
+  `multithreadedReplication`, `simulatedPlayersBatch`, the `networkRange*`
+  bubble, `defaultVisibility` / `defaultObjectViewDistance`,
+  `timeStampFormat`, `logFile` and, for servers without cfggameplay.json,
+  `disableBaseDamage` / `disableContainerDamage` / `disableRespawnDialog` —
+  each with its explanation; “default” takes a line out of the file again.
+- **Phones**: the top bar keeps the server's name readable (the status shows
+  as its coloured dot), bars with a button wrap, and two pictures to choose
+  from sit side by side.
+- All 23 languages updated.
+- **Server messages** — a new page for `messages.xml`: a welcome after
+  joining, reminders on a timer and DayZ's own restart countdown, with the
+  variables (`#name`, `#tmin`) and what players will read; advanced: the
+  schedule of one restart cycle, every message with all its settings, checks
+  and the XML. When the countdown shuts the server down the panel starts it
+  again and logs a restart, not a crash, and it warns when the panel's own
+  restarts would fight it. `motd[]` is on the Server page too, and the two
+  pages point to each other. A save keeps the file's comments where they are
+  and its line ends; text typed in the XML tab counts as unsaved, and Save
+  writes it as typed.
+- **Globals, redone — in two views**: *Visual* (pick a feel — Vanilla,
+  Chilled PvE, Fast PvP, Hardcore — and see what it changes before it is
+  applied; infected and animals as crowds; the loot condition as one bar with
+  two handles; how long things stay on a time scale; the join/leave timers;
+  the territory flag as a timeline) and *All variables*, the full list, where
+  a search goes. The choice is remembered. The "changed" count and "All to
+  defaults" follow the values as they are (they needed a reload), and a save
+  changes only the values — comments and the file's layout stay (it used to
+  rewrite the whole file). `TimeHopping` and `TimePenalty` were explained the
+  wrong way round — fixed.
+- **Gameplay**: still one form, with pictures where they help — the
+  mission's own map beside the map switches, the year's temperatures as a
+  chart you edit (colder, warmer, vanilla), and a line under switches saying
+  what they mean for players.
+- **Types, table first**: one line of numbers above the table (the charts —
+  nominal by category, the tier spread, click to filter — open from it),
+  problem/changed filters with counts, a quick boost (×1.5–×10) of the ticked
+  rows in the bottom bar, undo/redo, Import (a file, or `<type>` entries
+  pasted, with a preview), export, the editor as a side panel. An edit
+  changes only its own lines of the entry — a number, a usage or tier added
+  or removed, the flags, the category — so comments inside an entry (a
+  commented-out usage, a note) survive any edit. On laptop screens the tier
+  and restock columns step aside (both stay in the editor).
+- **Contaminated zones**: loot picked like the player loadout, each item with
+  its condition and how full it spawns ("map-wide": they belong to the item).
+  Leaving with unsaved loot asks first and Ctrl+S saves it too — it used to be
+  lost without a word; saving the loot no longer reloads the page.
+- **SteamCMD**: removing a downloaded mod asks whether its download goes too;
+  the card lists the installed Workshop mods; a removed mod is no longer
+  offered for reinstall.
+- **Maps**: the land outline draws the coastline over a picture instead of
+  covering it; an uploaded picture can be lined up with the Buildings layer.
+- **Validator**: event spawns without positions and events defined by mods
+  are no longer called errors; a hint when DayZ gets one worker thread.
+- **World backups**: the world save (players, bases, vehicles) zipped while
+  the server is down for a restart, with a one-click restore. Each backup is
+  named after its mission (`dayzOffline.chernarusplus-storage_1-…`), so
+  another map's world is never restored over this one, and "Keep" thins out
+  only the automatic backups — the ones made by hand stay. "How often" and
+  "Keep" rest while it is off; before the server's first run the panel says
+  there is nothing to back up yet.
+- **Server page**: object streaming (`networkObjectBatch…`) and the network
+  range under one closed *Advanced* block that says how many of its values
+  the file sets; the ping limits in the order they bite (warning, critical,
+  kick); the Steam query port with the general settings; one note on the
+  group when cfggameplay.json overrides settings, instead of a link on each.
+- **Mods**: without a mod source, "Install and update mods" is disabled and
+  the page asks for a source once, not twice.
+- **Saves change only what you edited**: a zone's loot condition is written
+  into that item's own `<damage>` line of cfgspawnabletypes.xml (the whole
+  entry was rewritten — spaces in a tab-indented file, its comments gone —
+  and clearing it removed every entry of that name); commented-out `motd[]`
+  lines stay comments; a variable defined twice in globals.xml keeps the
+  edit; saving all of types.xml at once takes a second instead of a minute,
+  and a pasted entry whose name differs only in case replaces the file's
+  instead of adding a second one.
+- **Fixes**: Ctrl+S in a field saves what was just typed (it saved without
+  it); toasts no longer cover the Save bar; locked fields look locked; RCon's
+  "show password" button no longer jumps; "Show the first steps again" works
+  again; the Zones page fits a phone in every language; the guide no longer
+  says an item without a usage cannot spawn (it is only never placed in
+  buildings — infected, cargo and events still bring it); an emptied Server
+  field whose hint says "default" takes the line out of the file (it kept the
+  old value), an emptied number DayZ needs is refused instead of reported as
+  saved, and ping limits out of order get a word; Stop in the 10 seconds
+  after the restart countdown calls the restart off; uninstalling a mod with
+  its download while SteamCMD is busy is refused before anything is removed;
+  "Forget" clears the Steam sign-in wherever SteamCMD keeps it, and a
+  password starting with "+" (SteamCMD reads it as a command) points to the
+  terminal sign-in; the chat CSV no longer lets a message run as a formula in
+  Excel; Undo and Redo work with any keyboard layout, a type deleted in the
+  editor no longer comes back with Undo, and Ctrl+S in an editor saves the
+  editor; a small new zone can be dragged (its resize handle sat on it);
+  picking an item's own range again on Zones restores it; the message cards
+  and the advanced list show the same numbers; toasts sit above the Save bar
+  instead of over the page header. Every section was clicked through by a
+  script, the save flows were tested end to end.
+
 ## 1.2.1 — every map drawn (2026-11-09)
 
 - **Sakhal and Nasdara are drawn too.** Their world files come encrypted (the
@@ -307,6 +551,260 @@ list under **What's new**; older versions are on the
 # Русский
 
 [English version ↑](#english)
+
+## 1.3.0 — Новогоднее обновление (29.11.2026)
+
+- **Арена: несколько арен в ротации.** Когда раунд заканчивается, следующий
+  играется на следующей арене списка — или на случайной другой, не два раза
+  подряд; число задаёт, сколько раундов идёт на каждой арене. У каждой арены
+  свой круг, точки появления, место ожидания и высота; порядок меняется
+  перетаскиванием строки (или стрелками), арену можно оставить, но вывести из
+  ротации. Игроки видят название следующей арены в конце раунда; страница и
+  Discord показывают, на какой арене прошёл раунд.
+- **Щелчок по карте сразу ставит точку**: на странице «Арена» щелчок
+  добавляет точку появления в редактируемую арену (первый щелчок ставит новую
+  арену, и карта приближается к ней); инструменты центра, места ожидания и
+  высоты ставят одну вещь и возвращаются обратно. В «Безопасных зонах» щелчок
+  по карте сразу добавляет зону.
+- **Логи: причина сбоя.** Когда сервер падает, панель читает логи этого
+  запуска — отчёт DayZ о сбое, RPT, лог скриптов — и говорит, почему: ошибка
+  скрипта, ошибка доступа к памяти, бесконечная рекурсия, нехватка памяти,
+  нескомпилированные скрипты, недостающий аддон, сообщение об ошибке,
+  закрытое окно. Называется **мод**, на который указывает стек скрипта
+  (начало пути скрипта — префикс PBO мода), где это случилось и строки, на
+  которых основан вывод; кнопки открывают отчёт о сбое или RPT того запуска.
+  **Ошибки скриптов текущего запуска посчитаны по модам** — сразу видно, какой
+  мод засыпает лог. Сообщение о падении в Discord тоже несёт причину и мод.
+- **Валидатор: исправляет всё, что попало дважды.** Новые проверки с
+  автоисправлением: файл, дважды зарегистрированный в cfgeconomycore.xml;
+  файл types — копия другого («X - Copy.xml», скопированный types.xml —
+  откладывается, не удаляется); предмет в двух файлах types, теперь и между
+  двумя своими файлами, и в файлах любой папки (остаётся в файле, загруженном
+  первым); событие дважды в файле или в двух файлах событий; событие дважды в
+  cfgeventspawns.xml (его точки объединяются) и одна точка дважды; пресет
+  дважды в cfgrandompresets.xml; параметр serverDZ.cfg, заданный дважды
+  (остаётся последнее значение — то, что читает игра). Перед исправлением
+  каждый файл копируется в резерв.
+- **«Моды → Добавить лут мода» принимает только таблицы лута.** Файл
+  проверяется по содержимому, как бы он ни назывался: .xml, .txt или .json со
+  списком `<types>` — или «голыми» записями `<type>` для вставки, или
+  несколькими списками в одном файле, или в UTF-16 — устанавливается как
+  чистый XML types; JSON, другой XML (events, spawnabletypes) и текст
+  показываются отдельно с причиной, почему нельзя. Диалог показывает,
+  сколько в файле предметов, какие уже есть в луте миссии и что заменит
+  установка. Сервер проверяет ещё раз: JSON больше не может оказаться
+  зарегистрированным как types.
+- **Анонсы переехали в «Сообщения сервера»**: объявления панели через RCon (в
+  заданное время и каждые несколько минут) теперь под сообщениями, которые
+  показывает сама DayZ, сохраняются сразу и меняются при работающем сервере.
+  В «Настройки → Рестарты и расписание» остались рестарты.
+- Страница «Сервер» открывается сразу и в первый раз (программа сервера
+  больше не читается целиком, чтобы узнать, какие параметры она знает).
+- **Обновление сервера** — новая страница: сам сервер DayZ устанавливается
+  и обновляется через SteamCMD панели (тот же SteamCMD и аккаунт Steam, что в
+  «Моды → Прямая загрузка»; Steam отдаёт сервер только аккаунту, у которого
+  есть DayZ). Папка без сервера получает его — первый запуск менеджера в
+  пустой папке это предлагает, — а **«Серверы → Добавить сервер → Скачать
+  через SteamCMD»** создаёт чистый сервер в новой папке, на свободных портах,
+  сразу в панели. Обновления — вручную (**«Обновить сейчас»** при
+  остановленном сервере или **«Обновить при рестарте»** после обычного
+  отсчёта) или сами: **«Только уведомлять»** проверяет Steam и сообщает о
+  новой сборке — на странице, на Панели и в Discord — и ждёт вас (крупному
+  патчу сначала могут понадобиться новые файлы миссии и моды); **«Устанавливать
+  автоматически»** перезапускает сервер с отсчётом и ставит сборку, пока он
+  выключен. Стабильная или экспериментальная ветка. **Ваши правки в файлах
+  сохраняются**: перед каждым обновлением панель откладывает serverDZ.cfg,
+  миссии, dayzsetting.xml и другие конфиги, возвращает каждый, который вы
+  меняли, и оставляет рядом новую версию от Bohemia — **«Сравнить»** и
+  **«Взять версию Bohemia»**, когда нужны её изменения; файлы, которые вы не
+  трогали, получают новую версию. Сохранения мира не трогаются никогда.
+- В **Инструкции** девятнадцать глав: новые — об установке и обновлении
+  сервера, о глобальных переменных и геймплее, о сообщениях сервера и об арене
+  с безопасными зонами. У главы про RCon своя картинка, в «Обвесах» снова
+  видно оружие со слотами, в «Наборе игрока» — фигуру персонажа.
+- **Сравнение** (бэкапов и обновлений) показывает изменения, далеко
+  разнесённые по большому файлу, — отредактированный types.xml рядом с новым
+  от Bohemia, — а не «слишком большая разница».
+- **Арена (Deathmatch)** — новая страница: раунды на круге карты в пяти
+  режимах — каждый сам за себя, командный бой (Красные и Синие, с повязками
+  своего цвета), последний выживший, Gun Game и Царь горы. Круг, точки
+  появления (в командном бою — свои у каждой команды), место ожидания и
+  высота ставятся на карте; длина раунда, отсчёт, убийства или очки для
+  победы, защита после появления (снимается первым выстрелом) и граница — в
+  форме. **Мгновенный респавн**: смертельное попадание отменяется, и игрок
+  сразу на точке появления — вылечен, магазины полные, без экрана смерти и
+  без трупа. Наборы берутся со страницы «Набор игрока», уведомления
+  появляются у игроков на экране, на странице — счёт в реальном времени,
+  последние раунды и убийства, итоги раундов уходят в Discord. Одним щелчком
+  записывается то, что нужно серверу с ареной (без задержки возрождения, без
+  таймеров входа, без заражённых). Всё работает через собственный серверный
+  мод панели: игрокам ничего скачивать не нужно.
+- **Безопасные зоны** — новая страница: круги на карте, где игроки не могут
+  ранить друг друга (или где вообще ничто не наносит урона), с уведомлением
+  при входе и выходе, и защита свежего персонажа на несколько секунд — против
+  убийств на спавне.
+- **SteamCMD на Linux снова входит.** Рабочий сохранённый вход панель
+  называла «нет сохранённого входа»: на Linux SteamCMD раскрашивает вывод
+  даже в канал, и коды цветов прятали от панели `OK`. Теперь вывод очищается
+  перед разбором (спасибо за подробный отчёт). Неудачная *загрузка* больше не
+  принимается за неудачный *вход*; Linux без 32-битных библиотек SteamCMD
+  получает подсказку, что установить (`lib32gcc-s1`); панель, запущенная
+  службой без домашней папки, тоже может пользоваться SteamCMD.
+- **Вход через терминал на сервере.** Панель, открытая по обычному HTTP с
+  другого устройства, пароль Steam не принимает, поэтому карточка показывает
+  команду для сервера — пароль и код Steam Guard вводятся там, — а затем
+  проверяет вход по имени аккаунта. Это путь для серверов на Linux без
+  рабочего стола.
+- **Карточка SteamCMD переделана**: когда всё настроено, SteamCMD и аккаунт
+  помещаются в одну строку; кнопки не растягиваются и переносятся на
+  телефоне; ввод не сбивается во время загрузки, а вставленные ссылки
+  переживают перерисовку страницы; обновление не показывает 100 % до начала;
+  при нескольких модах видно «готово N из M» и общий размер; ошибки — на
+  языке панели; «Выйти» больше не ждёт конца загрузки.
+- **Рисуются все карты, и модовые тоже.** Мир ищется во всех папках модов —
+  в том числе в папках с @модами вроде `!Workshop` и в модах, подключённых из
+  других мест, — и находится, как бы ни назывался файл рельефа. Страница
+  **«Миссии»** в фоне рисует карты всех установленных миссий (а не только
+  активной); плитка обновляется сама, когда карта готова, умеет перерисовать
+  её и сообщает, если мир не найден.
+- **Набор игрока: поношенное — значит поношенное.** DayZ считает всё выше
+  70 % здоровья новым, а «Изношенное» в панели было 70–90 % — поношенная
+  одежда выходила новой. Теперь «Изношенное» — 55–65 %, «Повреждённое» —
+  35–45 %, в меню видны проценты, а набор, сохранённый прежней версией, при
+  открытии говорит об этом и исправляется одним щелчком (это предлагает и
+  валидатор). Сам по себе ничего не меняется: 45–65 % — это и собственный
+  диапазон ванили для новых персонажей.
+- **История чата** — новая страница: всё, что писали игроки, с поиском сразу
+  по всем дням — по словам, игроку, каналу и датам, — кто писал больше всех и
+  выгрузка в CSV. Сообщения, которые сервер пишет в админ-лог, тоже попадают
+  сюда, без повторов. В последних событиях на панели управления снова видны
+  последние сообщения чата.
+- **Каналы Discord**: свой вебхук для каждого типа сообщений — для игроков
+  (онлайн, рестарты, вайпы, живое сообщение статуса), тревоги, подключения,
+  килфид, чат из игры, модерация — у каждого кнопка «Проверить»; пустой канал
+  передаёт сообщения дальше, любое событие можно отправить в любой канал, а
+  превью показывает куда. Новое: **итоги дня** — пик онлайна, сколько играло
+  и сколько новых, убийства и лучший по ним, аптайм.
+- **Картинки на своих местах**: в «Геймплее» график температур стоит над
+  обеими строками месяцев и подстраивается под телефон, график выносливости —
+  рядом с её числами, главный переключатель индикатора попаданий стоит первым
+  и приглушает зависимые настройки; на странице «Сервер» голосовой чат и
+  очередь входа — рядом со своими настройками; плитки миссий аккуратны на
+  телефоне.
+- **Быстрее**: разобранный `types.xml` / `cfgspawnabletypes.xml` хранится, пока
+  файл не изменится, поэтому «Обвесы», «Транспорт», «Заражённые зоны»,
+  «Типы», «Экономика» и каталог набора игрока открываются в несколько раз
+  быстрее; миссия проверяется в фоне после запуска, и «Валидатор» со
+  «Здоровьем» открываются сразу.
+- **Рабочие потоки DayZ**: сколько потоков использует сервер, решает
+  `dayzsetting.xml` (`maxcores − reservedcores`), а поставляется он с одним
+  потоком на любой машине. «Сервер» → «Производительность» показывает их
+  число, советует подходящее под ядра, доступные DayZ (не больше 8 — больше
+  движок не использует), и записывает его.
+- **Больше serverDZ.cfg на странице «Сервер»**, сверено с программой и
+  скриптами самого сервера: `respawnTime`, `maxPing`, `pingWarning` /
+  `pingCritical` / `serverFpsWarning`, `enableDebugMonitor`, `BattlEye`,
+  `speedhackDetection`, `shotValidation`, `allowFilePatching`,
+  `multithreadedReplication`, `simulatedPlayersBatch`, сетевой пузырь
+  `networkRange*`, `defaultVisibility` / `defaultObjectViewDistance`,
+  `timeStampFormat`, `logFile`, а для серверов без cfggameplay.json —
+  `disableBaseDamage` / `disableContainerDamage` / `disableRespawnDialog`;
+  у каждого есть пояснение, а «по умолчанию» снова убирает строку из файла.
+- **Телефоны**: в верхней панели читается имя сервера (статус — цветной
+  точкой), полосы с кнопкой переносятся, две картинки для выбора стоят рядом.
+- Обновлены все 23 языка.
+- **Сообщения сервера** — новая страница для `messages.xml`: приветствие
+  после входа, напоминания по таймеру и встроенный в DayZ отсчёт до рестарта,
+  с переменными (`#name`, `#tmin`) и тем, что увидят игроки; в расширенных
+  настройках — расписание одного цикла, все сообщения со всеми параметрами,
+  проверки и XML. Когда отсчёт выключает сервер, панель запускает его снова и
+  пишет «рестарт», а не «падение», и предупреждает, если её собственные
+  рестарты будут мешать. `motd[]` — тоже на странице «Сервер», и страницы
+  ссылаются друг на друга. Сохранение оставляет комментарии файла на своих
+  местах и его переводы строк; текст, набранный во вкладке XML, считается
+  несохранённым, и «Сохранить» записывает его как есть.
+- **Globals переделаны — в двух видах**: «Наглядно» (выбор стиля — Ваниль,
+  Спокойный PvE, Быстрый PvP, Хардкор — с показом того, что он изменит, до
+  применения; заражённые и животные толпой; состояние лута — полоса с двумя
+  ползунками; «сколько всё лежит» на шкале времени; таймеры входа и выхода;
+  флаг территории на линии времени) и «Все переменные» — полный список, куда
+  ведёт поиск. Выбор вида запоминается. Счётчик «изменено» и «Всё по
+  умолчанию» следят за значениями (раньше требовали перезагрузки), а
+  сохранение меняет только значения — комментарии и вид файла остаются
+  (раньше файл переписывался целиком). `TimeHopping` и `TimePenalty` были
+  описаны наоборот — исправлено.
+- **«Геймплей»**: по-прежнему одна форма, а картинки — там, где помогают:
+  карта самой миссии рядом с переключателями карты, температуры по месяцам
+  графиком, который можно править (холоднее, теплее, ваниль), и строка под
+  переключателями о том, что это значит для игроков.
+- **Типы — снова таблица в центре**: над ней одна строка цифр (графики —
+  nominal по категориям и тиры, клик — фильтр — открываются из неё), фильтры
+  «Проблемы» и «Изменённые» со счётчиками, быстрый буст (×1.5–×10) отмеченных
+  строк в нижней панели, отмена и повтор, «Импорт» (файл или вставленные
+  записи `<type>` с предпросмотром), экспорт, редактор сбоку. Правка меняет
+  только свои строки записи — число, добавленный или убранный usage или тир,
+  флаги, категорию, — поэтому комментарии внутри записи (закомментированный
+  usage, заметка) переживают любую правку. На экранах ноутбуков колонки тиров
+  и restock уступают место (обе есть в редакторе).
+- **Заражённые зоны**: лут подбирается как в «Наборе игрока», у каждого
+  предмета — состояние и наполненность («на всей карте»: они относятся к
+  предмету). Уход со страницы с несохранённым лутом теперь спрашивает, а
+  Ctrl+S сохраняет и его — раньше он молча терялся; сохранение лута больше не
+  перезагружает страницу.
+- **SteamCMD**: при удалении скачанного мода панель спрашивает, удалить ли и
+  загрузку; в карточке — список установленных модов; удалённый мод больше не
+  предлагается установить снова.
+- **Карты**: контур суши рисует берег поверх картинки, а не закрывает её;
+  загруженную картинку можно подогнать под слой «Здания».
+- **Валидатор**: точки событий без координат и события из модов больше не
+  ошибки; подсказка, если у DayZ один рабочий поток.
+- **Бэкапы мира**: сохранение мира (игроки, базы, техника) архивируется, пока
+  сервер выключен на рестарт; восстановление в один клик. Каждый бэкап назван
+  по своей миссии (`dayzOffline.chernarusplus-storage_1-…`), поэтому мир
+  другой карты никогда не восстановится поверх этого, а «Хранить» прореживает
+  только автоматические бэкапы — сделанные вручную остаются. «Как часто» и
+  «Хранить» неактивны, пока бэкап выключен; до первого запуска сервера панель
+  говорит, что сохранять пока нечего.
+- **Страница «Сервер»**: передача объектов (`networkObjectBatch…`) и дальность
+  сети — в одном свёрнутом блоке «Расширенные», который показывает, сколько
+  его значений задано в файле; лимиты пинга по порядку срабатывания
+  (предупреждение, красное, кик); порт Steam-запросов — в общих настройках;
+  одна пометка на группу, когда настройки берутся из cfggameplay.json, вместо
+  ссылки у каждой.
+- **Моды**: без источника модов «Установить и обновить моды» неактивна, а
+  просьба выбрать источник показывается один раз, а не два.
+- **Сохранение меняет только то, что правили**: состояние лута зоны пишется
+  в собственную строку `<damage>` предмета в cfgspawnabletypes.xml (раньше
+  запись переписывалась целиком — пробелы в файле с табами, без её
+  комментариев, — а сброс удалял все записи с этим именем);
+  закомментированные строки `motd[]` остаются комментариями; переменная,
+  заданная в globals.xml дважды, сохраняет правку; сохранение всего
+  types.xml разом занимает секунду, а не минуту, а вставленная запись, имя
+  которой отличается только регистром, заменяет запись файла, а не добавляет
+  вторую.
+- **Исправления**: Ctrl+S в поле сохраняет только что введённое (раньше
+  сохранялось без него); уведомления не закрывают панель «Сохранить»;
+  заблокированные поля выглядят заблокированными; кнопка «показать пароль» в
+  RCon не прыгает; «Показать первые шаги снова» работает; страница «Зоны»
+  помещается на телефоне на любом языке; инструкция больше не утверждает, что
+  предмет без usage не может появиться (он лишь не кладётся в здания — его
+  приносят заражённые, груз и события); очищенное поле на странице «Сервер» с
+  подсказкой «по умолчанию» убирает строку из файла (раньше оставалось старое
+  значение), очищенное число, без которого DayZ не обойдётся, не сохраняется —
+  панель так и говорит, а не пишет «Сохранено», — а пороги пинга не по порядку
+  получают предупреждение; «Стоп» в те 10 секунд после отсчёта до рестарта
+  отменяет рестарт; удаление мода вместе с загрузкой, пока SteamCMD занят,
+  отклоняется до того, как что-то удалено; «Выйти» стирает вход Steam везде,
+  где его хранит SteamCMD, а пароль, начинающийся с «+» (SteamCMD считает его
+  командой), отправляет ко входу через терминал; в CSV чата сообщение больше
+  не может выполниться в Excel как формула; отмена и повтор работают на любой
+  раскладке, тип, удалённый в редакторе, не возвращается отменой, а Ctrl+S в
+  редакторе сохраняет редактор; маленькую новую зону можно перетащить (на ней
+  лежала ручка радиуса); повторный выбор исходного диапазона предмета в
+  «Зонах» возвращает его; карточки сообщений и расширенный список показывают
+  одни и те же числа; уведомления появляются над панелью «Сохранить», а не
+  поверх шапки страницы. Все разделы прокликаны скриптом, сохранения
+  проверены от начала до конца.
 
 ## 1.2.1 — все карты рисуются (09.11.2026)
 

@@ -24,6 +24,7 @@ import (
 func (h *handlers) registerV100(mux *http.ServeMux) {
 	mux.HandleFunc("/api/mods/source/inspect", methods(h.modsSourceInspect, http.MethodGet))
 	mux.HandleFunc("/api/server/tuning", methods(h.serverTuning, http.MethodGet))
+	mux.HandleFunc("/api/server/jobs", methods(h.serverJobs, http.MethodGet, http.MethodPost))
 	mux.HandleFunc("/api/fs/reveal", methods(h.fsReveal, http.MethodPost))
 	mux.HandleFunc("/api/vehicles", methods(h.vehiclesList, http.MethodGet))
 	mux.HandleFunc("/api/vehicles/parts", methods(h.vehiclesParts, http.MethodPost))

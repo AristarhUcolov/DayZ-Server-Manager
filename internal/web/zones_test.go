@@ -143,3 +143,21 @@ func TestZonesLoot(t *testing.T) {
 		t.Errorf("the suppressor kept the usage:\n%s", s)
 	}
 }
+
+// "DayZ decides" on an item cfgspawnabletypes.xml lists twice clears the
+// condition of the first block only: the second block, with its cargo, stays.
+func TestZonesLootConditionClearKeepsOtherBlock(t *testing.T) {
+	h, m := zonesFixture(t)
+	sp := filepath.Join(m, "cfgspawnabletypes.xml")
+	put(t, sp, "<spawnabletypes>\n    <type name=\"GasMask\">\n        <damage min=\"0.0\" max=\"0.1\"/>\n    </type>\n    <type name=\"GasMask\">\n        <cargo chance=\"0.5\">\n            <item name=\"GasMask_Filter\" chance=\"1.0\"/>\n        </cargo>\n    </type>\n</spawnabletypes>\n")
+	rec := httptest.NewRecorder()
+	h.zonesLoot(rec, httptest.NewRequest("POST", "/api/zones/loot", strings.NewReader(`{"rows":[{"name":"GasMask","damageClear":true}]}`)))
+	if rec.Code != 200 {
+		t.Fatalf("loot: %d %s", rec.Code, rec.Body.String())
+	}
+	data, _ := os.ReadFile(sp)
+	s := string(data)
+	if strings.Contains(s, "<damage") || !strings.Contains(s, `<item name="GasMask_Filter"`) || strings.Count(s, `<type name="GasMask">`) != 1 {
+		t.Errorf("after clearing the condition:\n%s", s)
+	}
+}

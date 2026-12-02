@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -58,9 +59,73 @@ func (d *GlobalsDoc) SetValue(name, value string) bool {
 	return false
 }
 
-// SaveGlobals writes the document back with an XML header, tab indent and
-// self-closing <var/> elements to match the game's own style.
+var (
+	globalsVarRe   = regexp.MustCompile(`<var\b[^>]*>`)
+	globalsNameRe  = regexp.MustCompile(`\bname\s*=\s*"([^"]*)"`)
+	globalsValueRe = regexp.MustCompile(`\bvalue\s*=\s*"([^"]*)"`)
+)
+
+// patchGlobals puts doc's values into src, the file as it is: only the
+// value="…" of each <var> changes, so comments (and commented-out vars),
+// indentation and everything else stay. A name the file repeats is paired by
+// order — its first <var> gets the first value of that name, and so on — as
+// the editor's model holds them. ok is false when a variable cannot be found
+// that way (single quotes, an odd layout).
+func patchGlobals(src string, doc *GlobalsDoc) (string, bool) {
+	want := map[string][]string{}
+	for _, v := range doc.Vars {
+		k := strings.ToLower(v.Name)
+		want[k] = append(want[k], v.Value)
+	}
+	used := map[string]int{}
+	var b strings.Builder
+	last := 0
+	for _, l := range globalsVarRe.FindAllStringIndex(maskComments(src), -1) {
+		tag := src[l[0]:l[1]]
+		nm := globalsNameRe.FindStringSubmatch(tag)
+		if nm == nil {
+			continue
+		}
+		key := strings.ToLower(nm[1])
+		vals, ok := want[key]
+		if !ok {
+			continue
+		}
+		if used[key] >= len(vals) {
+			return "", false
+		}
+		val := vals[used[key]]
+		used[key]++
+		vm := globalsValueRe.FindStringSubmatchIndex(tag)
+		if vm == nil {
+			return "", false
+		}
+		if tag[vm[2]:vm[3]] == val {
+			continue
+		}
+		b.WriteString(src[last:l[0]])
+		b.WriteString(tag[:vm[2]] + xmlAttr(val) + tag[vm[3]:])
+		last = l[1]
+	}
+	b.WriteString(src[last:])
+	for k, vals := range want {
+		if used[k] != len(vals) {
+			return "", false
+		}
+	}
+	return b.String(), true
+}
+
+// SaveGlobals writes the values into the file as it is (patchGlobals): it
+// used to re-encode the whole file, which dropped every comment and
+// re-indented it. A file the patch cannot follow is written whole, with an
+// XML header, tab indent and self-closing <var/> elements (the game's style).
 func SaveGlobals(path string, doc *GlobalsDoc) error {
+	if data, err := os.ReadFile(path); err == nil {
+		if out, ok := patchGlobals(string(data), doc); ok {
+			return writeAtomic(path, []byte(out))
+		}
+	}
 	var buf bytes.Buffer
 	buf.WriteString(xml.Header)
 	enc := xml.NewEncoder(&buf)

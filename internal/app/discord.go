@@ -29,31 +29,111 @@ type DiscordEvent struct {
 	Group   string `json:"group"`             // "server" | "players" | "admin"
 	Default bool   `json:"default"`           // on unless switched off
 	Alert   bool   `json:"alert,omitempty"`   // pings DiscordMention
-	Players bool   `json:"players,omitempty"` // goes to the player-activity webhook when one is set
+	Players bool   `json:"players,omitempty"` // player activity
+	Channel string `json:"channel"`           // its own channel (DiscordChannels)
 }
 
 // DiscordCatalog is every event, in the order the settings show them.
 var DiscordCatalog = []DiscordEvent{
-	{Key: "online", Group: "server", Default: true},
-	{Key: "started", Group: "server"},
-	{Key: "stopped", Group: "server", Default: true},
-	{Key: "restart", Group: "server", Default: true},
-	{Key: "restartplanned", Group: "server"},
-	{Key: "crashed", Group: "server", Default: true, Alert: true},
-	{Key: "restartfailed", Group: "server", Default: true, Alert: true},
-	{Key: "crashloop", Group: "server", Default: true, Alert: true},
-	{Key: "modupdate", Group: "server", Default: true},
-	{Key: "backup", Group: "server", Default: true},
-	{Key: "wipe", Group: "server", Default: true},
-	{Key: "address", Group: "server", Default: true},
-	{Key: "join", Group: "players", Players: true},
-	{Key: "leave", Group: "players", Players: true},
-	{Key: "watch", Group: "players", Default: true, Players: true},
-	{Key: "kill", Group: "players", Players: true},
-	{Key: "chat", Group: "players", Players: true},
-	{Key: "ban", Group: "admin", Default: true},
-	{Key: "unban", Group: "admin", Default: true},
-	{Key: "kick", Group: "admin"},
+	{Key: "online", Group: "server", Default: true, Channel: "public"},
+	{Key: "started", Group: "server", Channel: "admin"},
+	{Key: "stopped", Group: "server", Default: true, Channel: "public"},
+	{Key: "restart", Group: "server", Default: true, Channel: "public"},
+	{Key: "restartplanned", Group: "server", Channel: "public"},
+	{Key: "crashed", Group: "server", Default: true, Alert: true, Channel: "alerts"},
+	{Key: "restartfailed", Group: "server", Default: true, Alert: true, Channel: "alerts"},
+	{Key: "crashloop", Group: "server", Default: true, Alert: true, Channel: "alerts"},
+	{Key: "modupdate", Group: "server", Default: true, Channel: "admin"},
+	{Key: "serverupdateavail", Group: "server", Default: true, Channel: "admin"},
+	{Key: "serverupdate", Group: "server", Default: true, Channel: "admin"},
+	{Key: "serverupdatefail", Group: "server", Default: true, Alert: true, Channel: "alerts"},
+	{Key: "backup", Group: "server", Default: true, Channel: "admin"},
+	{Key: "wipe", Group: "server", Default: true, Channel: "public"},
+	{Key: "address", Group: "server", Default: true, Channel: "public"},
+	{Key: "daily", Group: "server", Channel: "public"},
+	{Key: "arena", Group: "players", Default: true, Players: true, Channel: "public"},
+	{Key: "join", Group: "players", Players: true, Channel: "players"},
+	{Key: "leave", Group: "players", Players: true, Channel: "players"},
+	{Key: "watch", Group: "players", Default: true, Players: true, Channel: "players"},
+	{Key: "kill", Group: "players", Players: true, Channel: "kills"},
+	{Key: "chat", Group: "players", Players: true, Channel: "chat"},
+	{Key: "ban", Group: "admin", Default: true, Channel: "admin"},
+	{Key: "unban", Group: "admin", Default: true, Channel: "admin"},
+	{Key: "kick", Group: "admin", Channel: "admin"},
+}
+
+// DiscordChannel is one kind of message with a webhook of its own; Fallback
+// is where its messages go while it has none.
+type DiscordChannel struct {
+	ID       string `json:"id"`
+	Fallback string `json:"fallback"`
+}
+
+// DiscordChannels are the channels besides the main webhook, in the order
+// the settings show them.
+var DiscordChannels = []DiscordChannel{
+	{ID: "public", Fallback: "main"},
+	{ID: "alerts", Fallback: "main"},
+	{ID: "players", Fallback: "main"},
+	{ID: "kills", Fallback: "players"},
+	{ID: "chat", Fallback: "players"},
+	{ID: "admin", Fallback: "main"},
+}
+
+// ValidDiscordChannel reports whether id names a channel ("main" included).
+func ValidDiscordChannel(id string) bool {
+	if id == "main" {
+		return true
+	}
+	for _, c := range DiscordChannels {
+		if c.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidDiscordEvent reports whether key names an event.
+func ValidDiscordEvent(key string) bool { _, ok := discordEvent(key); return ok }
+
+// channelHook is the webhook of a channel, or "" when it has none.
+func channelHook(cfg *config.Manager, id string) string {
+	switch id {
+	case "main":
+		return strings.TrimSpace(cfg.DiscordWebhookURL)
+	case "players":
+		return strings.TrimSpace(cfg.DiscordPlayersWebhookURL)
+	}
+	return strings.TrimSpace(cfg.DiscordChannels[id])
+}
+
+// discordHook is where a channel's messages go: its webhook, else down its
+// fallbacks to the main one.
+func discordHook(cfg *config.Manager, id string) string {
+	for hops := 0; id != "" && hops < 4; hops++ {
+		if u := channelHook(cfg, id); u != "" {
+			return u
+		}
+		next := ""
+		for _, c := range DiscordChannels {
+			if c.ID == id {
+				next = c.Fallback
+			}
+		}
+		id = next
+	}
+	return ""
+}
+
+// eventChannel is the channel an event goes to: the admin's choice, else its own.
+func eventChannel(cfg *config.Manager, ev DiscordEvent) string {
+	if r := cfg.DiscordRoutes[ev.Key]; ValidDiscordChannel(r) {
+		return r
+	}
+	if ev.Channel != "" {
+		return ev.Channel
+	}
+	return "main"
 }
 
 // DiscordStyle is the emoji and colour an event's messages carry (the emoji
@@ -196,7 +276,9 @@ var eventColor = map[string]int{
 	"restartfailed": notify.ColorError, "crashloop": notify.ColorError, "modupdate": notify.ColorInfo,
 	"backup": notify.ColorMuted, "wipe": notify.ColorWarn, "address": notify.ColorWarn, "join": notify.ColorOK, "leave": notify.ColorMuted,
 	"watch": notify.ColorWarn, "kill": notify.ColorError, "chat": notify.ColorInfo,
-	"ban": notify.ColorAdmin, "unban": notify.ColorOK, "kick": notify.ColorAdmin, "test": notify.ColorOK,
+	"ban": notify.ColorAdmin, "unban": notify.ColorOK, "kick": notify.ColorAdmin, "test": notify.ColorOK, "daily": notify.ColorInfo,
+	"arena": notify.ColorWarn, "serverupdateavail": notify.ColorWarn, "serverupdate": notify.ColorOK,
+	"serverupdatefail": notify.ColorError,
 }
 
 // discordBase is the frame of every message: name/avatar override, footer
@@ -257,10 +339,7 @@ func (a *App) Notify(event, detail string) {
 	if !ok || !cfg.DiscordEnabled || !discordOn(&cfg, ev) {
 		return
 	}
-	hook := strings.TrimSpace(cfg.DiscordWebhookURL)
-	if ev.Players && strings.TrimSpace(cfg.DiscordPlayersWebhookURL) != "" {
-		hook = strings.TrimSpace(cfg.DiscordPlayersWebhookURL)
-	}
+	hook := discordHook(&cfg, eventChannel(&cfg, ev))
 	if hook == "" {
 		return
 	}
@@ -334,14 +413,52 @@ func (a *App) discordTexts(b, event, detail string) (string, string) {
 			title = fill(dtext(b, "discord.restartplanned.in"), "m", at(1))
 		}
 		return title, desc
-	case "crashed":
-		desc := esc(at(0))
-		if at(1) == "watchdog" {
-			desc = strings.TrimSpace(desc + "\n" + dtext(b, "discord.f.watchdog"))
+	case "crashed", "crashloop":
+		// exit|watchdog|cause|mod|guess|where|reason (crashDetail)
+		var lines []string
+		if cause := at(2); cause != "" {
+			name := dtext(b, "crash.cause."+cause)
+			if name == "crash.cause."+cause {
+				name = cause
+			}
+			lines = append(lines, fill(dtext(b, "discord.f.crashcause"), "cause", "**"+esc(name)+"**"))
+		}
+		switch {
+		case at(3) != "" && at(4) == "1":
+			lines = append(lines, fill(dtext(b, "discord.f.crashmodguess"), "mod", "**"+esc(at(3))+"**"))
+		case at(3) != "":
+			lines = append(lines, fill(dtext(b, "discord.f.crashmod"), "mod", "**"+esc(at(3))+"**"))
+		}
+		if w := at(5); w != "" {
+			lines = append(lines, "`"+strings.ReplaceAll(truncRunes(w, 180), "`", "'")+"`")
+		}
+		if r := at(6); r != "" {
+			lines = append(lines, esc(truncRunes(r, 200)))
+		}
+		if event == "crashed" {
+			if e := at(0); e != "" {
+				lines = append(lines, esc(e))
+			}
+			if at(1) == "watchdog" {
+				lines = append(lines, dtext(b, "discord.f.watchdog"))
+			}
+		}
+		return title, strings.Join(lines, "\n")
+	case "restartfailed", "modupdate", "backup", "wipe", "serverupdatefail":
+		return title, esc(at(0))
+	case "serverupdate":
+		// from|to|kept files (from empty: a fresh install)
+		desc := fill(dtext(b, "discord.f.srvbuild"), "from", at(0), "to", at(1))
+		if at(0) == "" {
+			desc = fill(dtext(b, "discord.f.srvinstalled"), "build", at(1))
+		}
+		if n := at(2); n != "" && n != "0" {
+			desc += "\n" + fill(dtext(b, "discord.f.srvkept"), "n", n)
 		}
 		return title, desc
-	case "restartfailed", "modupdate", "backup", "wipe":
-		return title, esc(at(0))
+	case "serverupdateavail":
+		// new build|installed build
+		return title, fill(dtext(b, "discord.f.srvavail"), "build", at(0), "installed", at(1))
 	case "join", "leave", "watch":
 		return title, fill(dtext(b, "discord.line."+event), "name", "**"+esc(at(0))+"**")
 	case "kill":
@@ -361,6 +478,59 @@ func (a *App) discordTexts(b, event, detail string) (string, string) {
 	case "chat":
 		// channel|name|text
 		return title, fmt.Sprintf("`%s` **%s**: %s", esc(at(0)), esc(at(1)), esc(at(2)))
+	case "daily":
+		// peak|max|players|new|kills|top killer|their kills|uptime %
+		var lines []string
+		if at(0) != "" {
+			peak := "**" + at(0) + "**"
+			if at(1) != "" && at(1) != "0" {
+				peak += " / " + at(1)
+			}
+			lines = append(lines, fill(dtext(b, "discord.daily.peak"), "n", peak))
+		}
+		lines = append(lines, fill(dtext(b, "discord.daily.players"), "n", "**"+at(2)+"**", "new", "**"+at(3)+"**"))
+		lines = append(lines, fill(dtext(b, "discord.daily.kills"), "n", "**"+at(4)+"**"))
+		if at(5) != "" {
+			lines = append(lines, fill(dtext(b, "discord.daily.top"), "name", "**"+esc(at(5))+"**", "n", at(6)))
+		}
+		if at(7) != "" {
+			lines = append(lines, fill(dtext(b, "discord.daily.uptime"), "pct", "**"+at(7)+"%**"))
+		}
+		return title, strings.Join(lines, "\n")
+	case "arena":
+		// round|mode|winner|score|team|team1|team2|top (name\x1ekills, \x1d between)|place
+		mode := dtext(b, "arena.mode."+at(1))
+		title = fill(title, "n", at(0))
+		var lines []string
+		if mode != "arena.mode."+at(1) {
+			if place := at(8); place != "" {
+				mode += " · " + esc(place)
+			}
+			lines = append(lines, mode)
+		}
+		team, _ := strconv.Atoi(at(4))
+		switch {
+		case team > 0:
+			tname := dtext(b, "arena.msg.team"+at(4))
+			lines = append(lines, fill(dtext(b, "discord.arena.team"), "team", "**"+esc(tname)+"**", "a", at(5), "b", at(6)))
+		case at(2) != "":
+			lines = append(lines, fill(dtext(b, "discord.arena.winner"), "name", "**"+esc(at(2))+"**", "score", at(3)))
+		default:
+			lines = append(lines, dtext(b, "discord.arena.none"))
+		}
+		if top := at(7); top != "" {
+			var parts []string
+			for i, e := range strings.Split(top, "\x1d") {
+				nk := strings.SplitN(e, "\x1e", 2)
+				if len(nk) == 2 {
+					parts = append(parts, strconv.Itoa(i+1)+". "+esc(nk[0])+" — "+nk[1])
+				}
+			}
+			if len(parts) > 0 {
+				lines = append(lines, fill(dtext(b, "discord.arena.top"), "list", strings.Join(parts, " · ")))
+			}
+		}
+		return title, strings.Join(lines, "\n")
 	case "ban", "unban", "kick":
 		// action|name|reason|by|until
 		action, name, reason, by := at(0), at(1), at(2), at(3)
@@ -440,7 +610,7 @@ func (a *App) UpdateDiscordStatus() { go a.updateDiscordStatus(true) }
 
 func (a *App) updateDiscordStatus(force bool) {
 	cfg := a.Cfg()
-	hook := strings.TrimSpace(cfg.DiscordWebhookURL)
+	hook := discordHook(&cfg, "public") // what players see; else the main channel
 	if !cfg.DiscordEnabled || !cfg.DiscordStatus || hook == "" {
 		return
 	}

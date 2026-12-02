@@ -408,6 +408,45 @@ func cfgMissingSemicolons(src string) []int {
 	return out
 }
 
+var (
+	reJobPC      = regexp.MustCompile(`(?is)<pc\b[^>]*>`)
+	reJobMax     = regexp.MustCompile(`(?i)\bmaxcores\s*=\s*"(\d+)"`)
+	reJobReserve = regexp.MustCompile(`(?i)\breservedcores\s*=\s*"(\d+)"`)
+)
+
+// checkJobSystem: DayZ runs maxcores − reservedcores worker threads
+// (dayzsetting.xml beside the server; 2 − 1 when it says nothing). One
+// thread on a computer with many cores leaves the server short under load.
+func checkJobSystem(o Options) []Issue {
+	if o.ServerDir == "" {
+		return nil
+	}
+	path := filepath.Join(o.ServerDir, "dayzsetting.xml")
+	maxCores, reserved := 2, 1
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil
+	}
+	if tag := reJobPC.FindString(string(data)); tag != "" {
+		if m := reJobMax.FindStringSubmatch(tag); m != nil {
+			maxCores, _ = strconv.Atoi(m[1])
+		}
+		if m := reJobReserve.FindStringSubmatch(tag); m != nil {
+			reserved, _ = strconv.Atoi(m[1])
+		}
+	}
+	workers, cores := maxCores-reserved, runtime.NumCPU()
+	if workers > 1 || cores < 4 {
+		return nil
+	}
+	if workers < 0 {
+		workers = 0
+	}
+	return []Issue{{File: path, Severity: SevInfo, Code: "jobs.fewWorkers",
+		Message: fmt.Sprintf("DayZ gets %d worker thread(s) while this computer has %d cores — give it more on the Server page (Performance)", workers, cores),
+		Args:    A("n", strconv.Itoa(workers), "cores", strconv.Itoa(cores))}}
+}
+
 func checkServerCfg(o Options) []Issue {
 	if o.ServerCfg == "" {
 		return nil
@@ -424,7 +463,12 @@ func checkServerCfg(o Options) []Issue {
 			Message: "line is missing its closing ';' — DayZ stops reading the setting (and often the ones after it)"})
 	}
 	// Duplicate top-level keys: the later one wins, so an edit to the first
-	// "does nothing".
+	// "does nothing". The ones on single lines can go on their own.
+	_, fixable := cfgDupLines(src)
+	canFix := map[string]bool{}
+	for _, k := range fixable {
+		canFix[k] = true
+	}
 	seen := map[string]int{}
 	depth := 0
 	for i, line := range strings.Split(src, "\n") {
@@ -434,9 +478,13 @@ func checkServerCfg(o Options) []Issue {
 			if m := reCfgAssign.FindStringSubmatch(t); m != nil {
 				k := strings.ToLower(m[1])
 				if first, dup := seen[k]; dup {
-					out = append(out, Issue{File: path, Line: i + 1, Severity: SevWarning, Code: "cfg.duplicateKey",
+					is := Issue{File: path, Line: i + 1, Severity: SevWarning, Code: "cfg.duplicateKey",
 						Message: fmt.Sprintf("%q is set twice (first on line %d) — the last value wins, so editing the first does nothing", m[1], first),
-						Args:    A("key", m[1], "line", first)})
+						Args:    A("key", m[1], "line", first)}
+					if canFix[strings.ToLower(m[1]+m[2])] {
+						is.Fix = "cfg.duplicateKey"
+					}
+					out = append(out, is)
 				} else {
 					seen[k] = i + 1
 				}

@@ -85,6 +85,45 @@ func TestFindWorld(t *testing.T) {
 	}
 }
 
+// Map mods are found where admins keep them — a folder of @mods inside the
+// server, a path in the mod list — and whatever they call their world file.
+func TestFindWorldModLayouts(t *testing.T) {
+	dir := t.TempDir()
+	// A "!Workshop" folder holding the @mods, an archive named after the world
+	// with its terrain file under another name.
+	writeWorldPBO(t, filepath.Join(dir, "!Workshop", "@Pripyat", "addons", "pripyat_terrain.pbo"), "pripyat_land.wrp")
+	if f := findWorld(dir, "pripyat", false); !f.Found || f.Src.Entry != "pripyat_land.wrp" {
+		t.Fatalf("a mod one folder down, world file renamed: %+v", f)
+	}
+	// A mod outside the server folder, named in the mod list.
+	ext := t.TempDir()
+	writeWorldPBO(t, filepath.Join(ext, "@Esseker", "addons", "esseker.pbo"), "esseker.wrp")
+	if f := findWorldIn(dir, nil, "esseker", true); f.Found {
+		t.Fatal("found without the mod list")
+	}
+	if f := findWorldIn(dir, []string{filepath.Join(ext, "@Esseker")}, "esseker", false); !f.Found {
+		t.Fatalf("a mod from the mod list: %+v", f)
+	}
+	// Deep search: an archive whose prefix names the world, its file named otherwise.
+	p := filepath.Join(dir, "@Alteria", "addons", "data_main.pbo")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := pbo.Write(p, [][2]string{{"prefix", `alteria\world`}}, []pbo.WriteFile{{Name: "map.wrp", Data: []byte("OPRW")}}); err != nil {
+		t.Fatal(err)
+	}
+	if f := findWorld(dir, "alteria", false); f.Found {
+		t.Fatal("the quick search opens only archives named after the world")
+	}
+	if f := findWorld(dir, "alteria", true); !f.Found || f.Src.Entry != "map.wrp" {
+		t.Fatalf("an archive whose prefix names the world: %+v", f)
+	}
+	// Another world's archive is never taken for this one.
+	if f := findWorld(dir, "namalsk", true); f.Found {
+		t.Fatalf("namalsk: %+v", f)
+	}
+}
+
 func filepathHasSuffix(p, s string) bool { return filepath.Base(p) == s }
 
 // The description of a drawn picture counts only while the picture is the

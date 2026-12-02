@@ -2,6 +2,7 @@
 package types
 
 import (
+	"encoding/xml"
 	"os"
 	"path/filepath"
 	"strings"
@@ -253,3 +254,144 @@ func TestMutationThroughFindNeedsMarkDirty(t *testing.T) {
 		t.Error("a flagged change was not written")
 	}
 }
+
+// An edit that changes only numbers keeps everything else in the block: a
+// comment inside it (a commented-out usage line) and an element the struct
+// does not model. Changing a usage renders the block anew.
+func TestSaveTypesPatchesNumbersInPlace(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "types.xml")
+	src := `<types>
+    <type name="AKM">
+        <nominal>10</nominal>
+        <lifetime>14400</lifetime>
+        <restock>0</restock>
+        <min>5</min>
+        <quantmin>-1</quantmin>
+        <quantmax>-1</quantmax>
+        <cost>100</cost>
+        <flags count_in_cargo="0" count_in_hoarder="0" count_in_map="1" count_in_player="0" crafted="0" deloot="0"/>
+        <category name="weapons"/>
+        <!-- <usage name="Police"/> until the next wipe -->
+        <usage name="Military"/>
+        <weirdFutureElement value="7"/>
+    </type>
+</types>
+`
+	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ty := doc.Find("AKM")
+	n, m := 20, 8
+	ty.Nominal, ty.Min = &n, &m
+	doc.Upsert(*ty)
+	if err := SaveTypes(p, doc); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := os.ReadFile(p)
+	want := strings.NewReplacer("<nominal>10</nominal>", "<nominal>20</nominal>", "<min>5</min>", "<min>8</min>").Replace(src)
+	if string(out) != want {
+		t.Errorf("numbers-only edit changed more than the numbers:\n%s", out)
+	}
+
+	// A structural edit keeps the block too: the new usage goes after the
+	// live one, the commented-out line stays where it was.
+	doc, _ = Load(p)
+	ty = doc.Find("AKM")
+	ty.Usages = append(ty.Usages, NamedRef{Name: "Police"})
+	doc.Upsert(*ty)
+	if err := SaveTypes(p, doc); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = os.ReadFile(p)
+	want = strings.Replace(want, "        <usage name=\"Military\"/>\n", "        <usage name=\"Military\"/>\n        <usage name=\"Police\"/>\n", 1)
+	if string(out) != want {
+		t.Errorf("usage edit:\n%s", out)
+	}
+	doc2, err := Load(p)
+	if err != nil || doc2.Find("AKM") == nil || len(doc2.Find("AKM").Usages) != 2 {
+		t.Errorf("reload after the usage edit: %v", err)
+	}
+}
+
+// patchTypeBlock keeps everything it does not change and puts what it adds
+// where DayZ ships it; a layout it cannot follow is rendered anew, with the
+// same content.
+func TestPatchTypeBlock(t *testing.T) {
+	const block = "    <type name=\"Rag\">\n" +
+		"        <nominal>10</nominal>\n" +
+		"        <lifetime>3600</lifetime>\n" +
+		"        <min>4</min>\n" +
+		"        <flags count_in_cargo=\"0\" count_in_hoarder=\"0\" count_in_map=\"1\" count_in_player=\"0\" crafted=\"0\" deloot=\"0\"/>\n" +
+		"        <category name=\"tools\"/> <!-- was clothes -->\n" +
+		"        <usage name=\"Town\"/>\n" +
+		"        <!-- <usage name=\"Village\"/> -->\n" +
+		"        <value name=\"Tier1\"/>\n" +
+		"        <value name=\"Tier2\"/>\n" +
+		"        <weird a=\"1\"/>\n" +
+		"    </type>\n"
+	parse := func(s string) Type {
+		var ty Type
+		if err := xmlUnmarshalString(maskComments(s), &ty); err != nil {
+			t.Fatal(err)
+		}
+		return ty
+	}
+	i := func(v int) *int { return &v }
+	cases := []struct {
+		name string
+		edit func(ty *Type)
+		want string // "" = only check the content (rendered anew is fine)
+	}{
+		{"category renamed in place, its comment kept", func(ty *Type) { ty.Category = &NamedRef{Name: "clothes"} },
+			strings.Replace(block, `<category name="tools"/> <!-- was clothes -->`, `<category name="clothes"/> <!-- was clothes -->`, 1)},
+		{"a tier removed, another added after its kin", func(ty *Type) { ty.Values = []NamedRef{{Name: "Tier2"}, {Name: "Tier3"}} },
+			strings.Replace(block, "        <value name=\"Tier1\"/>\n        <value name=\"Tier2\"/>\n", "        <value name=\"Tier2\"/>\n        <value name=\"Tier3\"/>\n", 1)},
+		{"quantity added where DayZ ships it", func(ty *Type) { ty.QuantMin, ty.QuantMax = i(50), i(100) },
+			strings.Replace(block, "        <min>4</min>\n", "        <min>4</min>\n        <quantmin>50</quantmin>\n        <quantmax>100</quantmax>\n", 1)},
+		{"flags changed in place, restock added after lifetime", func(ty *Type) { ty.Flags.CountInCargo = 1; ty.Restock = i(0) },
+			strings.Replace(strings.Replace(block, `count_in_cargo="0"`, `count_in_cargo="1"`, 1), "        <lifetime>3600</lifetime>\n", "        <lifetime>3600</lifetime>\n        <restock>0</restock>\n", 1)},
+		{"the only usage removed, a tag added at the end", func(ty *Type) { ty.Usages = nil; ty.Tags = []NamedRef{{Name: "floor"}} },
+			strings.Replace(strings.Replace(block, "        <usage name=\"Town\"/>\n", "", 1), "        <value name=\"Tier2\"/>\n", "        <value name=\"Tier2\"/>\n        <tag name=\"floor\"/>\n", 1)},
+	}
+	for _, c := range cases {
+		ty := parse(block)
+		ty.Name = "Rag"
+		c.edit(&ty)
+		got, ok := patchTypeBlock(block, &ty)
+		if !ok {
+			t.Errorf("%s: not patched", c.name)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s:\n got:\n%s\nwant:\n%s", c.name, got, c.want)
+		}
+	}
+
+	// CRLF blocks get CRLF lines.
+	crlf := strings.ReplaceAll(block, "\n", "\r\n")
+	ty := parse(crlf)
+	ty.Tags = []NamedRef{{Name: "shelves"}}
+	got, ok := patchTypeBlock(crlf, &ty)
+	if !ok || !strings.Contains(got, "        <tag name=\"shelves\"/>\r\n") || strings.Contains(strings.ReplaceAll(got, "\r\n", ""), "\n") {
+		t.Errorf("CRLF block: ok=%v\n%q", ok, got)
+	}
+
+	// Several elements on one line: not followed, so SaveTypes renders it.
+	compact := "<type name=\"Rag\"><nominal>1</nominal><min>1</min></type>\n"
+	ty = parse(compact)
+	ty.Nominal = i(5)
+	if _, ok := patchTypeBlock(compact, &ty); ok {
+		t.Error("a one-line block was patched")
+	}
+	twoOnALine := "    <type name=\"Rag\">\n        <nominal>1</nominal><min>1</min>\n    </type>\n"
+	ty = parse(twoOnALine)
+	if _, ok := patchTypeBlock(twoOnALine, &ty); ok {
+		t.Error("two elements on one line were taken as one")
+	}
+}
+
+func xmlUnmarshalString(s string, v interface{}) error { return xml.Unmarshal([]byte(s), v) }

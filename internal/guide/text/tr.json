@@ -25,6 +25,30 @@
    ]
   },
   {
+   "id": "install",
+   "title": "Sunucuyu kurmak ve güncellemek",
+   "intro": "Panel DayZ sunucusunun kendisini Valve'ın SteamCMD'siyle kurar ve güncel tutar — Modlar → Doğrudan indirme ile aynı SteamCMD ve Steam hesabı. Bir güncelleme size asla düzenlediğiniz dosyalara mal olmaz.",
+   "steps": [
+    {
+     "title": "Bir kez giriş yapın",
+     "body": "Sunucu güncellemeleri sayfasında SteamCMD'yi alın ve DayZ'ye sahip bir Steam hesabıyla giriş yapın — Steam sunucuyu yalnızca sahiplerine verir. Parola yalnızca SteamCMD'ye gider; girişini o saklar."
+    },
+    {
+     "title": "Kurun veya güncelleyin",
+     "body": "Sunucusu olmayan bir klasör Kur ile bir sunucu alır. Sunucu varsa Güncellemeyi denetle en yeni sürümü gösterir; Şimdi güncelle sunucu dururken kurar, Yeniden başlatmada güncelle alışılmış geri sayımdan sonra."
+    },
+    {
+     "title": "Güncellemelerin nasıl geleceğini seçin",
+     "body": "Bana haber ver: panel denetler ve yeni sürüm çıkınca söyler — sayfada, panoda ve Discord'da — siz hazır olunca güncellersiniz. Otomatik kur: geri sayımla yeniden başlar ve kendini günceller."
+    }
+   ],
+   "tips": [
+    "Her güncellemeden önce panel serverDZ.cfg'yi, görevleri ve diğer yapılandırmalarınızı kenara alır. Düzenlediğiniz her dosya geri gelir; Bohemia'nın yeni sürümü yanında bekler — karşılaştırın, değişikliklerini istiyorsanız alın.",
+    "Büyük bir yama mı bekleniyor? Bana haber ver'i seçin: çıktığında önce modları ve görev dosyalarını, sonra sunucuyu güncelleyin.",
+    "Sunucular → Sunucu ekle → SteamCMD ile indir, yeni bir klasörde boş portlarda temiz bir sunucu kurar ve doğrudan panele ekler."
+   ]
+  },
+  {
    "id": "mods",
    "title": "Modlar",
    "intro": "Bir sunucunun her modun kendi kopyasına, modun .bikey dosyasının sunucunun keys klasöründe olmasına ve modun -mod başlatma parametresinde listelenmesine ihtiyacı vardır. Yönetici bu üçünü de yapar ve modları seçtiğiniz kaynaktan alır: oyun istemcisinin !Workshop'u, bir mod veya SteamCMD klasörü ya da — Yalnızca sunucu modunda — kendi yüklediğiniz modlar.",
@@ -69,7 +93,7 @@
     },
     {
      "title": "Usage ve value = nerede çıktığı",
-     "body": "usage bina türüdür (Military, Police, Farm…), value loot tier'ıdır (Tier1 kıyı, Tier4 iç kesimler / askerî). Usage'ı olmayan bir eşyanın çıkacak yeri yoktur. Her iki ad da cfglimitsdefinition.xml içinde bulunmalıdır."
+     "body": "usage bina türüdür (Military, Police, Farm…), value loot tier'ıdır (Tier1 kıyı, Tier4 iç kesimler / askerî). Usage'ı olmayan bir eşya binalarda hiç çıkmaz — ama enfektelerden, kargo olarak ya da etkinliklerle gelebilir. Her iki ad da cfglimitsdefinition.xml içinde bulunmalıdır."
     },
     {
      "title": "Toplu işler için ön ayar kullanın",
@@ -155,6 +179,30 @@
     "Ayarlar → Yeniden başlatma davranışı, yeniden başlatmadan belirli bir süre önce herkesi atıp sunucuyu kilitleyebilir, böylece son dakikada kimse tekrar giremez. Karakterler bağlantı kesilince kaydedilir, bu yüzden hiçbir şey kaybolmaz.",
     "Sohbet sayfası her günün arşivini tutar — panelden gönderilen mesajlar ve zamanlanmış duyurular dâhil — arama ve .txt indirme seçeneğiyle birlikte. Ne kadar süre saklanacağı da orada ayarlanır.",
     "Oyuncular → Şu an çevrimiçi bölümünden herkese yazabilir, herkesi atabilir (örneğin bakımdan önce) ve bir sonraki yeniden başlatmaya kadar girişi kilitleyebilirsin. Bir oyuncunun profili aynı IP'den görülen diğer hesapları ve oyuncunun neyi inşa ettiğini veya yıktığını gösterir."
+   ]
+  },
+  {
+   "id": "messages",
+   "title": "Sunucu mesajları",
+   "intro": "db/messages.xml, DayZ'nin kendi mesaj sistemidir: katılınca karşılama, zamanlayıcılı hatırlatmalar ve yeniden başlatma için sunucuyu kapatan geri sayım. Sunucu mesajları sayfası onu XML olmadan düzenler.",
+   "steps": [
+    {
+     "title": "Oyuncuları karşılayın",
+     "body": "Oyuncunun katıldıktan sonra okuyacağını yazın — hemen ya da birkaç dakika sonra. Birden çok karşılama sırayla gösterilir."
+    },
+    {
+     "title": "Zamanlayıcılı hatırlatmalar",
+     "body": "Kurallar, Discord bağlantısı, bir etkinlik: hatırlatma, sunucu çalıştığı sürece her N dakikada bir tekrarlanır."
+    },
+    {
+     "title": "Yeniden başlatma geri sayımı",
+     "body": "Açın ve dakikayı ayarlayın: DayZ oyuncuları uyarır ve sonunda sunucuyu kapatır. Panel bu duruşun yeniden başlatma olduğunu bilir, sunucuyu yeniden başlatır ve çökme saymaz."
+    }
+   ],
+   "tips": [
+    "Bu mesajlar RCon gerektirmez: onları DayZ kendisi gösterir.",
+    "Gelişmiş, bir yeniden başlatma döngüsünü zaman çizelgesinde, her mesajı tüm ayarlarıyla ve dosyayı XML olarak gösterir — yorumlar korunur.",
+    "Panelin kendi duyuruları (RCon), bu sayfanın aşağısında, diğer yoldur: sunucu çalışırken günün belirli bir saatinde veya birkaç dakikada bir gönderilir."
    ]
   },
   {
@@ -302,6 +350,30 @@
    ]
   },
   {
+   "id": "rules",
+   "title": "Global değişkenler ve oynanış",
+   "intro": "Dünyanızın kurallarını iki dosya belirler: db/globals.xml — enfekteler ve hayvanlar, ganimet durumu, temizlik ve giriş zamanlayıcıları — ve cfggameplay.json — dayanıklılık, geceler, sıcaklıklar, inşa, harita, isabet göstergesi. İki sayfa da onları resimlerle gösterir.",
+   "steps": [
+    {
+     "title": "Bir tarz seçin",
+     "body": "Global → Görsel: Vanilla, Sakin PvE, Hızlı PvP veya Hardcore'a bir tıklama enfekteleri, hayvanları, ganimet durumunu, ceset temizliğini ve giriş zamanlayıcılarını birlikte ayarlar — kaydetmeden önce neyin değişeceğini gösterir."
+    },
+    {
+     "title": "İnce ayar",
+     "body": "Kaydırıcıları sürükleyin: aynı anda kaç enfekte ve hayvan yaşar, ganimet durumu çubuğunun iki tutamacı, zamanlayıcılar. Tüm değişkenler her değeri açıklamasıyla listeler."
+    },
+    {
+     "title": "Resimlerle oynanış",
+     "body": "Oynanış, cfggameplay.json'u kartlarla gösterir: gecelerin ne kadar karanlık olduğu, ay ay sıcaklıklar, eldeki harita, isabet göstergesi, inşa denetimleri. Dosyayı sizin yerinize panel açar."
+    }
+   ],
+   "tips": [
+    "Kaydetmek için sunucunun durması gerekir; dosyanın eski sürümü önce Geçmiş'e gider.",
+    "Bir DayZ güncellemesi yeni cfggameplay.json ayarları getirebilir: panel yalnızca sunucunuzun sürümünün okuduklarını sunar.",
+    "Sunucu sayfası da serverDZ.cfg ayarlarını aynı şekilde resimlerle gösterir."
+   ]
+  },
+  {
    "id": "servers",
    "title": "Birden fazla sunucu",
    "intro": "Tek bir yönetici birden fazla DayZ sunucusu çalıştırabilir — örneğin Chernarus ve Livonia ya da bir vanilla ve bir modlu sunucu. Her sunucu kendi klasöründe yaşar ve kendi ayarlarına, modlarına, oyuncularına, sohbetine, banlarına, yedeklerine, zamanlamasına ve Discord bildirimlerine sahiptir; panel girişi, uzaktan erişim ve arayüz dili ortaktır.",
@@ -345,6 +417,30 @@
    "tips": [
     "Yönetici günlüğü yoksa oyuncu da yok: geçmiş için -adminlog başlatma parametresi gerekir (Sunucu sayfası → Başlatma parametreleri).",
     "Banlar → “Kimlikle banla” sunucuda olmayan birini banlar: Steam profil bağlantısındaki Steam64 ID'yi, yönetici günlüğündeki oyuncu kimliğini, bir BattlEye GUID'ini veya bir IP adresini yapıştırın."
+   ]
+  },
+  {
+   "id": "arena",
+   "title": "Arena ve güvenli bölgeler",
+   "intro": "Haritanın bir dairesinde beş modda deathmatch turları — herkes kendi için, takım deathmatch, ayakta kalan son kişi, gun game, tepenin kralı — ve oyuncuların birbirini yaralayamadığı güvenli bölgeler. İkisi de panelin kendi sunucu tarafı modunda çalışır: oyuncular hiçbir şey indirmez.",
+   "steps": [
+    {
+     "title": "Arenayı haritaya koyun",
+     "body": "Arena: bir mod seçin, merkezi ve yarıçapı, doğma noktalarını (takım deathmatch'te her takımın kendi), bekleme yerini ve tepeyi yerleştirin; turu, geri sayımı ve kazanma koşulunu ayarlayın."
+    },
+    {
+     "title": "Kitler ve sunucu",
+     "body": "Oyuncular Oyuncu teçhizatı sayfasının kitlerini alır; anında yeniden doğma onları iyileştirir ve şarjörlerini doldurur. Tek tıklama bir arena sunucusunun istediğini yazar: yeniden doğma beklemesi yok, giriş zamanlayıcıları yok, enfekte yok."
+    },
+    {
+     "title": "Güvenli bölgeler",
+     "body": "Güvenli bölgeler: hiçbir oyuncunun diğerini yaralayamadığı (ya da hiçbir şeyin hasar vermediği) daireler, girişte ve çıkışta bir bildirim ve yeni karakter için birkaç saniyelik koruma."
+    }
+   ],
+   "tips": [
+    "Arenayı veya bölgeleri açıp kapatmak sunucunun yeniden başlatılmasını gerektirir; gerisi sonraki turdan, bölge değişiklikleri bir dakika içinde geçerli olur.",
+    "Arena oyuncuların teçhizatını değiştirir ve onları taşır: ayrı bir sunucuda (Sunucular) çalıştırın ya da önce dünyayı yedekleyin.",
+    "Sayfa canlı skoru ve son turları gösterir; sonuçlar Discord'a da gider."
    ]
   },
   {
@@ -469,9 +565,9 @@
   "types.quant": "Miktarlı eşyalar (içecekler, yakıt) için yüzde olarak doluluk. Kapatmak için -1, aksi hâlde 0–100.",
   "types.restock": "Sunucunun bu eşyayı tamamlamadan önce beklediği saniye. 0 hemen demektir.",
   "types.tag": "Eşyanın bina içinde nereye düşeceğini daraltır: floor, shelves, ground. Etiketsiz bir eşya usage'ın izin verdiği her yüzeyi kullanabilir.",
-  "types.usage": "Eşyanın hangi bina türlerinde çıkabileceği (Military, Police, Farm…). Usage yoksa çıkacak yer de yoktur.",
+  "types.usage": "Eşyanın hangi bina türlerinde çıkabileceği (Military, Police, Farm…). Usage yoksa binalarda hiç çıkmaz, ama enfektelerden, kargo olarak ya da etkinliklerle gelebilir.",
   "types.value": "Loot tier'ı: Tier1 kıyı, Tier4 iç kesimler ve askerî bölgelerdir. Eşyanın doğuş noktasından ne kadar uzakta çıkacağını belirler.",
-  "validator.autofix": "Bilinmeyen usage/value/tag/category adlarını cfglimitsdefinition.xml'e ekler. Modlu loot'un çıkmaya başlamasını genellikle sağlayan budur — adlar orada bulunmalıdır, yoksa DayZ kaydı yok sayar.",
+  "validator.autofix": "Güvenli onarımı olan her şeyi onarır ve dokunduğu her dosyanın yedeğini alır: DayZ'nin yüklemediği types dosyalarını kaydeder, bilinmeyen usage/value/tag/category adlarını cfglimitsdefinition.xml'e ekler ve iki kez giren her şeyi kaldırır — iki kez kayıtlı dosya, bir types dosyasının kopyası, iki kez tanımlı eşya, olay veya ön ayar (önce yüklenen dosya onu tutar), tekrarlanan doğma noktaları ve ayarlar. Kararınızı gerektiren sorunlar yalnızca gösterilir.",
   "validator.severity": "Hatalar şu anda bir şeyi bozar. Uyarılar, DayZ'nin tolere ettiği ama genellikle yapılandırmanın istediğiniz şeyi yapmadığı anlamına gelen şeylerdir.",
   "vehicles.lifetime": "Merkezi Ekonominin bu olay için kullandığı ömür (vanilla araçlar: 300). Sağlam arabaların kaybolmasına neden olmaz — vanilla araçlar yok edilene veya dünya wipe'lanana kadar kalır. Bir modun kılavuzu aksini söylemedikçe vanilla değeri koruyun.",
   "vehicles.loot": "events.xml'deki varyantın lootmin / lootmax değerleri, olduğu gibi korunur (vanilla araçlar 0 kullanır). Aracın parçaları — tekerlekler, kapılar, akü, bujiler — cfgspawnabletypes'tan gelir: aşağıdaki “Çıkışta parçalar” düğmelerini veya parça başına şanslar için Eklentiler sayfasını kullanın.",
@@ -497,7 +593,22 @@
   "server.adminLogBuildActions": "Üs parçalarının inşasını, sökülmesini ve yok edilmesini yönetici günlüğüne yazar.",
   "wsdl": "SteamCMD, Valve'ın kendi komut satırı Steam istemcisidir. Panel onu kendi klasörüne kurar, Steam hesabınla bir kez giriş yaptırır (DayZ Workshop dosyaları yalnızca oyuna sahip hesaplara verilir) ve sonra yapıştırdığın modları indirir: her biri SteamCMD'nin klasörüne iner, anahtarlarıyla birlikte sunucuya @Ad olarak kopyalanır ve açılır. Güncellemek aynı indirmeyi yeniden yapmaktır. Oyuncuların yine de modlara ihtiyacı var: her zamanki gibi Workshop'ta abone olurlar.",
   "veh.tweaks": "Doğma anındaki yakıt ve radyatör için hiçbir şey kurman gerekmez: sunucu başlarken panel bu ayarlarla minik bir sunucu tarafı mod (@DZM_ServerTweaks) oluşturur ve -serverMod ile yükler. Oyuncular hiçbir şey indirmez. Değerler, ekonominin bir sonraki başlatmadan sonra doğurduğu araçlar için geçerlidir; haritada zaten duran arabalar kendi değerlerini korur.",
-  "loadout.stats": "Yiyecek ve su, karakterin enerji ve su yedekleridir (DayZ'de 0–5000; yeni karakter her birinden 600 alır, bu yüzden açlık ve susuzluk simgeleri kısa sürede görünür). Sıcaklık, ısı tamponudur: karakterin ateş başında biriktirdiği ve bir süre üşümesini önleyen ısı yedeği. Değerler yalnızca yeni karakterlere — ölümden sonra da — uygulanır, kayıtlı karakterine dönen oyunculara uygulanmaz. Panel bunları her sunucu başlatılışından önce kendi sunucu tarafı moduna yazar."
+  "loadout.stats": "Yiyecek ve su, karakterin enerji ve su yedekleridir (DayZ'de 0–5000; yeni karakter her birinden 600 alır, bu yüzden açlık ve susuzluk simgeleri kısa sürede görünür). Sıcaklık, ısı tamponudur: karakterin ateş başında biriktirdiği ve bir süre üşümesini önleyen ısı yedeği. Değerler yalnızca yeni karakterlere — ölümden sonra da — uygulanır, kayıtlı karakterine dönen oyunculara uygulanmaz. Panel bunları her sunucu başlatılışından önce kendi sunucu tarafı moduna yazar.",
+  "server.maxPing": "Ping'i bu milisaniyenin üstünde kalan oyuncular atılır. Boş: sınır yok. Çoğu sunucuya 200–300 uyar; daha düşüğü uzaktaki oyuncuları atar.",
+  "server.pingWarning": "Oyuncuların gördüğü bağlantı göstergelerinin sarı ve kırmızıya döndüğü değerler (ping, ms) ve altında sunucunun zorlandığı gösterilen sunucu FPS'i. Yalnızca oyuncuların gördüğünü değiştirir — kimseyi atmaz.",
+  "server.debugMonitor": "Her oyuncuya sağlığını, kanını ve konumunu gösteren küçük bir pencere açar — test ve PvE sunucularında kullanışlı, PvP'de genelde kapalı.",
+  "server.battlEye": "BattlEye sunucuyu hilelere karşı korur; RCon ve GUID ile yasaklar da ona bağlıdır. Yalnızca yerel testler için kapat.",
+  "server.speedhack": "Sunucunun çok hızlı hareketi ne kadar sıkı yakaladığı: 1 katı, 10 hoşgörülü (ondalık olabilir). Kötü bağlantılı oyuncular işaretleniyorsa biraz artır.",
+  "server.shotValidation": "Sunucu her atışın gerçekten olabileceğini denetler — isabet uyduran hilelere karşı koruma. Varsayılan: DayZ karar verir; yalnızca gerçek isabetler kayboluyorsa kapat.",
+  "server.allowFilePatching": "-filePatching ile başlatan oyuncuları (imzalı arşivler yerine ayrı dosyalar) içeri alır. Yalnızca geliştirme sunucuları için — korumayı zayıflatır.",
+  "server.mtReplication": "Çoğaltmayı — dünyayı oyunculara göndermeyi — iş parçacıklarına dağıtır. Sayılarını dayzsetting.xml belirler (aşağıda, Performans).",
+  "server.simulatedPlayersBatch": "Sunucunun bir toplu işlemde kaç oyuncuyu simüle ettiği. Varsayılan (20) neredeyse her sunucuya uyar; yalnızca çok dolu bir sunucuyu ince ayarlarken değiştir.",
+  "server.networkRange": "Ağ balonu: sunucunun eşya içeren yakın nesneleri, envanter eşyalarını, uzak nesneleri ve uzak sesleri oyuncudan ne kadar uzağa gönderdiği (metre; boş = gri renkteki DayZ varsayılanı). Kısa menziller sunucuyu ve ağı rahatlatır; çok kısası nesnelerin geç belirmesine yol açar.",
+  "server.visibility": "Sunucunun arazi ve nesneleri göstermeye izin verdiği en uzak mesafe (metre; boş = varsayılan 1375). Kendi ayarı daha düşük olan oyuncu onu korur. Düşük değerler sunucuyu ve oyuncuların FPS'ini rahatlatır.",
+  "server.logFile": "Sunucunun konsol çıktısını yazdığı profil klasöründeki dosya (örneğin server_console.log). Boş: yazılmaz.",
+  "server.motd": "Günün mesajı: bir oyuncu katıldıktan sonra bu satırlar motdInterval saniye arayla sırayla sohbette gösterilir. Zamanlı hatırlatmalar ve yeniden başlatma geri sayımı için Sunucu mesajları sayfasını (messages.xml) kullanın.",
+  "srvupd": "SteamCMD, DayZ sunucusunu (Steam uygulaması 223350, deneysel olanı 1042420) bu sunucunun klasörüne indirir. Güncellemeden önce panel dosyalarınızı kenara alır — serverDZ.cfg, dayzsetting.xml, yasak ve beyaz liste, battleye yapılandırmaları ve dünya kaydı dışındaki tüm görev dosyaları — ardından düzenlediğiniz her dosyayı geri koyar; Bohemia'nın yeni sürümü karşılaştırma ve devralma için yanında tutulur. Hiç düzenlemediğiniz dosyalar yeni sürümü alır. Güncelleme sırasında sunucu durdurulmuş olmalıdır.",
+  "srvupd.mode": "Bohemia büyük bir yama yayımladığında, sunucunun yeniden çalışabilmesi için görev dosyaları ve modların çoğu zaman önce değişmesi gerekir: o zaman “Bana haber ver” seçin ve hazır olunca elle güncelleyin. “Otomatik kur” sakin haftalara uygundur: denetim yeni sürümü bulur, sunucu alışılmış geri sayımla yeniden başlar ve yeni sürümle döner. Aynı sürüm için başarısız bir güncelleme kendiliğinden yeniden denenmez."
  },
  "gameplay": {
   "version": "Dosyanın biçim sürümü. DayZ yazar — olduğu gibi bırakın.",

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"dayzmanager/internal/config"
@@ -50,6 +51,11 @@ type App struct {
 	RequestExit func(stopServer bool)
 	// workshop: the SteamCMD update hooks (exitinfo.go).
 	workshop WorkshopHooks
+	// srvUpdate: the SteamCMD hooks for the DayZ server itself (serverupdate.go).
+	srvUpdate ServerUpdateHooks
+	// UpdatingServer is set while SteamCMD installs or updates the DayZ
+	// server in this folder: nothing may start it on half-written files.
+	UpdatingServer atomic.Bool
 	// LastExit is how the previous run of the manager ended when that was not
 	// a normal exit (set by the launcher on the primary; nil otherwise).
 	LastExit *ExitInfo
@@ -214,6 +220,21 @@ func newApp(serverDir string, o appOptions) (*App, error) {
 		return false, nil
 	}
 
+	// The DayZ server's own updates (SteamCMD, owned by the web layer like
+	// the Workshop's): in the restart down-window and from the check loop.
+	ctrl.UpdateServer = func(force bool) error {
+		if hk := a.serverUpdateHooks(); hk.Update != nil {
+			return hk.Update(force)
+		}
+		return nil
+	}
+	ctrl.ServerUpdateAvailable = func() (bool, error) {
+		if hk := a.serverUpdateHooks(); hk.Available != nil {
+			return hk.Available()
+		}
+		return false, nil
+	}
+
 	a = &App{
 		Name:       o.name,
 		Version:    o.version,
@@ -242,7 +263,37 @@ func newApp(serverDir string, o appOptions) (*App, error) {
 	// Lifecycle events → Discord. The controller calls this from its own
 	// goroutines; the HTTP POST runs detached so nothing in server management
 	// ever waits on Discord.
-	ctrl.Notify = a.Notify
+	// A crash is explained first: the logs of the run that just ended are read
+	// (which mod, what kind of failure) and the verdict is kept for the Logs
+	// page and added to the message.
+	ctrl.Notify = func(event, detail string) {
+		if event != "crashed" && event != "crashloop" {
+			a.Notify(event, detail)
+			return
+		}
+		at := time.Now()
+		go util.SafeGo(a.Log, "crash analysis", func() {
+			exit, _, _ := strings.Cut(detail, "\x1f")
+			a.Notify(event, crashDetail(detail, a.RecordCrash(exit, at)))
+		})
+	}
+
+	// The restart countdown of messages.xml shuts the server down at its end:
+	// a stop at that moment is a restart, not a crash.
+	ctrl.PlannedExit = plannedExit
+	ctrl.ShutdownCountdown = a.messagesShutdownMinutes
+
+	// The world save is zipped while the server is down for a restart.
+	ctrl.BeforeStart = func() {
+		p, err := a.BackupWorld(false)
+		switch {
+		case err != nil:
+			a.Log.Printf("world backup: %v", err)
+		case p != "":
+			a.Log.Printf("world backup: %s", p)
+			a.Notify("backup", filepath.Base(p))
+		}
+	}
 
 	// Online-player-count hook for smart "restart only when empty". Returns -1
 	// when the count can't be determined (server down / RCon unavailable), so the

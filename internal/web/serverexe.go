@@ -4,6 +4,7 @@ package web
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"sync"
 	"time"
@@ -30,16 +31,60 @@ func serverKnows(serverDir, key string) bool {
 	if v, ok := exeKeys.seen[ck]; ok {
 		return v
 	}
-	data, err := os.ReadFile(exe)
+	v, err := fileContains(exe, []byte(key))
 	if err != nil {
 		return false
 	}
-	v := bytes.Contains(data, []byte(key))
 	if exeKeys.seen == nil {
 		exeKeys.seen = map[exeKey]bool{}
 	}
 	exeKeys.seen[ck] = v
 	return v
+}
+
+// fileContains searches a file for needle a megabyte at a time: the server
+// program is tens of megabytes, and reading it whole put all of it in memory
+// for one look (the Server page waited seconds for it the first time).
+func fileContains(path string, needle []byte) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	if len(needle) == 0 {
+		return true, nil
+	}
+	buf := make([]byte, 1<<20+len(needle))
+	keep := 0 // the tail of the last chunk, so a match across chunks is found
+	for {
+		n, err := io.ReadFull(f, buf[keep:])
+		if n > 0 {
+			if bytes.Contains(buf[:keep+n], needle) {
+				return true, nil
+			}
+			tail := len(needle) - 1
+			if keep+n < tail {
+				tail = keep + n
+			}
+			copy(buf, buf[keep+n-tail:keep+n])
+			keep = tail
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+}
+
+// warmServerKnows looks the server program over in the background once the
+// panel starts, so the Server page finds the answer ready.
+func warmServerKnows(serverDir string) {
+	go func() {
+		defer func() { _ = recover() }()
+		serverKnows(serverDir, "thirdPersonView")
+	}()
 }
 
 type exeKey struct {

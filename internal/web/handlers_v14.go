@@ -136,7 +136,9 @@ func (h *handlers) gameplay(w http.ResponseWriter, r *http.Request) {
 		out := map[string]interface{}{"path": path, "exists": false, "content": "",
 			// Every vanilla key with the value DayZ uses when the file
 			// leaves it out: the editor shows and restores these.
-			"defaults": json.RawMessage(guide.GameplayDefaults)}
+			"defaults": json.RawMessage(guide.GameplayDefaults),
+			// The map card shows the mission's own map.
+			"map": h.currentMap()}
 		// Two settings exist in serverDZ.cfg too; with the file enabled the
 		// values here win, and the editor says so when they differ.
 		if sc, err := config.LoadServerCfg(filepath.Join(h.app.ServerDir, h.app.Cfg().ServerCfg)); err == nil {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"dayzmanager/internal/config"
 	"dayzmanager/internal/server"
@@ -38,5 +39,17 @@ func TestMutateConfigFailedSaveKeepsOldConfig(t *testing.T) {
 	}
 	if got := a.Cfg().Language; got != "en" {
 		t.Fatalf("unsaved change is live: language = %q, want en", got)
+	}
+}
+
+func TestPlannedExitWindow(t *testing.T) {
+	if plannedExit(4*time.Hour, 0) {
+		t.Fatal("no countdown, no planned exit")
+	}
+	if !plannedExit(4*time.Hour+3*time.Minute, 240) {
+		t.Fatal("a stop just after the countdown is the restart it asked for")
+	}
+	if plannedExit(90*time.Minute, 240) || plannedExit(5*time.Hour, 240) {
+		t.Fatal("a stop far from the countdown is a crash")
 	}
 }

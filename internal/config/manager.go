@@ -172,6 +172,14 @@ type Manager struct {
 	BackupIntervalHours int `json:"backupIntervalHours"`
 	BackupKeep          int `json:"backupKeep"`
 
+	// World backups: the mission's storage_<instanceId> folder (players,
+	// bases, vehicles) zipped into world-backups/ while the server is down
+	// for a restart — at most every WorldBackupHours (0 = each restart),
+	// keeping the newest WorldBackupKeep (0 = 5).
+	WorldBackupOnRestart bool `json:"worldBackupOnRestart"`
+	WorldBackupHours     int  `json:"worldBackupHours"`
+	WorldBackupKeep      int  `json:"worldBackupKeep"`
+
 	// Discord notifications: POST server lifecycle events (started, crashed,
 	// restarts, mod updates, backups) to a webhook URL.
 	DiscordWebhookURL string `json:"discordWebhookURL"`
@@ -192,6 +200,23 @@ type Manager struct {
 	DiscordAvatarURL         string          `json:"discordAvatarURL,omitempty"`
 	DiscordLanguage          string          `json:"discordLanguage,omitempty"`
 	DiscordStatus            bool            `json:"discordStatus,omitempty"`
+	// DiscordChannels: more webhooks, one per kind of message (a channel each
+	// in Discord) — "public" (what players see: online, restarts, wipes, the
+	// status message), "alerts" (crashes), "kills", "chat", "admin" (bans,
+	// kicks, backups, mod updates); the players channel is
+	// DiscordPlayersWebhookURL. An empty one falls back (kills and chat to the
+	// players channel, every channel to the main webhook). DiscordRoutes sends
+	// single events to another channel than their own (event key → channel).
+	DiscordChannels map[string]string `json:"discordChannels,omitempty"`
+	DiscordRoutes   map[string]string `json:"discordRoutes,omitempty"`
+	// MapCalib places an uploaded map picture on the world: the world square
+	// it covers, [x0, z0, x1, z1] in metres (a picture with margins, or not
+	// north-west aligned). Drawn pictures are exact and never use it.
+	MapCalib map[string][]float64 `json:"mapCalib,omitempty"`
+
+	// DiscordDailyHour is the hour (0-23, local time) the daily summary is
+	// posted at, when that event is on.
+	DiscordDailyHour int `json:"discordDailyHour"`
 
 	// LimitFPS caps the server simulation rate (-limitFPS=N). 0 = DayZ's own
 	// default (no parameter passed).
@@ -226,6 +251,19 @@ type Manager struct {
 	// token, the panel never stores the password.
 	SteamUser string `json:"steamUser,omitempty"`
 
+	// The DayZ server itself through the same SteamCMD (the Server updates
+	// page). ServerUpdateMode "" checks nothing; "notify" checks and says
+	// when Bohemia releases a new build — the admin updates when the server
+	// is ready for it (a big patch can need new mission files and mods
+	// first); "auto" installs it in a restart with the usual countdown.
+	ServerUpdateMode string `json:"serverUpdateMode,omitempty"`
+	// ServerBranch: "" the stable server (Steam app 223350), "experimental"
+	// the experimental one (app 1042420).
+	ServerBranch string `json:"serverBranch,omitempty"`
+	// ServerUpdateCheckMinutes: how often the check runs while the server is
+	// up (0: every 60 minutes).
+	ServerUpdateCheckMinutes int `json:"serverUpdateCheckMinutes,omitempty"`
+
 	// KeepAwake keeps Windows (or a systemd Linux) from putting the computer
 	// to sleep: "" while a DayZ server runs (the default), "always" while the
 	// manager runs (for reaching the panel from a phone), "never" to leave
@@ -259,6 +297,131 @@ type Manager struct {
 	// the player chambers a round. DayZ always chambers one, so the same mod
 	// changes that.
 	Unchambered []string `json:"unchambered,omitempty"`
+
+	// Arena is the deathmatch mode the same mod runs (the Arena page;
+	// internal/app/arena.go); nil until it is set up.
+	Arena *Arena `json:"arena,omitempty"`
+
+	// Safe is the safe zones and the protection of a fresh character, run by
+	// the same mod (the Safe zones page); nil until set up.
+	Safe *SafeZones `json:"safeZones,omitempty"`
+}
+
+// ArenaPoint is a place on the map in metres; Team 1 or 2 is a team's spawn
+// point in team deathmatch, 0 anyone's.
+type ArenaPoint struct {
+	X    float64 `json:"x"`
+	Z    float64 `json:"z"`
+	Team int     `json:"team,omitempty"`
+}
+
+// Arena modes.
+const (
+	ArenaFFA     = "ffa"     // everyone against everyone
+	ArenaTDM     = "tdm"     // two teams
+	ArenaLMS     = "lms"     // last man standing: one life a round
+	ArenaGunGame = "gungame" // a kill gives the next weapon of the list
+	ArenaKOTH    = "koth"    // points for holding the hill alone
+)
+
+// Arena is a game of rounds on a circle of the map.
+type Arena struct {
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"`
+	// The circle players stay in.
+	CenterX float64 `json:"centerX"`
+	CenterZ float64 `json:"centerZ"`
+	Radius  float64 `json:"radius"`
+	// Where players appear (none: anywhere in the inner part of the circle).
+	Spawns []ArenaPoint `json:"spawns,omitempty"`
+	// Where the eliminated wait (last man standing); nil: outside the circle.
+	Lobby *ArenaPoint `json:"lobby,omitempty"`
+	// The hill (king of the hill).
+	HillX      float64 `json:"hillX,omitempty"`
+	HillZ      float64 `json:"hillZ,omitempty"`
+	HillRadius float64 `json:"hillRadius,omitempty"`
+	// A round's length in minutes (0: no end), the countdown before each
+	// round, the kills that end it (free-for-all, team deathmatch; 0: none)
+	// and the points that win the hill (a point a second).
+	RoundMinutes int `json:"roundMinutes"`
+	WaitSeconds  int `json:"waitSeconds"`
+	FragLimit    int `json:"fragLimit"`
+	HillPoints   int `json:"hillPoints,omitempty"`
+	// Instant: a lethal hit is cancelled and the player is back at a spawn
+	// point at once (no death screen). Protect: seconds of protection after
+	// a spawn (it ends with the first shot). Boundary: players who leave the
+	// circle are brought back. FriendlyFire: team mates hurt each other.
+	Instant      bool `json:"instant"`
+	Protect      int  `json:"protect"`
+	Boundary     bool `json:"boundary"`
+	FriendlyFire bool `json:"friendlyFire,omitempty"`
+	// The gun game's weapons, in order (class names).
+	GunGame []string `json:"gunGame,omitempty"`
+
+	// Places are the arenas the rounds move between, in their order: each
+	// has its own circle, spawn points, waiting place and hill. The circle
+	// fields above repeat the first one's (a config without places is one
+	// arena: those fields). Rotate "" plays the places in order, "random"
+	// picks another one each time; PerPlace is how many rounds are played on
+	// a place before the next (0 or 1: one).
+	Places   []ArenaPlace `json:"places,omitempty"`
+	Rotate   string       `json:"rotate,omitempty"`
+	PerPlace int          `json:"perPlace,omitempty"`
+}
+
+// ArenaPlace is one arena of the rotation.
+type ArenaPlace struct {
+	Name       string       `json:"name,omitempty"`
+	CenterX    float64      `json:"centerX"`
+	CenterZ    float64      `json:"centerZ"`
+	Radius     float64      `json:"radius"`
+	Spawns     []ArenaPoint `json:"spawns,omitempty"`
+	Lobby      *ArenaPoint  `json:"lobby,omitempty"`
+	HillX      float64      `json:"hillX,omitempty"`
+	HillZ      float64      `json:"hillZ,omitempty"`
+	HillRadius float64      `json:"hillRadius,omitempty"`
+	// Off: kept, but left out of the rotation.
+	Off bool `json:"off,omitempty"`
+}
+
+// PlaceList is the arenas of the rotation: Places, or the one circle of a
+// config made before there were places (none when nothing is placed yet).
+func (a *Arena) PlaceList() []ArenaPlace {
+	if a == nil {
+		return nil
+	}
+	if len(a.Places) > 0 {
+		return a.Places
+	}
+	if a.CenterX == 0 && a.CenterZ == 0 {
+		return nil
+	}
+	return []ArenaPlace{{CenterX: a.CenterX, CenterZ: a.CenterZ, Radius: a.Radius, Spawns: a.Spawns, Lobby: a.Lobby,
+		HillX: a.HillX, HillZ: a.HillZ, HillRadius: a.HillRadius}}
+}
+
+// SafeZone is a circle where players cannot hurt each other (NoDamage:
+// nothing hurts anyone inside).
+type SafeZone struct {
+	Name     string  `json:"name"`
+	X        float64 `json:"x"`
+	Z        float64 `json:"z"`
+	Radius   float64 `json:"radius"`
+	NoDamage bool    `json:"noDamage,omitempty"`
+}
+
+// SafeZones is the safe zones and the protection of a fresh character.
+type SafeZones struct {
+	Zones []SafeZone `json:"zones,omitempty"`
+	// Seconds a fresh character cannot be hurt (it ends with its first shot).
+	SpawnProtect int `json:"spawnProtect,omitempty"`
+	// Players are told when they enter or leave a zone.
+	Notify bool `json:"notify,omitempty"`
+}
+
+// Active reports whether anything is set.
+func (s *SafeZones) Active() bool {
+	return s != nil && (len(s.Zones) > 0 || s.SpawnProtect > 0)
 }
 
 // SpawnStats is a fresh character's food, water and warmth, each a fraction
@@ -452,6 +615,32 @@ func (m Manager) Clone() Manager {
 	if m.Unchambered != nil {
 		c.Unchambered = append([]string(nil), m.Unchambered...)
 	}
+	if m.Arena != nil {
+		ar := *m.Arena
+		ar.Spawns = cloneSlice(m.Arena.Spawns)
+		ar.GunGame = cloneSlice(m.Arena.GunGame)
+		if m.Arena.Lobby != nil {
+			lb := *m.Arena.Lobby
+			ar.Lobby = &lb
+		}
+		if m.Arena.Places != nil {
+			ar.Places = make([]ArenaPlace, len(m.Arena.Places))
+			for i, p := range m.Arena.Places {
+				p.Spawns = cloneSlice(p.Spawns)
+				if p.Lobby != nil {
+					lb := *p.Lobby
+					p.Lobby = &lb
+				}
+				ar.Places[i] = p
+			}
+		}
+		c.Arena = &ar
+	}
+	if m.Safe != nil {
+		sz := *m.Safe
+		sz.Zones = cloneSlice(m.Safe.Zones)
+		c.Safe = &sz
+	}
 	if m.MapSizes != nil {
 		c.MapSizes = make(map[string]int, len(m.MapSizes))
 		for k, v := range m.MapSizes {
@@ -462,6 +651,24 @@ func (m Manager) Clone() Manager {
 		c.DiscordEvents = make(map[string]bool, len(m.DiscordEvents))
 		for k, v := range m.DiscordEvents {
 			c.DiscordEvents[k] = v
+		}
+	}
+	if m.MapCalib != nil {
+		c.MapCalib = make(map[string][]float64, len(m.MapCalib))
+		for k, v := range m.MapCalib {
+			c.MapCalib[k] = append([]float64(nil), v...)
+		}
+	}
+	if m.DiscordChannels != nil {
+		c.DiscordChannels = make(map[string]string, len(m.DiscordChannels))
+		for k, v := range m.DiscordChannels {
+			c.DiscordChannels[k] = v
+		}
+	}
+	if m.DiscordRoutes != nil {
+		c.DiscordRoutes = make(map[string]string, len(m.DiscordRoutes))
+		for k, v := range m.DiscordRoutes {
+			c.DiscordRoutes[k] = v
 		}
 	}
 	return c
@@ -484,6 +691,34 @@ const (
 	// is the source (SteamCMDContent).
 	ModSourceSteamCMD = "steamcmd"
 )
+
+// Server update modes and branches (Manager.ServerUpdateMode, ServerBranch).
+const (
+	ServerUpdateOff    = ""
+	ServerUpdateNotify = "notify"
+	ServerUpdateAuto   = "auto"
+
+	ServerBranchStable       = ""
+	ServerBranchExperimental = "experimental"
+)
+
+// ServerApp is the Steam app of the DayZ server branch this server runs:
+// 223350 the stable server, 1042420 the experimental one.
+func (m Manager) ServerApp() string {
+	if m.ServerBranch == ServerBranchExperimental {
+		return "1042420"
+	}
+	return "223350"
+}
+
+// ServerUpdateEvery is how often the update check runs while the server is
+// up, when the update mode checks at all.
+func (m Manager) ServerUpdateEvery() int {
+	if m.ServerUpdateCheckMinutes > 0 {
+		return m.ServerUpdateCheckMinutes
+	}
+	return 60
+}
 
 // EffectiveModSource returns the configured mod source, defaulting to the
 // client !Workshop (the only mode that existed before v1.0.0).

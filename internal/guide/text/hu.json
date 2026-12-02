@@ -25,6 +25,30 @@
    ]
   },
   {
+   "id": "install",
+   "title": "A szerver telepítése és frissítése",
+   "intro": "A panel maga telepíti a DayZ-szervert, és naprakészen tartja a Valve SteamCMD-jével — ugyanazzal a SteamCMD-vel és Steam-fiókkal, mint a Modok → Közvetlen letöltés. Egy frissítés soha nem viszi el a módosított fájljaidat.",
+   "steps": [
+    {
+     "title": "Egyszer jelentkezz be",
+     "body": "A Szerverfrissítések oldalon töltsd le a SteamCMD-t, és jelentkezz be egy DayZ-t birtokló Steam-fiókkal — a Steam csak tulajdonosoknak adja a szervert. A jelszó csak a SteamCMD-hez kerül, amely maga őrzi a bejelentkezést."
+    },
+    {
+     "title": "Telepíts vagy frissíts",
+     "body": "Egy szerver nélküli mappa a Telepítés gombbal kap egyet. Ha van szerver, a Frissítés keresése megmutatja a legújabb buildet; a Frissítés most leállított szerverrel telepíti, a Frissítés újraindításkor a szokásos visszaszámlálás után."
+    },
+    {
+     "title": "Válaszd ki, hogyan jönnek a frissítések",
+     "body": "Csak értesítés: a panel ellenőriz, és szól, ha új build jelent meg — az oldalon, az áttekintőn és Discordon —, te pedig akkor frissítesz, amikor kész vagy. Automatikus telepítés: visszaszámlálással újraindul és magától frissül."
+    }
+   ],
+   "tips": [
+    "Minden frissítés előtt a panel félreteszi a serverDZ.cfg-t, a küldetéseket és a többi beállításodat. Minden módosított fájl visszakerül; a Bohemia új változata mellette vár — hasonlítsd össze, és vedd át, ha kellenek a változásai.",
+    "Nagy patch várható? Válaszd a Csak értesítést: amikor megjön, előbb a modokat és a küldetésfájlokat frissítsd, aztán a szervert.",
+    "A Szerverek → Szerver hozzáadása → Letöltés SteamCMD-vel friss szervert készít egy új mappába, szabad portokon, egyből a panelben."
+   ]
+  },
+  {
    "id": "mods",
    "title": "Modok",
    "intro": "A szervernek minden modból saját példány kell, a mod .bikey fájlja a szerver keys mappájában, és a mod szerepeljen a -mod indítási paraméterben. A kezelő mindhármat elvégzi, a választott forrásból véve a modokat: a játékkliens !Workshopjából, egy mod- vagy SteamCMD-mappából, vagy — Csak szerver módban — a magad által feltöltött modokból.",
@@ -69,7 +93,7 @@
     },
     {
      "title": "Usage és value = hol jelenik meg",
-     "body": "A usage az épülettípus (Military, Police, Farm…), a value a loot-tier (Tier1 a part, Tier4 a mély belső terület / katonai). Usage nélküli tárgynak nincs hol megjelennie. Mindkét névnek szerepelnie kell a cfglimitsdefinition.xml-ben."
+     "body": "A usage az épülettípus (Military, Police, Farm…), a value a loot-tier (Tier1 a part, Tier4 a mély belső terület / katonai). Usage nélküli tárgy sosem jelenik meg épületekben — de jöhet fertőzöttektől, rakományként vagy eseményekből. Mindkét névnek szerepelnie kell a cfglimitsdefinition.xml-ben."
     },
     {
      "title": "Tömeges munkához használj sablonokat",
@@ -155,6 +179,30 @@
     "A Beállítások → Viselkedés újraindításkor pontban mindenkit kirúghatsz egy megadott idővel az újraindítás előtt, és lezárhatod a szervert, hogy az utolsó percben senki se csatlakozzon vissza. A karakterek kilépéskor mentődnek, így semmi sem vész el.",
     "A Chat oldal minden napról archívumot őriz — a panelből küldött üzenetekkel és az ütemezett közleményekkel együtt —, kereséssel és .txt letöltéssel. Hogy meddig őrizze meg, ugyanott állíthatod be.",
     "A Játékosok → Most online alatt írhatsz mindenkinek, kirúghatsz mindenkit (például karbantartás előtt), és a következő újraindításig lezárhatod a belépést. Egy játékos profilja mutatja az ugyanarról az IP-ről látott más fiókokat, és hogy mit épített vagy rombolt le."
+   ]
+  },
+  {
+   "id": "messages",
+   "title": "Szerverüzenetek",
+   "intro": "A db/messages.xml a DayZ saját üzenetrendszere: üdvözlés csatlakozás után, időzített emlékeztetők és a visszaszámlálás, amely újraindításhoz leállítja a szervert. A Szerverüzenetek oldal XML nélkül szerkeszti.",
+   "steps": [
+    {
+     "title": "Üdvözöld a játékosokat",
+     "body": "Írd meg, mit olvas a játékos csatlakozás után — azonnal vagy néhány perccel később. Több üdvözlés egymás után jelenik meg."
+    },
+    {
+     "title": "Időzített emlékeztetők",
+     "body": "Szabályok, a Discord-link, egy esemény: az emlékeztető N percenként ismétlődik, amíg a szerver fut."
+    },
+    {
+     "title": "Az újraindítás visszaszámlálása",
+     "body": "Kapcsold be, és állítsd be a perceket: a DayZ figyelmezteti a játékosokat, és a végén leállítja a szervert. A panel tudja, hogy ez a leállás újraindítás, újra elindítja a szervert, és nem számolja összeomlásnak."
+    }
+   ],
+   "tips": [
+    "Ezekhez az üzenetekhez nem kell RCon: a DayZ maga mutatja őket.",
+    "A Haladó egy újraindítási ciklust idővonalon, minden üzenetet az összes beállításával és a fájlt XML-ként mutatja — a megjegyzések megmaradnak.",
+    "A panel saját közleményei (RCon) ezen az oldalon lejjebb a másik út: a nap egy adott időpontjában vagy pár percenként, amíg a szerver fut."
    ]
   },
   {
@@ -302,6 +350,30 @@
    ]
   },
   {
+   "id": "rules",
+   "title": "Globális változók és játékmenet",
+   "intro": "Két fájl szabja meg a világod szabályait: a db/globals.xml — fertőzöttek és állatok, a zsákmány állapota, takarítási és belépési időzítők — és a cfggameplay.json — állóképesség, éjszakák, hőmérséklet, építés, térkép, találatjelző. Mindkét oldal képekben mutatja őket.",
+   "steps": [
+    {
+     "title": "Válassz stílust",
+     "body": "Globális → Vizuális: egy kattintás a Vanilla, Nyugis PvE, Gyors PvP vagy Hardcore elemre egyszerre állítja be a fertőzötteket, állatokat, a zsákmány állapotát, a holttestek eltakarítását és a belépési időzítőket — és mentés előtt megmutatja, mi változik."
+    },
+    {
+     "title": "Finomhangolás",
+     "body": "Húzd a csúszkákat: hány fertőzött és állat él egyszerre, a zsákmányállapot-sáv két fogantyúja, az időzítők. Az Összes változó minden értéket leírással listáz."
+    },
+    {
+     "title": "Játékmenet képekben",
+     "body": "A Játékmenet kártyákon mutatja a cfggameplay.json-t: mennyire sötétek az éjszakák, havi hőmérséklet, térkép a kézben, találatjelző, építési ellenőrzések. A fájlt a panel kapcsolja be."
+    }
+   ],
+   "tips": [
+    "Mentéshez a szervernek állnia kell; a fájl régi változata előbb az Előzményekbe kerül.",
+    "Egy DayZ-frissítés új cfggameplay.json-beállításokat hozhat: a panel csak azokat kínálja, amelyeket a szervered buildje olvas.",
+    "A Szerver oldal ugyanígy képekben mutatja a serverDZ.cfg beállításait."
+   ]
+  },
+  {
    "id": "servers",
    "title": "Több szerver",
    "intro": "Egyetlen kezelő több DayZ szervert is futtathat — például Chernarust és Livoniát, vagy egy vanilla és egy modos szervert. Minden szerver a saját mappájában él, saját beállításokkal, modokkal, játékosokkal, chattel, kitiltásokkal, mentésekkel, ütemezéssel és Discord-értesítésekkel; a panel-bejelentkezés, a távoli hozzáférés és a felület nyelve közös.",
@@ -345,6 +417,30 @@
    "tips": [
     "Nincs adminnapló — nincsenek játékosok: az előzményekhez a -adminlog indítási paraméter kell (Szerver oldal → Indítási paraméterek).",
     "Kitiltások → „Kitiltás ID alapján” olyasvalakit is kitilt, aki nincs a szerveren: illeszd be a Steam64 ID-t a Steam-profilja linkjéből, a játékos-ID-t az adminnaplóból, egy BattlEye GUID-ot vagy egy IP-címet."
+   ]
+  },
+  {
+   "id": "arena",
+   "title": "Aréna és biztonságos zónák",
+   "intro": "Deathmatch-körök a térkép egy körén öt módban — mindenki mindenki ellen, csapat-deathmatch, az utolsó túlélő, gun game, a domb királya — és biztonságos zónák, ahol a játékosok nem sebezhetik egymást. Mindkettő a panel saját szerveroldali modjában fut: a játékosok semmit sem töltenek le.",
+   "steps": [
+    {
+     "title": "Tedd fel az arénát a térképre",
+     "body": "Aréna: válassz módot, helyezd el a közepét és a sugarát, a megjelenési pontokat (csapat-deathmatchben csapatonként), a várakozóhelyet és a dombot; állítsd be a kört, a visszaszámlálást és a győzelem feltételét."
+    },
+    {
+     "title": "Felszerelések és szerver",
+     "body": "A játékosok a Játékos felszerelése oldal szettjeit kapják; az azonnali újraéledés meggyógyítja őket és feltölti a tárakat. Egy kattintás beírja, ami egy aréna-szervernek kell: nincs újraéledési várakozás, nincsenek belépési időzítők, nincsenek fertőzöttek."
+    },
+    {
+     "title": "Biztonságos zónák",
+     "body": "Biztonságos zónák: körök, ahol egy játékos sem sebez meg mást (vagy semmi sem sebez), értesítés be- és kilépéskor, és egy friss karakter néhány másodpercig védett."
+    }
+   ],
+   "tips": [
+    "Az aréna vagy a zónák be- és kikapcsolásához újra kell indítani a szervert; a többi a következő körtől, a zónák változásai egy percen belül érvényesek.",
+    "Az aréna lecseréli a játékosok felszerelését és áthelyezi őket: futtasd külön szerveren (Szerverek), vagy előbb mentsd el a világot.",
+    "Az oldal mutatja az élő állást és az utolsó köröket; az eredmények Discordra is mennek."
    ]
   },
   {
@@ -469,9 +565,9 @@
   "types.quant": "Töltöttségi szint százalékban a mennyiséggel rendelkező tárgyaknál (italok, üzemanyag). -1 a kikapcsoláshoz, egyébként 0–100.",
   "types.restock": "Hány másodpercet vár a szerver, mielőtt pótolja ezt a tárgyat. A 0 azonnalit jelent.",
   "types.tag": "Szűkíti, hol kerül a tárgy az épületen belül: floor, shelves, ground. A címke nélküli tárgy bármely felületet használhat, amit a usage enged.",
-  "types.usage": "Milyen épülettípusokban jelenhet meg a tárgy (Military, Police, Farm…). Usage nélkül nincs hol megjelennie.",
+  "types.usage": "Milyen épülettípusokban jelenhet meg a tárgy (Military, Police, Farm…). Usage nélkül sosem jelenik meg épületekben, de jöhet fertőzöttektől, rakományként vagy eseményekből.",
   "types.value": "Loot-tier: a Tier1 a part, a Tier4 a mély belső terület és a katonai. Azt szabályozza, milyen messze a kezdőponttól jelenik meg a tárgy.",
-  "validator.autofix": "Felveszi az ismeretlen usage/value/tag/category neveket a cfglimitsdefinition.xml-be. Általában ettől kezd megjelenni a modos loot — a neveknek ott szerepelniük kell, különben a DayZ figyelmen kívül hagyja a bejegyzést.",
+  "validator.autofix": "Mindent kijavít, aminek van biztonságos javítása, és minden érintett fájlról biztonsági másolatot készít: bejegyzi azokat a types fájlokat, amelyeket a DayZ nem tölt be, felveszi az ismeretlen usage/value/tag/category neveket a cfglimitsdefinition.xml-be, és eltávolít mindent, ami kétszer került be — kétszer bejegyzett fájlt, types fájl másolatát, kétszer definiált tárgyat, eseményt vagy presetet (az elsőként betöltött fájl tartja meg), ismétlődő spawnpontokat és beállításokat. A döntést igénylő problémákat csak megmutatja.",
   "validator.severity": "A hibák most rontanak el valamit. A figyelmeztetések olyan dolgok, amelyeket a DayZ eltűr, de általában azt jelentik, hogy a konfiguráció nem azt csinálja, amit szerettél volna.",
   "vehicles.lifetime": "Az élettartam, amelyet a Central Economy ehhez az eseményhez használ (vanilla járművek: 300). Nem tünteti el az ép autókat — a vanilla járművek megmaradnak, amíg meg nem semmisülnek vagy wipe nem történik. Tartsd meg a vanilla értéket, hacsak egy mod leírása mást nem mond.",
   "vehicles.loot": "A változat lootmin / lootmax értéke az events.xml-ből, változatlanul megtartva (a vanilla járművek 0-t használnak). A jármű alkatrészei — kerekek, ajtók, akkumulátor, gyertyák — a cfgspawnabletypes-ból jönnek: használd lent az „Alkatrészek megjelenéskor” gombokat, vagy a Kiegészítők oldalt alkatrészenkénti esélyekhez.",
@@ -497,7 +593,22 @@
   "server.adminLogBuildActions": "Beírja az adminnaplóba a bázisrészek építését, szétszedését és lerombolását.",
   "wsdl": "A SteamCMD a Valve saját parancssori Steam-kliense. A panel a saját mappájába telepíti, egyszer bejelentkezteti a Steam-fiókoddal (a DayZ Workshop-fájljait csak a játékot birtokló fiókok kapják meg), majd letölti a beillesztett modokat: mindegyik a SteamCMD mappájába kerül, @Név néven a kulcsaival együtt a szerverre másolódik, és bekapcsol. A frissítés ugyanez a letöltés még egyszer. A játékosoknak továbbra is kellenek a modok: a szokásos módon feliratkoznak rájuk a Workshopban.",
   "veh.tweaks": "Az üzemanyaghoz és a hűtőhöz megjelenéskor semmit sem kell telepíteni: a szerver indulásakor a panel ezekkel a beállításokkal épít egy apró szerveroldali modot (@DZM_ServerTweaks), és -serverMod kapcsolóval betölti. A játékosok semmit sem töltenek le. Az értékek a gazdaság által a következő indítás után létrehozott járművekre vonatkoznak; a térképen már álló autók megtartják a sajátjukat.",
-  "loadout.stats": "Az étel és a víz a karakter energia- és vízkészlete (a DayZ-ben 0–5000; az új karakter mindkettőből 600-at kap, ezért az éhség- és szomjúságikon hamar megjelenik). A meleg a hőpuffer: a hőtartalék, amelyet a karakter a tűz mellett gyűjt, és amely egy ideig megóvja a kihűléstől. Az értékek csak az új karakterekre vonatkoznak — halál után is —, a mentett karakterükhöz visszatérő játékosokra nem. A panel minden szerverindítás előtt beírja őket a szerveroldali modjába."
+  "loadout.stats": "Az étel és a víz a karakter energia- és vízkészlete (a DayZ-ben 0–5000; az új karakter mindkettőből 600-at kap, ezért az éhség- és szomjúságikon hamar megjelenik). A meleg a hőpuffer: a hőtartalék, amelyet a karakter a tűz mellett gyűjt, és amely egy ideig megóvja a kihűléstől. Az értékek csak az új karakterekre vonatkoznak — halál után is —, a mentett karakterükhöz visszatérő játékosokra nem. A panel minden szerverindítás előtt beírja őket a szerveroldali modjába.",
+  "server.maxPing": "Akinek a pingje tartósan e milliszekundum felett van, azt kirúgja a szerver. Üres: nincs korlát. A legtöbb szervernek 200–300 megfelel; kevesebb a messze lakókat dobja ki.",
+  "server.pingWarning": "Az értékek, amelyeknél a játékosok kapcsolatjelzője sárgára és pirosra vált (ping, ms), és a szerver-FPS, amely alatt a szerver túlterheltnek látszik. Csak a kijelzést változtatják — senkit sem rúgnak ki.",
+  "server.debugMonitor": "Minden játékosnak kis ablakot mutat az egészségével, vérével és helyzetével — teszt- és PvE-szervereken hasznos, PvP-n általában ki van kapcsolva.",
+  "server.battlEye": "A BattlEye védi a szervert a csalóktól; az RCon és a GUID szerinti tiltás is ezen múlik. Csak helyi teszthez kapcsold ki.",
+  "server.speedhack": "Milyen szigorúan veszi észre a szerver a túl gyors mozgást: 1 szigorú, 10 engedékeny (törtszám is lehet). Emeld kicsit, ha rossz kapcsolatú játékosok akadnak fenn.",
+  "server.shotValidation": "A szerver ellenőrzi, hogy minden lövés valóban megtörténhetett-e — védelem a találatot hamisító csalások ellen. Alapértelmezés: a DayZ dönt; csak akkor kapcsold ki, ha valódi találatok vesznek el.",
+  "server.allowFilePatching": "Beengedi a -filePatching kapcsolóval indított játékosokat (aláírt archívumok helyett laza fájlok). Csak fejlesztői szerverekre — gyengíti a védelmet.",
+  "server.mtReplication": "A replikációt — a világ elküldését a játékosoknak — munkaszálakra osztja. Hogy hány van, azt a dayzsetting.xml szabja meg (lent, Teljesítmény).",
+  "server.simulatedPlayersBatch": "Hány játékost szimulál a szerver egy kötegben. Az alapérték (20) szinte mindenhol jó; csak nagyon telt szerver finomhangolásakor változtass rajta.",
+  "server.networkRange": "A hálózati buborék: a játékostól milyen messzire küldi a szerver a tartalommal bíró közeli tárgyakat, a leltártárgyakat, a távoli tárgyakat és a távoli hangokat (méter; üres = a DayZ alapértéke szürkével). A kisebb hatótáv kíméli a szervert és a hálózatot; a túl kicsi miatt a dolgok későn jelennek meg.",
+  "server.visibility": "A legnagyobb távolság, ameddig a szerver láttatja a terepet és a tárgyakat (méter; üres = alapértelmezés 1375). Akinek kisebb a saját beállítása, az marad. A kisebb érték kíméli a szervert és a játékosok FPS-ét.",
+  "server.logFile": "A profilmappa fájlja, amelybe a szerver a konzolkimenetét írja (például server_console.log). Üres: nem íródik.",
+  "server.motd": "A nap üzenete: ezek a sorok egymás után, motdInterval másodpercenként jelennek meg a chatben, miután egy játékos belép. Időzített emlékeztetőkhöz és újraindítási visszaszámláláshoz a Szerverüzenetek oldal (messages.xml) való.",
+  "srvupd": "A SteamCMD letölti a DayZ-szervert (223350-es Steam-alkalmazás, a kísérleti 1042420) ennek a szervernek a mappájába. Frissítés előtt a panel félreteszi a fájljaidat — serverDZ.cfg, dayzsetting.xml, tiltó- és fehérlista, battleye-beállítások és minden küldetésfájl a világmentés kivételével —, utána pedig visszateszi mindazokat, amiket módosítottál; a Bohemia új változata mellette marad összehasonlításra és átvételre. A sosem módosított fájlok az új változatot kapják. Frissítés közben a szervernek állnia kell.",
+  "srvupd.mode": "Amikor a Bohemia nagy patchet ad ki, a küldetésfájlokat és a modokat gyakran módosítani kell, mielőtt a szerver újra futna: ilyenkor válaszd a „Csak értesítés” módot, és frissíts kézzel, amikor kész vagy. Az „Automatikus telepítés” nyugodt hetekre való: az ellenőrzés megtalálja az új buildet, a szerver a szokásos visszaszámlálással újraindul, és azon jön vissza. Ugyanannál a buildnél a sikertelen frissítést nem próbálja újra magától."
  },
  "gameplay": {
   "version": "A fájl formátumverziója. A DayZ írja — hagyd úgy, ahogy van.",

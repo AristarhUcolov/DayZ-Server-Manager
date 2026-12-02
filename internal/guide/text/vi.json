@@ -25,6 +25,30 @@
    ]
   },
   {
+   "id": "install",
+   "title": "Cài đặt và cập nhật máy chủ",
+   "intro": "Bảng điều khiển tự cài máy chủ DayZ và giữ nó luôn mới bằng SteamCMD của Valve — cùng SteamCMD và tài khoản Steam như ở Mod → Tải trực tiếp. Cập nhật không bao giờ làm mất các tệp bạn đã sửa.",
+   "steps": [
+    {
+     "title": "Đăng nhập một lần",
+     "body": "Ở trang Cập nhật máy chủ, lấy SteamCMD và đăng nhập bằng tài khoản Steam sở hữu DayZ — Steam chỉ cấp máy chủ cho người sở hữu. Mật khẩu chỉ gửi cho SteamCMD, nó tự giữ phiên đăng nhập."
+    },
+    {
+     "title": "Cài đặt hoặc cập nhật",
+     "body": "Thư mục chưa có máy chủ sẽ có một cái nhờ nút Cài. Có máy chủ rồi thì Kiểm tra cập nhật cho thấy bản dựng mới nhất; Cập nhật ngay cài khi máy chủ dừng, Cập nhật khi khởi động lại sau đếm ngược như thường lệ."
+    },
+    {
+     "title": "Chọn cách nhận cập nhật",
+     "body": "Chỉ báo cho tôi: bảng điều khiển kiểm tra và báo khi có bản dựng mới — trên trang, trang tổng quan và Discord — rồi bạn cập nhật khi sẵn sàng. Tự động cài: khởi động lại có đếm ngược và tự cập nhật."
+    }
+   ],
+   "tips": [
+    "Trước mỗi lần cập nhật, bảng điều khiển cất serverDZ.cfg, các nhiệm vụ và cấu hình khác của bạn. Mọi tệp bạn sửa đều trở lại; bản mới của Bohemia chờ bên cạnh — so sánh rồi dùng nó nếu bạn muốn các thay đổi.",
+    "Sắp có bản vá lớn? Chọn Chỉ báo cho tôi: khi nó ra, cập nhật mod và tệp nhiệm vụ trước, rồi mới đến máy chủ.",
+    "Máy chủ → Thêm máy chủ → Tải bằng SteamCMD tạo một máy chủ mới trong thư mục mới, trên cổng trống, có ngay trong bảng điều khiển."
+   ]
+  },
+  {
    "id": "mods",
    "title": "Mod",
    "intro": "Máy chủ cần bản sao riêng của từng mod, cộng với tệp .bikey của mod trong thư mục keys của máy chủ, cộng với việc mod được ghi trong tham số khởi chạy -mod. Manager làm cả ba việc, lấy mod từ nguồn bạn đã chọn: !Workshop của game client, một thư mục mod hoặc SteamCMD, hoặc — ở chế độ Chỉ máy chủ — các mod bạn tự tải lên.",
@@ -69,7 +93,7 @@
     },
     {
      "title": "usage và value = nơi spawn",
-     "body": "usage là loại công trình (Military, Police, Farm…), value là tier loot (Tier1 là ven biển, Tier4 là sâu trong đất liền / quân sự). Vật phẩm không có usage thì không có chỗ nào để spawn. Cả hai tên đều phải tồn tại trong cfglimitsdefinition.xml."
+     "body": "usage là loại công trình (Military, Police, Farm…), value là tier loot (Tier1 là ven biển, Tier4 là sâu trong đất liền / quân sự). Vật phẩm không có usage sẽ không xuất hiện trong công trình — nhưng vẫn có thể rơi từ người nhiễm bệnh, nằm trong hàng hóa hoặc đến từ sự kiện. Cả hai tên đều phải tồn tại trong cfglimitsdefinition.xml."
     },
     {
      "title": "Dùng preset để sửa hàng loạt",
@@ -155,6 +179,30 @@
     "Cài đặt → Cách khởi động lại có thể kick mọi người trước khi khởi động lại một khoảng thời gian định sẵn và khóa máy chủ để không ai vào lại trong phút cuối. Nhân vật được lưu khi ngắt kết nối nên không mất gì.",
     "Trang Chat lưu trữ mọi ngày — kể cả tin nhắn gửi từ bảng điều khiển và thông báo theo lịch — có tìm kiếm và tải về dạng .txt. Thời gian lưu giữ được đặt ngay tại đó.",
     "Trong Người chơi → Đang online, bạn có thể nhắn cho mọi người, kick tất cả (ví dụ trước khi bảo trì) và khóa đăng nhập tới lần khởi động lại tiếp theo. Hồ sơ người chơi liệt kê các tài khoản khác được thấy từ cùng IP và những gì người chơi đã xây hoặc phá."
+   ]
+  },
+  {
+   "id": "messages",
+   "title": "Tin nhắn máy chủ",
+   "intro": "db/messages.xml là hệ thống tin nhắn riêng của DayZ: lời chào sau khi vào, lời nhắc theo hẹn giờ, và đếm ngược tắt máy chủ để khởi động lại. Trang Tin nhắn máy chủ chỉnh nó mà không cần XML.",
+   "steps": [
+    {
+     "title": "Chào người chơi",
+     "body": "Viết nội dung người chơi đọc sau khi vào — ngay lập tức hoặc vài phút sau. Nhiều lời chào sẽ hiện lần lượt."
+    },
+    {
+     "title": "Lời nhắc theo hẹn giờ",
+     "body": "Luật chơi, liên kết Discord, một sự kiện: lời nhắc lặp lại mỗi N phút khi máy chủ chạy."
+    },
+    {
+     "title": "Đếm ngược khởi động lại",
+     "body": "Bật lên và đặt số phút: DayZ cảnh báo người chơi và tắt máy chủ khi hết giờ. Bảng điều khiển biết lần dừng đó là khởi động lại, bật lại máy chủ và không tính là sự cố."
+    }
+   ],
+   "tips": [
+    "Các tin nhắn này không cần RCon: DayZ tự hiển thị.",
+    "Nâng cao hiển thị một chu kỳ khởi động lại trên dòng thời gian, mọi tin nhắn với đủ cài đặt, và tệp dưới dạng XML — giữ nguyên chú thích.",
+    "Thông báo của chính bảng điều khiển (RCon), ở phía dưới trang này, là cách còn lại: vào một giờ trong ngày hoặc vài phút một lần, khi máy chủ đang chạy."
    ]
   },
   {
@@ -302,6 +350,30 @@
    ]
   },
   {
+   "id": "rules",
+   "title": "Biến toàn cục và lối chơi",
+   "intro": "Hai tệp quyết định luật của thế giới bạn: db/globals.xml — zombie và động vật, tình trạng đồ, bộ đếm dọn dẹp và đăng nhập — và cfggameplay.json — thể lực, ban đêm, nhiệt độ, xây dựng, bản đồ, chỉ báo trúng đạn. Cả hai trang hiển thị chúng bằng hình ảnh.",
+   "steps": [
+    {
+     "title": "Chọn phong cách",
+     "body": "Toàn cục → Trực quan: một cú nhấp vào Vanilla, PvE thư thả, PvP nhanh hoặc Hardcore đặt cùng lúc zombie, động vật, tình trạng đồ, dọn xác và bộ đếm đăng nhập — và cho thấy thay đổi trước khi lưu."
+    },
+    {
+     "title": "Tinh chỉnh",
+     "body": "Kéo các thanh trượt: bao nhiêu zombie và động vật sống cùng lúc, hai tay nắm của thanh tình trạng đồ, các bộ đếm. Tất cả biến liệt kê mọi giá trị kèm mô tả."
+    },
+    {
+     "title": "Lối chơi bằng hình ảnh",
+     "body": "Lối chơi hiển thị cfggameplay.json dạng thẻ: đêm tối đến mức nào, nhiệt độ từng tháng, bản đồ trên tay, chỉ báo trúng đạn, kiểm tra xây dựng. Bảng điều khiển tự bật tệp cho bạn."
+    }
+   ],
+   "tips": [
+    "Lưu cần dừng máy chủ; phiên bản cũ của tệp được đưa vào Lịch sử trước.",
+    "Bản cập nhật DayZ có thể thêm cài đặt mới cho cfggameplay.json: bảng điều khiển chỉ đưa ra những cài đặt mà bản dựng máy chủ của bạn đọc.",
+    "Trang Máy chủ cũng hiển thị các cài đặt của serverDZ.cfg bằng hình ảnh như vậy."
+   ]
+  },
+  {
    "id": "servers",
    "title": "Nhiều máy chủ",
    "intro": "Một Manager có thể chạy nhiều máy chủ DayZ — chẳng hạn Chernarus và Livonia, hoặc một máy chủ vanilla và một máy chủ có mod. Mỗi máy chủ nằm trong thư mục riêng và có cài đặt, mod, người chơi, chat, lệnh ban, bản sao lưu, lịch và thông báo Discord riêng; đăng nhập bảng điều khiển, truy cập từ xa và ngôn ngữ giao diện được dùng chung.",
@@ -345,6 +417,30 @@
    "tips": [
     "Không có nhật ký admin thì không có người chơi: lịch sử cần tham số khởi động -adminlog (trang Máy chủ → Tham số khởi động).",
     "Ban → “Ban theo ID” ban một người không ở trên máy chủ: dán Steam64 ID từ liên kết hồ sơ Steam của họ, ID người chơi từ nhật ký admin, BattlEye GUID hoặc địa chỉ IP."
+   ]
+  },
+  {
+   "id": "arena",
+   "title": "Đấu trường và vùng an toàn",
+   "intro": "Các hiệp deathmatch trên một vòng tròn của bản đồ với năm chế độ — tự do, đồng đội, người cuối cùng, gun game, vua ngọn đồi — và vùng an toàn nơi người chơi không thể làm hại nhau. Cả hai chạy trong mod phía máy chủ của bảng điều khiển: người chơi không cần tải gì.",
+   "steps": [
+    {
+     "title": "Đặt đấu trường lên bản đồ",
+     "body": "Đấu trường: chọn chế độ, đặt tâm và bán kính, các điểm xuất hiện (riêng cho mỗi đội ở chế độ đồng đội), chỗ chờ và ngọn đồi; đặt hiệp, đếm ngược và điều kiện thắng."
+    },
+    {
+     "title": "Bộ đồ và máy chủ",
+     "body": "Người chơi nhận bộ đồ từ trang Trang bị người chơi; hồi sinh tức thì chữa lành và nạp đầy băng đạn. Một cú nhấp ghi những gì máy chủ đấu trường cần: không chờ hồi sinh, không hẹn giờ đăng nhập, không zombie."
+    },
+    {
+     "title": "Vùng an toàn",
+     "body": "Vùng an toàn: những vòng tròn nơi không ai làm hại người khác (hoặc không có sát thương nào), thông báo khi vào và ra, và nhân vật mới được bảo vệ vài giây."
+    }
+   ],
+   "tips": [
+    "Bật hoặc tắt đấu trường hay vùng an toàn cần khởi động lại máy chủ; phần còn lại áp dụng từ hiệp sau, thay đổi vùng trong vòng một phút.",
+    "Đấu trường thay trang bị của người chơi và di chuyển họ: hãy chạy trên máy chủ riêng (Máy chủ) hoặc sao lưu thế giới trước.",
+    "Trang hiển thị tỉ số trực tiếp và các hiệp gần đây; kết quả cũng được gửi lên Discord."
    ]
   },
   {
@@ -469,9 +565,9 @@
   "types.quant": "Mức đầy tính theo phần trăm cho vật phẩm có số lượng (đồ uống, nhiên liệu). Dùng -1 để tắt, nếu không thì 0–100.",
   "types.restock": "Số giây máy chủ chờ trước khi bổ sung lại vật phẩm này. 0 nghĩa là ngay lập tức.",
   "types.tag": "Thu hẹp vị trí vật phẩm xuất hiện bên trong công trình: floor, shelves, ground. Vật phẩm không có tag có thể dùng mọi bề mặt mà usage cho phép.",
-  "types.usage": "Các loại công trình mà vật phẩm có thể spawn (Military, Police, Farm…). Không có usage nghĩa là không có chỗ nào để spawn.",
+  "types.usage": "Các loại công trình mà vật phẩm có thể spawn (Military, Police, Farm…). Không có usage thì sẽ không xuất hiện trong công trình, nhưng vẫn có thể rơi từ người nhiễm bệnh, nằm trong hàng hóa hoặc đến từ sự kiện.",
   "types.value": "Tier loot: Tier1 là ven biển, Tier4 là sâu trong đất liền và khu quân sự. Quyết định vật phẩm xuất hiện cách điểm spawn bao xa.",
-  "validator.autofix": "Thêm các tên usage/value/tag/category chưa biết vào cfglimitsdefinition.xml. Đây thường chính là điều giúp loot của mod bắt đầu spawn — các tên phải tồn tại ở đó, nếu không DayZ sẽ bỏ qua mục.",
+  "validator.autofix": "Sửa mọi thứ có cách sửa an toàn, kèm bản sao lưu của từng tệp được đụng tới: đăng ký các tệp types mà DayZ không tải, thêm các tên usage/value/tag/category chưa biết vào cfglimitsdefinition.xml, và xóa mọi thứ bị đưa vào hai lần — tệp đăng ký hai lần, bản sao tệp types, vật phẩm, sự kiện hay preset được định nghĩa hai lần (tệp được tải trước giữ nó), điểm xuất hiện và thiết lập lặp lại. Các vấn đề cần bạn quyết định chỉ được hiển thị.",
   "validator.severity": "Lỗi là thứ đang làm hỏng gì đó ngay bây giờ. Cảnh báo là những gì DayZ chấp nhận được nhưng thường có nghĩa là cấu hình không làm đúng điều bạn muốn.",
   "vehicles.lifetime": "Thời gian tồn tại mà Central Economy dùng cho sự kiện này (phương tiện gốc: 300). Nó không làm xe còn nguyên biến mất — phương tiện gốc tồn tại cho đến khi bị phá hủy hoặc thế giới bị wipe. Hãy giữ giá trị gốc trừ khi hướng dẫn của mod nói khác.",
   "vehicles.loot": "lootmin / lootmax của biến thể lấy từ events.xml, giữ nguyên như cũ (phương tiện gốc dùng 0). Bộ phận của phương tiện — bánh xe, cửa, ắc quy, bugi — lấy từ cfgspawnabletypes: hãy dùng các nút “Bộ phận khi spawn” bên dưới, hoặc trang Phụ kiện để đặt tỉ lệ cho từng bộ phận.",
@@ -497,7 +593,22 @@
   "server.adminLogBuildActions": "Ghi việc xây, tháo dỡ và phá hủy bộ phận căn cứ vào nhật ký admin.",
   "wsdl": "SteamCMD là client Steam dòng lệnh của chính Valve. Bảng điều khiển cài nó vào thư mục riêng, đăng nhập một lần bằng tài khoản Steam của bạn (tệp Workshop của DayZ chỉ được cấp cho tài khoản sở hữu trò chơi) rồi tải các mod bạn dán vào: mỗi mod về thư mục của SteamCMD, được sao chép vào máy chủ thành @Tên cùng khóa của nó và được bật. Cập nhật chính là tải lại lần nữa. Người chơi vẫn cần mod: họ đăng ký trên Workshop như thường lệ.",
   "veh.tweaks": "Nhiên liệu và két nước khi xuất hiện không cần cài gì: khi máy chủ khởi động, bảng điều khiển tạo một mod phía máy chủ rất nhỏ (@DZM_ServerTweaks) với các thiết lập này và nạp nó bằng -serverMod. Người chơi không phải tải gì. Các giá trị áp dụng cho phương tiện mà nền kinh tế tạo ra sau lần khởi động tiếp theo; những xe đã có trên bản đồ giữ nguyên giá trị của chúng.",
-  "loadout.stats": "Thức ăn và nước là dự trữ năng lượng và nước của nhân vật (0–5000 trong DayZ; nhân vật mới nhận mỗi loại 600, nên biểu tượng đói và khát xuất hiện sớm). Hơi ấm là bộ đệm nhiệt: lượng nhiệt nhân vật tích lũy bên đống lửa, giúp không bị lạnh trong một thời gian. Các giá trị chỉ áp dụng cho nhân vật mới — kể cả sau khi chết —, không áp dụng cho người chơi quay lại nhân vật đã lưu. Bảng điều khiển ghi chúng vào mod phía máy chủ trước mỗi lần khởi động máy chủ."
+  "loadout.stats": "Thức ăn và nước là dự trữ năng lượng và nước của nhân vật (0–5000 trong DayZ; nhân vật mới nhận mỗi loại 600, nên biểu tượng đói và khát xuất hiện sớm). Hơi ấm là bộ đệm nhiệt: lượng nhiệt nhân vật tích lũy bên đống lửa, giúp không bị lạnh trong một thời gian. Các giá trị chỉ áp dụng cho nhân vật mới — kể cả sau khi chết —, không áp dụng cho người chơi quay lại nhân vật đã lưu. Bảng điều khiển ghi chúng vào mod phía máy chủ trước mỗi lần khởi động máy chủ.",
+  "server.maxPing": "Người chơi có ping luôn cao hơn số mili giây này sẽ bị kick. Để trống: không giới hạn. 200–300 hợp với đa số máy chủ; thấp hơn sẽ đá người chơi ở xa.",
+  "server.pingWarning": "Các giá trị mà chỉ báo kết nối của người chơi chuyển vàng và đỏ (ping, ms), và FPS máy chủ mà dưới mức đó máy chủ hiện là quá tải. Chỉ đổi thứ người chơi thấy — không kick ai.",
+  "server.debugMonitor": "Hiện cho mỗi người chơi một ô nhỏ với máu, lượng máu và vị trí — tiện cho máy chủ thử nghiệm và PvE, PvP thường tắt.",
+  "server.battlEye": "BattlEye bảo vệ máy chủ khỏi gian lận; RCon và cấm theo GUID cũng dựa vào nó. Chỉ tắt khi thử nghiệm cục bộ.",
+  "server.speedhack": "Mức nghiêm ngặt khi máy chủ bắt người di chuyển quá nhanh: 1 nghiêm, 10 nới lỏng (cho phép số lẻ). Tăng nhẹ nếu người chơi mạng kém bị gắn cờ.",
+  "server.shotValidation": "Máy chủ kiểm tra mỗi phát bắn có thực sự xảy ra được không — chống gian lận làm giả trúng đích. Mặc định do DayZ quyết định; chỉ tắt nếu phát trúng hợp lệ bị mất.",
+  "server.allowFilePatching": "Cho người chơi chạy game với -filePatching (tệp rời thay vì gói đã ký) vào máy chủ. Chỉ dùng cho máy chủ phát triển — làm yếu khả năng bảo vệ.",
+  "server.mtReplication": "Chia việc sao chép — gửi thế giới tới người chơi — cho các luồng làm việc. Số luồng do dayzsetting.xml quyết định (bên dưới, Hiệu năng).",
+  "server.simulatedPlayersBatch": "Số người chơi máy chủ mô phỏng trong một lượt. Mặc định (20) hợp với gần như mọi máy chủ; chỉ đổi khi tinh chỉnh máy chủ rất đông.",
+  "server.networkRange": "Bong bóng mạng: máy chủ gửi vật gần có đồ, vật phẩm hành trang, vật ở xa và âm thanh xa trong bán kính bao xa quanh người chơi (mét; để trống = mặc định của DayZ màu xám). Phạm vi nhỏ hơn giúp máy chủ và mạng nhẹ hơn; quá nhỏ thì đồ vật hiện ra muộn.",
+  "server.visibility": "Khoảng cách xa nhất máy chủ cho người chơi nhìn thấy địa hình và vật thể (mét; để trống = mặc định 1375). Người chơi đặt thấp hơn sẽ giữ cài đặt của mình. Giá trị thấp hơn giúp máy chủ và FPS người chơi nhẹ hơn.",
+  "server.logFile": "Tệp trong thư mục hồ sơ nơi máy chủ ghi đầu ra console (ví dụ server_console.log). Để trống: không ghi.",
+  "server.motd": "Tin nhắn trong ngày: các dòng này lần lượt hiện trong chat, cách nhau motdInterval giây, sau khi người chơi vào. Nhắc nhở theo giờ và đếm ngược khởi động lại có ở trang Tin nhắn máy chủ (messages.xml).",
+  "srvupd": "SteamCMD tải máy chủ DayZ (ứng dụng Steam 223350, bản thử nghiệm 1042420) vào thư mục của máy chủ này. Trước khi cập nhật, bảng điều khiển cất các tệp của bạn — serverDZ.cfg, dayzsetting.xml, danh sách cấm và trắng, cấu hình battleye và mọi tệp nhiệm vụ trừ bản lưu thế giới — rồi sau đó đặt lại mọi tệp bạn đã sửa; bản mới của Bohemia được giữ bên cạnh để so sánh và dùng. Tệp bạn chưa từng sửa sẽ nhận bản mới. Máy chủ phải dừng trong khi cập nhật.",
+  "srvupd.mode": "Khi Bohemia phát hành bản vá lớn, tệp nhiệm vụ và mod thường phải sửa trước khi máy chủ chạy lại được: khi đó hãy chọn “Chỉ báo cho tôi” và tự cập nhật khi sẵn sàng. “Tự động cài” hợp với những tuần yên ả: lần kiểm tra tìm thấy bản dựng mới, máy chủ khởi động lại với đếm ngược như thường lệ và trở lại trên bản đó. Bản cập nhật thất bại sẽ không tự thử lại cho cùng bản dựng."
  },
  "gameplay": {
   "version": "Phiên bản định dạng của tệp. Do DayZ ghi — hãy giữ nguyên.",

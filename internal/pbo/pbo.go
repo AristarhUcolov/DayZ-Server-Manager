@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -126,6 +127,55 @@ func Open(path string) (*File, error) {
 		return nil, fmt.Errorf("pbo %s: truncated (%d bytes of data, file is %d)", path, off, st.Size())
 	}
 	return out, nil
+}
+
+// Prefix reads only a PBO's properties and returns its prefix — the path its
+// files have inside the game ("DayZExpansion\Market\Scripts"). A PBO without
+// one is mounted under its own file name, as the game does. Unlike Open it
+// stops before the file table, so it costs a few hundred bytes per archive.
+func Prefix(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(f, 4<<10)
+	readZ := func() (string, error) {
+		s, err := r.ReadString(0)
+		if err != nil {
+			return "", err
+		}
+		if len(s) > 1024 {
+			return "", errors.New("pbo: name too long")
+		}
+		return s[:len(s)-1], nil
+	}
+	own := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	name, err := readZ()
+	if err != nil {
+		return "", fmt.Errorf("pbo %s: header: %w", path, err)
+	}
+	var h [20]byte
+	if _, err := io.ReadFull(r, h[:]); err != nil {
+		return "", fmt.Errorf("pbo %s: header: %w", path, err)
+	}
+	if name != "" || binary.LittleEndian.Uint32(h[:4]) != methodProduct {
+		return own, nil
+	}
+	for n := 0; n < 64; n++ {
+		k, err := readZ()
+		if err != nil || k == "" {
+			break
+		}
+		v, err := readZ()
+		if err != nil {
+			break
+		}
+		if strings.EqualFold(k, "prefix") && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v), nil
+		}
+	}
+	return own, nil
 }
 
 // Find returns the entries whose base name (any folder) equals name, case

@@ -198,79 +198,70 @@ func ValidateWith(o Options) ([]Issue, error) {
 		// modded types produces one line instead of 400 identical ones.
 		unknown := newUnknownAgg()
 
-		// Duplicate type names across types.xml + moded_types/*.xml.
-		seen := map[string]string{}
-		typesPath := filepath.Join(missionDir, "db", "types.xml")
-		if doc, err := dztypes.Load(typesPath); err != nil {
-			if !os.IsNotExist(err) {
-				issues = append(issues, Issue{File: typesPath, Severity: SevError, Code: "types.parse",
-					Message: fmt.Sprintf("cannot parse as a types file: %v", err), Args: A("err", err)})
-			}
-		} else {
-			for i := range doc.Types {
-				t := &doc.Types[i]
-				key := strings.ToLower(t.Name)
-				// Duplicates inside one file were never checked: DayZ keeps
-				// only one of them, and which one is not defined.
-				if _, dup := seen[key]; dup {
-					issues = append(issues, Issue{File: typesPath, Severity: SevError, Code: "types.duplicate", Fix: "types.duplicate",
-						Message: fmt.Sprintf("duplicate type %q in the same file — DayZ keeps only one of them", t.Name), Args: A("name", t.Name)})
-				}
-				seen[key] = typesPath
-				unknown.collect(typesPath, t, limits)
-				issues = append(issues, checkTypeSanity(typesPath, t)...)
-			}
-		}
-		moded := dztypes.ModedDir(serverDir, missionTemplate)
-		modedEntries, _ := os.ReadDir(moded)
+		// Every types file the economy loads, in load order (types.xml, then
+		// cfgeconomycore.xml's entries), then moded_types files nobody
+		// registered: duplicates inside a file, an item in two files (the
+		// file loaded first keeps it), whole files that copy another.
+		issues = append(issues, checkCEDuplicates(missionDir)...)
+		typesFiles := economyFiles(missionDir, "types")
+		copies := typesCopies(typesFiles)
 		registered, _ := dztypes.RegisteredInModed(eco)
-		for _, e := range modedEntries {
-			if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".xml") {
-				continue
-			}
-			p := filepath.Join(moded, e.Name())
+		seen := map[string]string{}
+		for _, f := range typesFiles {
+			isModed := strings.HasPrefix(strings.ToLower(f.rel), strings.ToLower(dztypes.ModedFolder)+"/")
 			// A moded types file DayZ never loads is the single most common
 			// cause of "my custom loot does not spawn".
-			if len(registered) > 0 && !registered[strings.ToLower(e.Name())] {
-				issues = append(issues, Issue{File: p, Severity: SevError, Code: "moded.unregistered", Fix: "moded.unregistered",
-					Message: fmt.Sprintf("%s is not registered in cfgeconomycore.xml — DayZ will not load it", e.Name()), Args: A("file", e.Name())})
+			if !f.loaded && isModed && len(registered) > 0 {
+				name := filepath.Base(f.path)
+				issues = append(issues, Issue{File: f.path, Severity: SevError, Code: "moded.unregistered", Fix: "moded.unregistered",
+					Message: fmt.Sprintf("%s is not registered in cfgeconomycore.xml — DayZ will not load it", name), Args: A("file", name)})
 			}
-			doc, err := dztypes.Load(p)
-			if err != nil {
-				// Swallowing this meant a moded file with the wrong root
-				// element produced no output at all.
-				issues = append(issues, Issue{File: p, Severity: SevError, Code: "types.parse",
-					Message: fmt.Sprintf("cannot parse as a types file: %v", err), Args: A("err", err)})
+			if orig, isCopy := copies[f.path]; isCopy {
+				issues = append(issues, Issue{File: f.path, Severity: SevError, Code: "types.copy", Fix: "types.copy",
+					Message: fmt.Sprintf("%s is a copy of %s — every item in it is defined twice", f.rel, orig),
+					Args:    A("file", f.rel, "orig", orig)})
 				continue
 			}
+			doc, err := dztypes.Load(f.path)
+			if err != nil {
+				// A registered file that is missing is ce.missing; anything
+				// else that does not parse is said here (a moded file with
+				// the wrong root element once produced no output at all).
+				if !os.IsNotExist(err) {
+					issues = append(issues, Issue{File: f.path, Severity: SevError, Code: "types.parse",
+						Message: fmt.Sprintf("cannot parse as a types file: %v", err), Args: A("err", err)})
+				}
+				continue
+			}
+			here := map[string]bool{}
 			for i := range doc.Types {
 				t := &doc.Types[i]
 				key := strings.ToLower(t.Name)
-				if prev, dup := seen[key]; dup {
-					is := Issue{
-						File:     p,
-						Severity: SevWarning,
-						Code:     "types.crossdup",
-						Message:  fmt.Sprintf("duplicate type %q (also in %s)", t.Name, filepath.Base(prev)),
-						Args:     A("name", t.Name, "other", filepath.Base(prev)),
-					}
-					// Only a moded copy of a BASE name is auto-removable; two
-					// moded files clashing needs a human decision.
-					if strings.EqualFold(filepath.Base(prev), "types.xml") {
-						is.Fix = "types.crossdup"
-					}
-					issues = append(issues, is)
-				} else {
-					seen[key] = p
+				switch prev, dup := seen[key]; {
+				case here[key]:
+					// Duplicates inside one file: DayZ keeps only one of
+					// them, and which one is not defined.
+					issues = append(issues, Issue{File: f.path, Severity: SevError, Code: "types.duplicate", Fix: "types.duplicate",
+						Message: fmt.Sprintf("duplicate type %q in the same file — DayZ keeps only one of them", t.Name), Args: A("name", t.Name)})
+				case dup:
+					issues = append(issues, Issue{File: f.path, Severity: SevWarning, Code: "types.crossdup", Fix: "types.crossdup",
+						Message: fmt.Sprintf("duplicate type %q (also in %s) — the file loaded first keeps it", t.Name, filepath.Base(prev)),
+						Args:    A("name", t.Name, "other", filepath.Base(prev))})
+				default:
+					seen[key] = f.path
 				}
-				unknown.collect(p, t, limits)
-				issues = append(issues, checkTypeSanity(p, t)...)
+				here[key] = true
+				unknown.collect(f.path, t, limits)
+				issues = append(issues, checkTypeSanity(f.path, t)...)
 			}
 		}
 		issues = append(issues, unknown.issues()...)
 
 		// events.xml + the spawn positions that reference it.
-		issues = append(issues, checkEvents(missionDir)...)
+		issues = append(issues, checkEventsWith(o, missionDir)...)
+		issues = append(issues, checkEventsCrossdup(missionDir)...)
+		issues = append(issues, checkEventSpawnDupes(missionDir)...)
+		issues = append(issues, checkPresetDupes(missionDir)...)
 		// Spawn coordinates that fall off the map (typos).
 		issues = append(issues, checkEventSpawnBounds(filepath.Join(missionDir, "cfgeventspawns.xml"), o.WorldSize)...)
 		// cfgspawnabletypes.xml preset references and chance ranges.
@@ -284,6 +275,7 @@ func ValidateWith(o Options) ([]Issue, error) {
 	issues = append(issues, checkJSON(o)...)
 	issues = append(issues, checkEncoding(o)...)
 	issues = append(issues, checkServerCfg(o)...)
+	issues = append(issues, checkJobSystem(o)...)
 	issues = append(issues, checkMods(o)...)
 	// cfggameplay.json keys the game does not read (gameplay.go).
 	issues = append(issues, checkGameplayKeys(o)...)
@@ -515,6 +507,24 @@ func AutoFixWith(o Options, only []string) ([]Fixed, error) {
 	moded := dztypes.ModedDir(serverDir, missionTemplate)
 	var out []Fixed
 
+	// ---- 0. a file registered twice, a types file that copies another ----
+	// First: each makes every entry of a file a duplicate, and the per-entry
+	// repairs below would otherwise strip a copy item by item.
+	if do("ce.duplicate") {
+		done, err := fixCEDuplicates(o)
+		out = append(out, done...)
+		if err != nil {
+			return out, err
+		}
+	}
+	if do("types.copy") {
+		done, err := fixTypesCopies(o)
+		out = append(out, done...)
+		if err != nil {
+			return out, err
+		}
+	}
+
 	// ---- 1. whitelist unknown category/usage/value/tag ----
 	limitsPath := filepath.Join(missionDir, "cfglimitsdefinition.xml")
 	limits, limitsErr := loadLimits(limitsPath)
@@ -545,17 +555,10 @@ func AutoFixWith(o Options, only []string) ([]Fixed, error) {
 				}
 			}
 		}
-		if doc, err := dztypes.Load(filepath.Join(missionDir, "db", "types.xml")); err == nil {
-			scan(doc)
-		}
-		if entries, err := os.ReadDir(moded); err == nil {
-			for _, e := range entries {
-				if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".xml") {
-					continue
-				}
-				if doc, err := dztypes.Load(filepath.Join(moded, e.Name())); err == nil {
-					scan(doc)
-				}
+		// Every types file: types.xml, the registered ones, moded_types.
+		for _, f := range economyFiles(missionDir, "types") {
+			if doc, err := dztypes.Load(f.path); err == nil {
+				scan(doc)
 			}
 		}
 		total := 0
@@ -653,66 +656,22 @@ func AutoFixWith(o Options, only []string) ([]Fixed, error) {
 		return nil
 	}
 	if do("types.duplicate") {
-		if err := dedupOne(filepath.Join(missionDir, "db", "types.xml")); err != nil {
-			return nil, err
-		}
-	}
-	if entries, err := os.ReadDir(moded); err == nil && do("types.duplicate") {
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".xml") {
-				continue
-			}
-			if err := dedupOne(filepath.Join(moded, e.Name())); err != nil {
+		for _, f := range economyFiles(missionDir, "types") {
+			if err := dedupOne(f.path); err != nil {
 				return nil, err
 			}
 		}
 	}
 
-	// ---- 4. strip moded_types entries that duplicate a base types.xml name ----
-	// A moded file redefining a vanilla type name is a cross-file duplicate:
-	// DayZ's resolution is undefined, so the base types.xml effectively wins and
-	// the moded copy is dead weight. Remove only the moded copy (types.xml is
-	// never touched) so the loot is deterministic; comments are preserved.
-	baseNames := map[string]bool{}
-	if doc, err := dztypes.Load(filepath.Join(missionDir, "db", "types.xml")); err == nil {
-		for i := range doc.Types {
-			baseNames[strings.ToLower(doc.Types[i].Name)] = true
-		}
-	}
-	if len(baseNames) > 0 && do("types.crossdup") {
-		if entries, err := os.ReadDir(moded); err == nil {
-			for _, e := range entries {
-				if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".xml") {
-					continue
-				}
-				p := filepath.Join(moded, e.Name())
-				doc, err := dztypes.Load(p)
-				if err != nil {
-					continue
-				}
-				dup := map[string]bool{}
-				for i := range doc.Types {
-					if k := strings.ToLower(doc.Types[i].Name); baseNames[k] {
-						dup[k] = true
-					}
-				}
-				if len(dup) == 0 {
-					continue
-				}
-				if err := util.BackupBeforeWrite(p); err != nil {
-					return nil, err
-				}
-				removed, err := dztypes.RemoveTypesInSet(p, dup)
-				if err != nil {
-					return nil, err
-				}
-				if len(removed) > 0 {
-					sort.Strings(removed)
-					out = append(out, F("typesCrossdup", fmt.Sprintf("removed %d type %s from %s that duplicate types.xml (%s)",
-						len(removed), plural(len(removed), "entry", "entries"), filepath.Base(p), strings.Join(removed, ", ")),
-						"n", len(removed), "file", filepath.Base(p), "names", strings.Join(removed, ", ")))
-				}
-			}
+	// ---- 4. an item in two types files: the file loaded first keeps it ----
+	// types.xml loads first, so it is never touched; a custom file loses the
+	// items types.xml (or an earlier custom file) already defines. Comments
+	// are preserved.
+	if do("types.crossdup") {
+		done, err := fixTypesCrossdup(o)
+		out = append(out, done...)
+		if err != nil {
+			return out, err
 		}
 	}
 
@@ -726,10 +685,13 @@ func AutoFixWith(o Options, only []string) ([]Fixed, error) {
 	if known, ok := missionEventNames(missionDir); ok && do("eventspawns.orphan") {
 		spawnsPath := filepath.Join(missionDir, "cfgeventspawns.xml")
 		if spDoc, err := dztypes.LoadEventSpawns(spawnsPath); err == nil {
+			inMods := modEventFiles(o)
 			kept := spDoc.Events[:0]
 			var orphans []string
 			for _, ev := range spDoc.Events {
-				if known[strings.ToLower(ev.Name)] {
+				// Kept: events something defines, empty entries (vanilla has
+				// some) and the points of a mod's events.
+				if known[strings.ToLower(ev.Name)] || len(ev.Pos) == 0 || inMods[strings.ToLower(ev.Name)] != "" {
 					kept = append(kept, ev)
 				} else {
 					orphans = append(orphans, ev.Name)
@@ -777,10 +739,16 @@ func AutoFixWith(o Options, only []string) ([]Fixed, error) {
 			return fixSpawnable(o, do("spawnable.chance"), do("spawnable.preset"))
 		}},
 		{[]string{"globals.duplicate"}, func() ([]Fixed, error) { return fixGlobals(o) }},
+		{[]string{"events.duplicate", "events.crossdup"}, func() ([]Fixed, error) {
+			return fixEventsDup(o, do("events.duplicate"), do("events.crossdup"))
+		}},
+		{[]string{"eventspawns.duplicate", "eventspawns.samePos"}, func() ([]Fixed, error) { return fixEventSpawnDupes(o) }},
+		{[]string{"presets.duplicate"}, func() ([]Fixed, error) { return fixPresetDupes(o) }},
+		{[]string{"cfg.duplicateKey"}, func() ([]Fixed, error) { return fixCfgDuplicateKeys(o) }},
 		{[]string{"eventspawns.bounds"}, func() ([]Fixed, error) { return fixSpawnBounds(o) }},
 		{[]string{"mods.keys"}, func() ([]Fixed, error) { return fixModKeys(o) }},
 		{[]string{"mods.linuxcase"}, func() ([]Fixed, error) { return fixLinuxCase(o) }},
-		{[]string{"dzm.unregistered", "gear.broken", "gear.gaps", "gear.unlinked", "gear.flagOff"}, func() ([]Fixed, error) { return fixAfterUpdate(o, do) }},
+		{[]string{"dzm.unregistered", "gear.broken", "gear.gaps", "gear.cond", "gear.unlinked", "gear.flagOff"}, func() ([]Fixed, error) { return fixAfterUpdate(o, do) }},
 	}
 	for _, st := range steps {
 		run := false

@@ -43,10 +43,14 @@ type Source struct {
 // restart the crashed run's log is no longer the newest one.
 const PrevRuns = 5
 
-// prevKinds are the per-launch logs whose earlier runs are listed.
-var prevKinds = []struct{ id, ext, label string }{
-	{"rpt", ".rpt", "DayZ RPT"},
-	{"adm", ".adm", "Admin log (ADM)"},
+// prevKinds are the per-launch logs whose earlier runs are listed: the file
+// extension and, for the .log files that share one, the name's start. A crash
+// report has no "current" file — every one is listed.
+var prevKinds = []struct{ id, ext, prefix, label string }{
+	{"rpt", ".rpt", "", "DayZ RPT"},
+	{"adm", ".adm", "", "Admin log (ADM)"},
+	{"script", ".log", "script", "Script log"},
+	{"crash", ".log", "crash", "Crash report"},
 }
 
 // reRunStamp is the start time DayZ writes into a log's name:
@@ -64,12 +68,38 @@ func Discover(serverDir, profilesDir string) []Source {
 		fillStat(Source{ID: "stdout", Label: "Manager stdout", Path: stdout}),
 		fillStat(Source{ID: "rpt", Label: "DayZ RPT", Path: newestByExt(profilesDir, ".rpt")}),
 		fillStat(Source{ID: "adm", Label: "Admin log (ADM)", Path: newestByExt(profilesDir, ".adm")}),
-		fillStat(Source{ID: "script", Label: "Script log", Path: filepath.Join(profilesDir, "scripts", "scripts.log")}),
+		fillStat(Source{ID: "script", Label: "Script log", Path: scriptLog(profilesDir)}),
 	}
 }
 
-// WithPrevious is Discover plus the earlier runs' RPT and ADM files, newest
-// first and up to PrevRuns per kind, as "rpt:<file>" / "adm:<file>".
+// scriptLog is the newest script_<time>.log DayZ writes per launch, else the
+// single scripts/scripts.log some versions keep.
+func scriptLog(profilesDir string) string {
+	if fs := filesByPrefix(profilesDir, ".log", "script"); len(fs) > 0 {
+		return filepath.Join(profilesDir, fs[0].Name())
+	}
+	return filepath.Join(profilesDir, "scripts", "scripts.log")
+}
+
+// filesByPrefix is filesByAge narrowed to names starting with prefix (any
+// case); an empty prefix keeps every file.
+func filesByPrefix(dir, ext, prefix string) []os.FileInfo {
+	all := filesByAge(dir, ext)
+	if prefix == "" {
+		return all
+	}
+	var out []os.FileInfo
+	for _, f := range all {
+		if strings.HasPrefix(strings.ToLower(f.Name()), prefix) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// WithPrevious is Discover plus the earlier runs' RPT, ADM and script logs and
+// the crash reports, newest first and up to PrevRuns per kind, as
+// "rpt:<file>" / "adm:<file>" / "script:<file>" / "crash:<file>".
 func WithPrevious(serverDir, profilesDir string) []Source {
 	out := Discover(serverDir, profilesDir)
 	dir := absProfiles(serverDir, profilesDir)
@@ -81,7 +111,7 @@ func WithPrevious(serverDir, profilesDir string) []Source {
 			}
 		}
 		n := 0
-		for _, f := range filesByAge(dir, k.ext) {
+		for _, f := range filesByPrefix(dir, k.ext, k.prefix) {
 			if n == PrevRuns {
 				break
 			}
@@ -104,7 +134,7 @@ func Resolve(serverDir, profilesDir, id string) string {
 		for _, k := range prevKinds {
 			// A bare file name of the right kind: never a path out of the folder.
 			if k.id != kind || name == "" || name != filepath.Base(name) || strings.ContainsAny(name, `/\`) ||
-				!strings.EqualFold(filepath.Ext(name), k.ext) {
+				!strings.EqualFold(filepath.Ext(name), k.ext) || !strings.HasPrefix(strings.ToLower(name), k.prefix) {
 				continue
 			}
 			path := filepath.Join(absProfiles(serverDir, profilesDir), name)

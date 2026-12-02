@@ -137,6 +137,26 @@ type missionRow struct {
 	// ImageVer: the world has a map picture (drawn or uploaded), its time —
 	// the card shows it instead of the schematic.
 	ImageVer int64 `json:"imageVer,omitempty"`
+	// MapState: the world's picture is being drawn (or looked for) — see
+	// missionMapStates. Drawn: the picture is drawn from the world (not the
+	// admin's own).
+	MapState string `json:"mapState,omitempty"`
+	Drawn    bool   `json:"drawn,omitempty"`
+}
+
+// missionRowsLite lists the installed missions without walking their files
+// (names, worlds, validity) — for the map states.
+func (h *handlers) missionRowsLite() []missionRow {
+	entries, _ := os.ReadDir(h.mpmissionsDir())
+	out := []missionRow{}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		wi := worldFromTemplate(e.Name())
+		out = append(out, missionRow{Name: e.Name(), WorldKey: wi.Key, Valid: isMissionDir(filepath.Join(h.mpmissionsDir(), e.Name()))})
+	}
+	return out
 }
 
 func (h *handlers) missionsFull(w http.ResponseWriter, r *http.Request) {
@@ -170,10 +190,16 @@ func (h *handlers) missionsFull(w http.ResponseWriter, r *http.Request) {
 			if st, err := os.Stat(img); err == nil {
 				row.ImageVer = st.ModTime().Unix()
 			}
+			row.Drawn = h.readTerrainMeta(wi.Key) != nil
 		}
 		out = append(out, row)
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	// Every installed mission's world gets its picture, modded maps too.
+	states := h.missionMapStates(out)
+	for i := range out {
+		out[i].MapState = states[out[i].WorldKey]
+	}
 	writeJSON(w, map[string]interface{}{"missions": out, "active": active, "dir": h.mpmissionsDir()})
 }
 

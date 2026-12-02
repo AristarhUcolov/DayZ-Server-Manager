@@ -49,12 +49,39 @@ const LO_CAT_ICON = { clothing: 'i-s-top', weapons: 'i-s-shoulder', magazines: '
 // pristine). Every item gets its own: attachments written without one
 // spawned ruined, so an unset condition is pristine (the server fills it in,
 // types.GearPreset.Normalize).
+// DayZ's levels (GameConstants): pristine above 0.7, worn above 0.5, damaged
+// above 0.3, badly damaged above 0 — the named ranges sit inside them.
 const LO_COND = [
   { id: 'pristine', min: 1.0, max: 1.0 },
-  { id: 'worn', min: 0.7, max: 0.9 },
-  { id: 'damaged', min: 0.45, max: 0.65 },
+  { id: 'worn', min: 0.55, max: 0.65 },
+  { id: 'damaged', min: 0.35, max: 0.45 },
   { id: 'badly', min: 0.1, max: 0.25 },
 ];
+// The level DayZ shows for a health fraction.
+const loCondOf = (v) => v > 0.7 ? 'pristine' : v > 0.5 ? 'worn' : v > 0.3 ? 'damaged' : v > 0 ? 'badly' : 'ruined';
+// Panels before 1.3 wrote "worn" as 0.7–0.9 (pristine in game) and
+// "damaged" as 0.45–0.65 (mostly worn): such items get the level meant.
+const LO_LEGACY_COND = [[0.7, 0.9, 'worn'], [0.45, 0.65, 'damaged']];
+function loFixLegacyConds(node) {
+  let n = 0;
+  const walk = (o) => {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { o.forEach(walk); return; }
+    const a = o.attributes;
+    if (a && typeof a === 'object') {
+      for (const [lo, hi, id] of LO_LEGACY_COND) {
+        if (Math.abs((a.healthMin ?? -1) - lo) < 0.001 && Math.abs((a.healthMax ?? -1) - hi) < 0.001) {
+          const c = LO_COND.find(x => x.id === id);
+          a.healthMin = c.min; a.healthMax = c.max; n++;
+          break;
+        }
+      }
+    }
+    for (const k of Object.keys(o)) if (k !== 'attributes') walk(o[k]);
+  };
+  walk(node);
+  return n;
+}
 const LO_QTY = [
   { id: 'full', min: 1, max: 1 },
   { id: 'half', min: 0.5, max: 0.5 },
@@ -241,7 +268,9 @@ function loDollSVG() {
 // slot is given), a list with "Add". onAdd(item) runs per added item; the
 // dialog stays open for more until "Done". only (a list of {c, n, k, m})
 // limits it to what fits an item's slot; single closes it on the first pick.
-async function loPick({ title, slot, only, single, onAdd }) {
+// cats keeps the category chips for a long only list (all that types.xml can
+// spawn), with sourceKey its line ({n} = how many).
+async function loPick({ title, slot, only, single, onAdd, cats, sourceKey }) {
   const cat = await loCatalog();
   const pool = only ? only.map(r => cat.byClass.get(String(r.c).toLowerCase()) || { c: r.c, n: r.n, k: r.k || 'other', m: r.m }) : cat.items;
   const m = openModal({ title, wide: true });
@@ -254,9 +283,9 @@ async function loPick({ title, slot, only, single, onAdd }) {
   const slotDef = LO_SLOTS.find(s => s.id === slot);
   const chipDefs = [];
   if (slotDef && slot !== 'Hands') chipDefs.push({ id: 'fits', label: t('pick.fits').replace('{slot}', t(slotDef.key)) });
-  if (!only) {
+  if (!only || cats) {
     chipDefs.push({ id: 'all', label: t('pick.all') });
-    for (const c of LO_CATS) chipDefs.push({ id: c, label: t('pick.cat.' + c) });
+    for (const c of LO_CATS) if (!only || pool.some(it => it.k === c)) chipDefs.push({ id: c, label: t('pick.cat.' + c) });
   }
   if (slot === 'Hands') filter = 'all';
   function renderChips() {
@@ -278,6 +307,7 @@ async function loPick({ title, slot, only, single, onAdd }) {
     const shown = rows.slice(0, 250);
     info.textContent = cat.error && !only
       ? t('pick.noCatalog').replace('{error}', cat.error)
+      : only && sourceKey ? (rows.length > shown.length ? t('pick.more').replace('{shown}', shown.length).replace('{n}', rows.length) : tn(sourceKey, { n: pool.length }))
       : only ? tn('li.fits', { n: pool.length })
       : (rows.length > shown.length ? t('pick.more').replace('{shown}', shown.length).replace('{n}', rows.length)
         : t('pick.source').replace('{n}', cat.items.length));
@@ -332,8 +362,13 @@ async function loPick({ title, slot, only, single, onAdd }) {
 // loCondSel binds a condition select to obj.attributes (none yet = pristine).
 function loCondSel(obj, onChange) {
   const opts = [...LO_COND.map(c => c.id), 'custom'];
+  const pct = (v) => Math.round(v * 100);
   const sel = h('select', { class: 'lo-sel', 'aria-label': t('loadout.condition') },
-    opts.map(id => h('option', { value: id, text: t('loadout.cond.' + id) })));
+    opts.map(id => {
+      const c = LO_COND.find(x => x.id === id);
+      const range = !c ? '' : c.min === c.max ? ' · ' + pct(c.min) + '%' : ' · ' + pct(c.min) + '–' + pct(c.max) + '%';
+      return h('option', { value: id, text: t('loadout.cond.' + id) + range });
+    }));
   const a = obj.attributes;
   let cur = 'custom';
   if (!a || a.healthMin == null) cur = 'pristine';
@@ -616,9 +651,15 @@ Views.loadout = async (root) => {
     kit = loFromPreset(p);
     if (!kit.bundles.length) kit.bundles.push({ name: 'Cargo', weight: 1, items: [] });
     saved = f ? snap() : '';
+    // Kits saved before 1.3 may hold the old condition ranges: they are
+    // counted and offered, not changed on open — vanilla's own 0.45–0.65
+    // looks the same, so the admin decides (and Discard stays clean).
+    legacyFound = f ? loFixLegacyConds(JSON.parse(JSON.stringify(kit))) : 0;
+    legacyFixed = 0;
     renderTabs();
     renderEditor();
   }
+  let legacyFixed = 0, legacyFound = 0;
 
   // ---- editor ------------------------------------------------------------
   const changed = () => { renderSummary(); renderSaveBar(); renderTabsLight(); };
@@ -985,8 +1026,7 @@ Views.loadout = async (root) => {
     const cond = (a) => {
       const min = a && a.healthMin != null ? a.healthMin : 1, max = a && a.healthMax != null ? a.healthMax : 1;
       const v = min + Math.random() * (Math.max(min, max) - min);
-      const id = v > 0.9 ? 'pristine' : v > 0.7 ? 'worn' : v > 0.5 ? 'damaged' : v > 0.3 ? 'badly' : 'ruined';
-      return t('loadout.cond.' + id);
+      return t('loadout.cond.' + loCondOf(v));
     };
     const surv = cat.survivors || [];
     const pool = kit.chars.length ? kit.chars : surv.map(s => s.c);
@@ -1015,8 +1055,14 @@ Views.loadout = async (root) => {
     // Element.append(null) would print "null": optional buttons go via a list.
     const parts = [
       h('span', { class: 'lo-save-state', text: isDirty ? t('lo.unsaved') : t('lo.allSaved') }),
+      legacyFixed && isDirty ? h('span', { class: 'lo-save-note', text: t('lo.cond.legacy').replace('{n}', legacyFixed) }) : null,
+      legacyFound && !legacyFixed ? h('span', { class: 'lo-save-note' }, [
+        h('span', { text: t('lo.cond.legacyFound').replace('{n}', legacyFound) }), ' ',
+        h('button', { type: 'button', class: 'linkish', i18n: 'lo.cond.legacyFix', disabled: locked,
+          onclick: () => { legacyFixed = loFixLegacyConds(kit); legacyFound = 0; renderEditor(); } }),
+      ]) : null,
       h('span', { class: 'grow' }),
-    ];
+    ].filter(Boolean);
     if (file) parts.push(h('button', { type: 'button', class: 'danger secondary', i18n: 'lo.kit.delete', disabled: locked, onclick: (e) => deleteKit(e.currentTarget) }));
     if (isDirty && file) parts.push(h('button', { type: 'button', i18n: 'lo.discard', onclick: async () => { kit = null; await openKit(file); } }));
     parts.push(h('button', { type: 'button', class: 'primary', i18n: 'lo.save', disabled: locked || !isDirty, onclick: (e) => withBusy(e.currentTarget, save) }));

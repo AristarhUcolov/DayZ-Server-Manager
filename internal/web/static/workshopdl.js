@@ -6,26 +6,83 @@
 // goes to SteamCMD only; it keeps its own login token), paste Workshop links.
 // The backend is internal/web/workshop_dl.go.
 
+// What was pasted into the links box: kept when the page redraws itself
+// after a download (the Mods table shows the new mods).
+let wsdlDraft = '';
+
 function workshopDownloadCard() {
   const card = h('div', { class: 'card wsdl', id: 'workshop-download' }, [
     cardTitle('i-mods', 'wsdl.title', 'wsdl'),
     h('p', { class: 'hint', i18n: 'wsdl.hint' }),
   ]);
   const body = h('div', { class: 'wsdl-body' });
-  card.append(body);
+  // The Workshop mods on this server, with their SteamCMD copies.
+  const instHost = h('div', { class: 'wsdl-installed' });
+  card.append(body, instHost);
+  let instLoaded = false;
+  async function loadInstalled() {
+    if (!st || !st.installed) { instHost.replaceChildren(); return; }
+    let d;
+    try { d = await api.get('/api/workshop/dl/installed'); } catch { return; }
+    instLoaded = true;
+    const rows = d.mods || [];
+    instHost.replaceChildren();
+    if (!rows.length) return;
+    const list = h('div', { class: 'wsdl-inst-list' });
+    for (const r of rows) {
+      list.append(h('div', { class: 'wsdl-inst-row' }, [
+        h('div', { class: 'wsdl-inst-main' }, [
+          h('b', { text: r.mod }),
+          h('span', { class: 'hint mono', text: r.id + ' · ' + bytes(r.size || 0) + (r.download ? ' · ' + t('wsdl.inst.copy').replace('{size}', bytes(r.dlSize || 0)) : '') }),
+        ]),
+        h('span', { class: 'badge ' + (r.enabled ? 'ok' : 'mute'), text: t('wsdl.inst.' + (r.enabled || 'off')) }),
+        h('button', { type: 'button', class: 'secondary small', i18n: 'wsdl.inst.update', disabled: !st.installed,
+          onclick: (e) => withBusy(e.currentTarget, () => card._update([r.id])) }),
+        h('button', { type: 'button', class: 'secondary small danger-text', i18n: 'action.uninstall',
+          onclick: () => uninstallModFlow(r.mod) }),
+      ]));
+    }
+    instHost.append(h('details', { class: 'wsdl-inst', open: rows.length <= 8 }, [
+      h('summary', {}, [h('span', { i18n: 'wsdl.inst.title' }), h('span', { class: 'badge mute', text: String(rows.length) })]),
+      h('p', { class: 'hint', i18n: 'wsdl.inst.hint' }),
+      list,
+    ]));
+    applyI18n();
+  }
   let st = null;
   let poll = 0;
   let found = [];       // looked-up items
   const picked = new Set();
-  let codeNeed = '';    // 'guard' | '2fa' after a sign-in asked for a code
-  let lastUser = '';
-  let lastPass = '';    // kept in memory for the code step only
+
+  // The fields live across redraws (the card redraws every 1.5 s while
+  // SteamCMD works): what was typed, the caret and the focus stay put.
+  const links = h('textarea', { rows: '3', class: 'mono', placeholder: t('wsdl.links.ph'), 'aria-label': t('wsdl.links.ph') });
+  links.value = wsdlDraft;
+  links.addEventListener('input', () => { wsdlDraft = links.value; });
+  const serverSide = h('input', { type: 'checkbox', class: 'switch' });
+
+  // A failed item in the page's language (SteamCMD's and the installer's
+  // words otherwise come through as they are).
+  const ERRS = [
+    [/^login$/i, 'wsdl.err.login'],
+    [/server running/i, 'wsdl.err.running'],
+    [/not a dayz mod/i, 'wsdl.err.notamod'],
+    [/timeout/i, 'wsdl.err.timeout'],
+    [/access denied|no access/i, 'wsdl.err.access'],
+    [/file not found|not found/i, 'wsdl.err.notfound'],
+    [/no connection|service unavailable/i, 'wsdl.login.err.network'],
+    [/^no result$/i, 'wsdl.err.noresult'],
+    [/^failure$|^download failed$/i, 'wsdl.err.failure'],
+  ];
+  const itemErr = (e) => { for (const [re, k] of ERRS) if (re.test(e)) return t(k); return e; };
 
   async function load() {
     try { st = await api.get('/api/workshop/dl/status'); }
     catch (e) { body.textContent = e.message; return; }
     render();
     const running = st.job && st.job.state === 'running';
+    // The installed list: once, and again when a job has finished.
+    if (!instLoaded || (!running && card._watching)) loadInstalled();
     clearTimeout(poll);
     if (running && card.isConnected) poll = setTimeout(load, 1500);
     // A finished download: the mods table above shows the new mods.
@@ -38,9 +95,7 @@ function workshopDownloadCard() {
     }
     if (!running && st.job && (st.job.kind === 'login' || st.job.kind === 'check') && card._watching) {
       card._watching = false;
-      const lr = st.job.login || {};
-      if (lr.ok) { lastPass = ''; codeNeed = ''; toast(t('wsdl.login.ok'), 'ok'); }
-      else if (lr.need) { codeNeed = lr.need; }
+      acct.jobDone(st.job);
       render();
     }
   }
@@ -48,6 +103,9 @@ function workshopDownloadCard() {
     try { await p; card._watching = true; await load(); }
     catch (e) { handleErr(e); }
   };
+  // The Steam account (steamauth.js): the same SteamCMD sign-in the Server
+  // updates page uses.
+  const acct = steamSignIn({ watch, render: () => render(), reload: () => load() });
 
   const step = (n, key, state, content) => h('div', { class: 'wsdl-step ' + state }, [
     h('span', { class: 'wsdl-n', text: state === 'ok' ? '✓' : String(n) }),
@@ -55,6 +113,12 @@ function workshopDownloadCard() {
   ]);
 
   function render() {
+    const act = document.activeElement;
+    let keep = null;
+    if (act && body.contains(act) && (act.tagName === 'INPUT' || act.tagName === 'TEXTAREA')) {
+      keep = { el: act, s: null, e: null };
+      try { keep.s = act.selectionStart; keep.e = act.selectionEnd; } catch (e) { /* no caret */ }
+    }
     body.innerHTML = '';
     const job = st.job || null;
     const busy = job && job.state === 'running';
@@ -70,71 +134,36 @@ function workshopDownloadCard() {
     }
     if (job && job.kind === 'setup') {
       if (busy) s1.push(h('div', { class: 'wsdl-progress', i18n: 'wsdl.tool.installing' }));
-      if (job.state === 'error') s1.push(h('div', { class: 'warning-bar err-bar', text: t('wsdl.tool.failed').replace('{err}', job.error || '') }));
+      if (job.state === 'error') {
+        // lib32: a Linux without the 32-bit libraries SteamCMD needs.
+        s1.push(h('div', { class: 'warning-bar err-bar', text: job.error === 'lib32' ? t('wsdl.tool.lib32') : t('wsdl.tool.failed').replace('{err}', job.error || '') }));
+      }
     }
-    body.append(step(1, 'wsdl.step.tool', st.installed ? 'ok' : 'todo', s1));
+    const toolStep = step(1, 'wsdl.step.tool', st.installed ? 'ok' : 'todo', s1);
 
-    // 2 — the Steam account.
-    const s2 = [];
-    // SteamCMD keeps its own sign-in: after a panel restart (the login not
-    // tried yet) its saved login counts — no password and no Steam Guard
-    // code every time. A download it turns down asks for them again.
-    const signedIn = !!st.user && (st.loggedIn === true || (st.loggedIn == null && !!st.saved));
-    if (!st.installed) {
-      s2.push(h('p', { class: 'hint', i18n: 'wsdl.login.afterTool' }));
-    } else if (signedIn && !codeNeed) {
-      s2.push(h('div', { class: 'wsdl-signed' }, [
-        h('span', { text: t('wsdl.login.as').replace('{user}', st.user) }),
-        h('button', { class: 'secondary small', i18n: 'wsdl.login.check', disabled: busy,
-          onclick: (e) => withBusy(e.currentTarget, () => watch(api.post('/api/workshop/dl/check', {}))) }),
-        h('button', { class: 'secondary small', i18n: 'wsdl.login.forget', disabled: busy,
-          onclick: (e) => withBusy(e.currentTarget, async () => {
-            if (!(await confirmModal(t('wsdl.login.forgetConfirm'), { okText: t('wsdl.login.forget') }))) return;
-            try { await api.post('/api/workshop/dl/forget', {}); await load(); } catch (err) { handleErr(err); }
-          }) }),
+    // 2 — the Steam account (steamauth.js).
+    const signedIn = acct.signedIn(st);
+    const s2 = [...acct.view(st, busy), ...acct.jobLines(job, busy)];
+    // SteamCMD busy with the DayZ server itself (Server updates).
+    if (busy && (job.kind === 'server' || job.kind === 'appinfo')) {
+      body.append(h('div', { class: 'info-bar' }, [h('span', { i18n: 'wsdl.busyServer' }), ' ',
+        h('a', { href: '#serverupdate', i18n: 'nav.serverupdate' })]));
+    }
+    // Both set up: one line instead of two finished steps — the links are
+    // what the card is for from then on.
+    const setupJob = job && busy && (job.kind === 'setup' || job.kind === 'login' || job.kind === 'check');
+    const ready = st.installed && signedIn && !acct.codeNeed && !setupJob;
+    if (ready) {
+      body.append(h('div', { class: 'wsdl-ready' }, [
+        h('span', { class: 'wsdl-ready-item', title: st.dir }, [h('span', { class: 'wsdl-ready-ok', text: '✓' }), h('span', { text: 'SteamCMD' })]),
+        h('span', { class: 'wsdl-ready-item' }, [h('span', { class: 'wsdl-ready-ok', text: '✓' }), ...s2]),
       ]));
     } else {
-      const user = h('input', { type: 'text', autocomplete: 'username', placeholder: t('wsdl.login.user'), 'aria-label': t('wsdl.login.user'), value: lastUser || st.user || '' });
-      const pass = h('input', { type: 'password', autocomplete: 'current-password', placeholder: t('wsdl.login.pass'), 'aria-label': t('wsdl.login.pass') });
-      const code = h('input', { type: 'text', inputmode: 'text', maxlength: '10', autocomplete: 'one-time-code', class: 'mono wsdl-code',
-        placeholder: t(codeNeed === '2fa' ? 'wsdl.code.2fa' : 'wsdl.code.mail'), 'aria-label': t('wsdl.code.label') });
-      const go = (e) => withBusy(e.currentTarget, async () => {
-        const u = user.value.trim();
-        const p = codeNeed ? lastPass : pass.value;
-        if (!u || !p) { toast(t('wsdl.login.needBoth'), 'error'); return; }
-        lastUser = u; lastPass = p;
-        await watch(api.post('/api/workshop/dl/login', { user: u, password: p, code: codeNeed ? code.value.trim() : '' }));
-      });
-      if (!st.secure) s2.push(h('p', { class: 'warning-bar', i18n: 'wsdl.login.insecure' }));
-      if (codeNeed) {
-        s2.push(h('p', { class: 'info-bar', i18n: codeNeed === '2fa' ? 'wsdl.code.2faHint' : 'wsdl.code.mailHint' }));
-        s2.push(h('div', { class: 'row wsdl-row' }, [code, h('button', { class: 'primary', i18n: 'wsdl.code.send', disabled: busy || !st.secure, onclick: go }),
-          h('button', { class: 'linkish', i18n: 'action.cancel', onclick: () => { codeNeed = ''; lastPass = ''; render(); } })]));
-      } else {
-        s2.push(h('div', { class: 'row wsdl-row' }, [user, pass, h('button', { class: 'primary', i18n: 'wsdl.login.signin', disabled: busy || !st.secure, onclick: go }),
-          // An account was used before: SteamCMD may still have its login.
-          st.user && st.loggedIn == null ? h('button', { class: 'secondary', i18n: 'wsdl.login.check', disabled: busy,
-            onclick: (e) => withBusy(e.currentTarget, () => watch(api.post('/api/workshop/dl/check', {}))) }) : null,
-        ].filter(Boolean)));
-      }
-      s2.push(h('small', { class: 'hint', i18n: 'wsdl.login.why' }));
+      body.append(toolStep, step(2, 'wsdl.step.login', signedIn ? 'ok' : 'todo', s2));
     }
-    if (job && (job.kind === 'login' || job.kind === 'check')) {
-      if (busy) s2.push(h('div', { class: 'wsdl-progress', i18n: 'wsdl.login.waiting' }));
-      else if (job.login && !job.login.ok && !job.login.need) {
-        s2.push(h('div', { class: 'warning-bar err-bar', text: t('wsdl.login.err.' + (job.login.reason || 'unknown')) + (job.login.detail ? ' (' + job.login.detail + ')' : '') }));
-      }
-    }
-    body.append(step(2, 'wsdl.step.login', signedIn ? 'ok' : 'todo', s2));
 
     // 3 — the mods.
     const s3 = [];
-    const links = h('textarea', { rows: '3', class: 'mono', placeholder: t('wsdl.links.ph'), 'aria-label': t('wsdl.links.ph') });
-    links.value = card._links || '';
-    links.oninput = () => { card._links = links.value; };
-    const serverSide = h('input', { type: 'checkbox', class: 'switch' });
-    serverSide.checked = !!card._serverSide;
-    serverSide.onchange = () => { card._serverSide = serverSide.checked; };
     s3.push(links, h('div', { class: 'row wsdl-row' }, [
       h('button', { i18n: 'wsdl.links.lookup', disabled: busy, onclick: (e) => withBusy(e.currentTarget, async () => {
         try {
@@ -213,18 +242,29 @@ function workshopDownloadCard() {
         try { await api.post('/api/workshop/dl/clear', id ? { id } : {}); await load(); } catch (err) { handleErr(err); }
       });
       const again = (it) => withBusyAll(() => watch(api.post('/api/workshop/dl/download', {
-        items: [{ id: it.id, title: it.title, size: it.size }], serverSide: !!card._serverSide })));
-      for (const it of job.items || []) {
+        items: [{ id: it.id, title: it.title, size: it.size }], serverSide: serverSide.checked })));
+      const items = job.items || [];
+      if (items.length > 1) {
+        const ready = items.filter(i => i.state === 'done').length;
+        const size = items.reduce((s, i) => s + (i.size || 0), 0);
+        const got = items.reduce((s, i) => s + (i.state === 'done' ? (i.size || i.bytes || 0) : Math.min(i.bytes || 0, i.size || i.bytes || 0)), 0);
+        rows.append(h('div', { class: 'wsdl-job-sum' }, [
+          h('b', { text: t('wsdl.job.progress').replace('{done}', ready).replace('{n}', items.length) }),
+          size ? h('span', { class: 'hint mono', text: bytes(got) + ' / ' + bytes(size) }) : null,
+          size ? h('div', { class: 'progress' }, h('div', { class: 'progress-bar', style: { width: Math.min(100, Math.round(got * 100 / size)) + '%' } })) : null,
+        ]));
+      }
+      for (const it of items) {
         const pct = it.size ? Math.min(100, Math.round((it.bytes || 0) * 100 / it.size)) : (it.state === 'done' ? 100 : 0);
         const state = it.gone ? t('wsdl.state.gone').replace('{mod}', it.mod)
-          : t('wsdl.state.' + it.state) + (it.mod ? ' → ' + it.mod : '') + (it.error ? ' · ' + it.error : '');
+          : t('wsdl.state.' + it.state) + (it.mod ? ' → ' + it.mod : '') + (it.error ? ' · ' + itemErr(it.error) : '');
         rows.append(h('div', { class: 'wsdl-job-row ' + it.state + (it.gone ? ' gone' : '') }, [
           h('span', { class: 'wsdl-job-name', text: it.title || it.id }),
           h('span', { class: 'wsdl-job-state', text: state }),
-          it.gone ? h('button', { class: 'secondary small', i18n: 'wsdl.again', disabled: busy || !signedIn || st.running, onclick: () => again(it) })
-            : h('div', { class: 'progress' }, h('div', { class: 'progress-bar', style: { width: (it.state === 'done' ? 100 : pct) + '%' } })),
-          h('span', { class: 'hint mono', text: fmtB(it.bytes) + (it.size ? ' / ' + fmtB(it.size) : '') }),
-          busy ? h('span') : h('button', { class: 'icon-x', text: '×', title: t('wsdl.list.remove'), 'aria-label': t('wsdl.list.remove') + ': ' + (it.title || it.id), onclick: () => clear(it.id) }),
+          it.gone ? h('button', { class: 'secondary small wsdl-job-bar', i18n: 'wsdl.again', disabled: busy || !signedIn || st.running, onclick: () => again(it) })
+            : h('div', { class: 'progress wsdl-job-bar' }, h('div', { class: 'progress-bar', style: { width: (it.state === 'done' ? 100 : pct) + '%' } })),
+          h('span', { class: 'hint mono wsdl-job-bytes', text: fmtB(it.bytes) + (it.size ? ' / ' + fmtB(it.size) : '') }),
+          busy ? h('span', { class: 'wsdl-job-x' }) : h('button', { class: 'icon-x wsdl-job-x', text: '×', title: t('wsdl.list.remove'), 'aria-label': t('wsdl.list.remove') + ': ' + (it.title || it.id), onclick: () => clear(it.id) }),
         ]));
       }
       if (!busy && (job.items || []).length) {
@@ -235,8 +275,14 @@ function workshopDownloadCard() {
       if (busy && (job.log || []).length) rows.append(h('pre', { class: 'wsdl-log', text: job.log.join('\n') }));
       s3.push(rows);
     }
-    body.append(step(3, 'wsdl.step.mods', 'todo', s3));
+    body.append(ready
+      ? h('div', { class: 'wsdl-mods' }, [h('div', { class: 'wsdl-step-title', i18n: 'wsdl.step.mods' }), ...s3])
+      : step(3, 'wsdl.step.mods', 'todo', s3));
     applyI18n();
+    if (keep && keep.el.isConnected && document.activeElement !== keep.el) {
+      keep.el.focus({ preventScroll: true });
+      try { if (keep.s != null) keep.el.setSelectionRange(keep.s, keep.e); } catch (e) { /* no caret */ }
+    }
   }
 
   // "Install & update mods" of the Steam Workshop source.

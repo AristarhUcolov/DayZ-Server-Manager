@@ -92,6 +92,11 @@ func (d *TypesDoc) Dirty() int { return len(d.dirty) }
 func (d *TypesDoc) MarkDirty(name string) { d.markDirty(name) }
 
 func Load(path string) (*TypesDoc, error) {
+	return typesCache.get(path, func() (*TypesDoc, error) { return loadTypes(path) }, cloneTypesDoc)
+}
+
+// loadTypes parses path (Load keeps the result until the file changes).
+func loadTypes(path string) (*TypesDoc, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err

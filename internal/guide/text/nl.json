@@ -25,6 +25,30 @@
    ]
   },
   {
+   "id": "install",
+   "title": "De server installeren en bijwerken",
+   "intro": "Het paneel installeert de DayZ-server zelf en houdt hem bij met Valves SteamCMD — dezelfde SteamCMD en hetzelfde Steam-account als Mods → Directe download. Een update kost je nooit je bewerkte bestanden.",
+   "steps": [
+    {
+     "title": "Eén keer inloggen",
+     "body": "Haal op Serverupdates SteamCMD en log in met een Steam-account dat DayZ bezit — Steam levert de server alleen aan eigenaren. Het wachtwoord gaat alleen naar SteamCMD, dat zijn eigen login bewaart."
+    },
+    {
+     "title": "Installeer of werk bij",
+     "body": "Een map zonder server krijgt er een met Installeren. Staat er een server, dan toont Op update controleren de nieuwste build; Nu bijwerken zet hem neer met de server gestopt, Bijwerken bij een herstart na het gebruikelijke aftellen."
+    },
+    {
+     "title": "Kies hoe updates komen",
+     "body": "Mij waarschuwen: het paneel controleert en meldt een nieuwe build — op de pagina, het dashboard en in Discord — en jij werkt bij als je klaar bent. Automatisch installeren: herstart met aftellen en werkt zichzelf bij."
+    }
+   ],
+   "tips": [
+    "Voor elke update zet het paneel serverDZ.cfg, de missies en je andere configs apart. Elk bestand dat je bewerkte komt terug; de nieuwe versie van Bohemia wacht ernaast — vergelijk en neem hem over als je de wijzigingen wilt.",
+    "Komt er een grote patch? Kies Mij waarschuwen: als hij er is, werk eerst de mods en missiebestanden bij, dan de server.",
+    "Servers → Server toevoegen → Downloaden met SteamCMD maakt een verse server in een nieuwe map, op vrije poorten, meteen in het paneel."
+   ]
+  },
+  {
    "id": "mods",
    "title": "Mods",
    "intro": "Een server heeft een eigen kopie van elke mod nodig, plus de .bikey van de mod in de keys-map van de server, plus de mod in de startparameter -mod. De manager doet alle drie en haalt mods uit de bron die je koos: de !Workshop van de gameclient, een mod- of SteamCMD-map, of — in de modus Alleen server — de mods die je zelf hebt geüpload.",
@@ -69,7 +93,7 @@
     },
     {
      "title": "Usage en value = waar het spawnt",
-     "body": "usage is het gebouwtype (Military, Police, Farm…), value is de loot-tier (Tier1 is de kust, Tier4 diep landinwaarts / militair). Een item zonder usage heeft geen plek om te spawnen. Beide namen moeten bestaan in cfglimitsdefinition.xml."
+     "body": "usage is het gebouwtype (Military, Police, Farm…), value is de loot-tier (Tier1 is de kust, Tier4 diep landinwaarts / militair). Een item zonder usage verschijnt nooit in gebouwen — het kan wel van geïnfecteerden, als lading of uit events komen. Beide namen moeten bestaan in cfglimitsdefinition.xml."
     },
     {
      "title": "Gebruik presets voor bulkwerk",
@@ -155,6 +179,30 @@
     "Instellingen → Gedrag bij herstart kan iedereen een ingestelde tijd vóór een herstart kicken en de server vergrendelen zodat niemand in de laatste minuut terugkomt. Personages worden bij het verbreken opgeslagen, dus er gaat niets verloren.",
     "De pagina Chat bewaart een archief van elke dag — inclusief berichten die vanuit het paneel zijn verstuurd en de geplande aankondigingen — met zoeken en een download als .txt. Hoelang het bewaard blijft, stel je daar ook in.",
     "Bij Spelers → Nu online kun je iedereen een bericht sturen, iedereen kicken (bijvoorbeeld voor onderhoud) en binnenkomen blokkeren tot de volgende herstart. Het profiel van een speler toont andere accounts vanaf hetzelfde IP en wat de speler bouwde of vernielde."
+   ]
+  },
+  {
+   "id": "messages",
+   "title": "Serverberichten",
+   "intro": "db/messages.xml is DayZ's eigen berichtensysteem: een welkom na het joinen, herinneringen op een timer en het aftellen dat de server uitzet voor een herstart. De pagina Serverberichten bewerkt het zonder XML.",
+   "steps": [
+    {
+     "title": "Verwelkom spelers",
+     "body": "Schrijf wat een speler na het joinen leest — meteen of een paar minuten later. Meerdere welkomstberichten verschijnen na elkaar."
+    },
+    {
+     "title": "Herinneringen op een timer",
+     "body": "Regels, de Discord-link, een event: een herinnering herhaalt zich elke N minuten zolang de server draait."
+    },
+    {
+     "title": "Het aftellen naar de herstart",
+     "body": "Zet het aan en stel de minuten in: DayZ waarschuwt de spelers en zet de server aan het eind uit. Het paneel weet dat die stop een herstart is, start de server weer en telt geen crash."
+    }
+   ],
+   "tips": [
+    "Deze berichten hebben geen RCon nodig: DayZ toont ze zelf.",
+    "Geavanceerd toont één herstartcyclus op een tijdlijn, elk bericht met alle instellingen en het bestand als XML — opmerkingen blijven.",
+    "De eigen aankondigingen van het paneel (RCon), verderop op deze pagina, zijn de andere weg: op een tijdstip of om de paar minuten, zolang de server draait."
    ]
   },
   {
@@ -302,6 +350,30 @@
    ]
   },
   {
+   "id": "rules",
+   "title": "Globale variabelen en gameplay",
+   "intro": "Twee bestanden bepalen de regels van je wereld: db/globals.xml — geïnfecteerden en dieren, lootstaat, opruim- en inlogtimers — en cfggameplay.json — uithoudingsvermogen, nachten, temperaturen, bouwen, de kaart, de trefferindicator. Beide pagina's tonen ze als afbeeldingen.",
+   "steps": [
+    {
+     "title": "Kies een stijl",
+     "body": "Globals → Visueel: één klik op Vanilla, Relaxte PvE, Snelle PvP of Hardcore stelt geïnfecteerden, dieren, lootstaat, lijkopruiming en inlogtimers in één keer in — en toont vóór het opslaan wat er verandert."
+    },
+    {
+     "title": "Fijnafstemmen",
+     "body": "Versleep de schuifjes: hoeveel geïnfecteerden en dieren tegelijk leven, de twee grepen van de lootstaatbalk, de timers. Alle variabelen toont elke waarde met beschrijving."
+    },
+    {
+     "title": "Gameplay in beeld",
+     "body": "Gameplay toont cfggameplay.json als kaarten: hoe donker nachten zijn, temperaturen per maand, de kaart in de handen, de trefferindicator, bouwcontroles. Het paneel zet het bestand voor je aan."
+    }
+   ],
+   "tips": [
+    "Opslaan vraagt een gestopte server; de oude versie van het bestand gaat eerst naar de Geschiedenis.",
+    "Een DayZ-update kan nieuwe cfggameplay.json-instellingen brengen: het paneel biedt alleen die de build van je server leest.",
+    "De pagina Server toont de instellingen van serverDZ.cfg op dezelfde manier als afbeeldingen."
+   ]
+  },
+  {
    "id": "servers",
    "title": "Meerdere servers",
    "intro": "Eén manager kan meerdere DayZ-servers draaien — Chernarus en Livonia bijvoorbeeld, of een vanilla server en een server met mods. Elke server woont in een eigen map met eigen instellingen, mods, spelers, chat, bans, back-ups, planning en Discord-meldingen; het inloggen op het paneel, externe toegang en de taal van de interface worden gedeeld.",
@@ -345,6 +417,30 @@
    "tips": [
     "Geen adminlog, geen spelers: de geschiedenis heeft de startparameter -adminlog nodig (pagina Server → Startparameters).",
     "Bans → „Bannen op ID” bant iemand die niet op de server is: plak de Steam64-ID uit de link van zijn Steam-profiel, de speler-ID uit de adminlog, een BattlEye-GUID of een IP-adres."
+   ]
+  },
+  {
+   "id": "arena",
+   "title": "Arena en veilige zones",
+   "intro": "Deathmatchrondes op een cirkel van de kaart in vijf modi — ieder voor zich, teamdeathmatch, laatste overlevende, gun game, koning van de heuvel — en veilige zones waar spelers elkaar niet kunnen verwonden. Beide draaien in de eigen servermod van het paneel: spelers downloaden niets.",
+   "steps": [
+    {
+     "title": "Zet de arena op de kaart",
+     "body": "Arena: kies een modus, plaats het midden en de straal, de spawnpunten (eigen per team bij teamdeathmatch), de wachtplek en de heuvel; stel de ronde, het aftellen en de winvoorwaarde in."
+    },
+    {
+     "title": "Kits en server",
+     "body": "Spelers krijgen de kits van de pagina Spelersuitrusting; directe respawn geneest ze en vult hun magazijnen. Eén klik schrijft wat een arenaserver nodig heeft: geen respawnwachttijd, geen inlogtimers, geen geïnfecteerden."
+    },
+    {
+     "title": "Veilige zones",
+     "body": "Veilige zones: cirkels waar geen speler een ander verwondt (of niets schade doet), een melding bij binnenkomen en vertrekken, en een vers personage een paar seconden beschermd."
+    }
+   ],
+   "tips": [
+    "De arena of de zones aan- of uitzetten vraagt een herstart van de server; de rest geldt vanaf de volgende ronde, zonewijzigingen binnen een minuut.",
+    "De arena vervangt de uitrusting van spelers en verplaatst ze: draai haar op een aparte server (Servers) of maak eerst een back-up van de wereld.",
+    "De pagina toont de live score en de laatste rondes; de resultaten gaan ook naar Discord."
    ]
   },
   {
@@ -469,9 +565,9 @@
   "types.quant": "Vulniveau als percentage voor items met een hoeveelheid (drankjes, brandstof). Gebruik -1 om uit te schakelen, anders 0–100.",
   "types.restock": "Seconden die de server wacht voordat hij dit item weer aanvult. 0 betekent direct.",
   "types.tag": "Beperkt waar in een gebouw het item terechtkomt: floor, shelves, ground. Een item zonder tag kan elk oppervlak gebruiken dat de usage toestaat.",
-  "types.usage": "In welke gebouwtypes het item mag spawnen (Military, Police, Farm…). Zonder usage is er geen plek om te spawnen.",
+  "types.usage": "In welke gebouwtypes het item mag spawnen (Military, Police, Farm…). Zonder usage verschijnt het nooit in gebouwen, maar het kan wel van geïnfecteerden, als lading of uit events komen.",
   "types.value": "Loot-tier: Tier1 is de kust, Tier4 diep landinwaarts en militair. Bepaalt hoe ver van de spawn het item verschijnt.",
-  "validator.autofix": "Voegt onbekende usage/value/tag/category-namen toe aan cfglimitsdefinition.xml. Meestal is dit wat gemodde loot laat spawnen — de namen moeten daar bestaan, anders negeert DayZ het item.",
+  "validator.autofix": "Herstelt alles wat een veilige reparatie heeft, met een back-up van elk aangeraakt bestand: registreert types-bestanden die DayZ niet laadt, zet onbekende usage/value/tag/category-namen in cfglimitsdefinition.xml en haalt alles weg wat er twee keer in kwam — een twee keer geregistreerd bestand, een kopie van een types-bestand, een twee keer gedefinieerd voorwerp, event of preset (het bestand dat eerst laadt, houdt het), herhaalde spawnpunten en instellingen. Problemen die jouw beslissing vragen, worden alleen getoond.",
   "validator.severity": "Fouten maken nu iets kapot. Waarschuwingen zijn dingen die DayZ tolereert, maar die meestal betekenen dat de config niet doet wat je bedoelde.",
   "vehicles.lifetime": "De levensduur die de Central Economy voor dit event gebruikt (vanilla-voertuigen: 300). Hij laat intacte auto's niet verdwijnen — vanilla-voertuigen blijven tot ze vernietigd worden of de wereld gewiped wordt. Houd de vanilla-waarde aan tenzij de handleiding van een mod iets anders zegt.",
   "vehicles.loot": "De lootmin / lootmax van de variant uit events.xml, ongewijzigd behouden (vanilla-voertuigen gebruiken 0). De onderdelen van een voertuig — wielen, deuren, accu, bougies — komen uit cfgspawnabletypes: gebruik de knoppen “Onderdelen bij spawn” hieronder, of de pagina Attachments voor kansen per onderdeel.",
@@ -497,7 +593,22 @@
   "server.adminLogBuildActions": "Schrijft het bouwen, demonteren en vernielen van basisonderdelen in de adminlog.",
   "wsdl": "SteamCMD is de eigen opdrachtregel-Steam-client van Valve. Het paneel installeert hem in zijn map, meldt hem één keer aan met je Steam-account (DayZ-Workshop-bestanden worden alleen geleverd aan accounts die het spel bezitten) en downloadt dan de mods die je plakt: elke mod komt in de map van SteamCMD, wordt als @Naam met zijn sleutels naar de server gekopieerd en ingeschakeld. Updaten is dezelfde download opnieuw. Spelers hebben de mods nog steeds nodig: ze abonneren zich zoals gewoonlijk in de Workshop.",
   "veh.tweaks": "Brandstof en radiateur bij het spawnen vereisen geen installatie: bij het starten van de server bouwt het paneel een piepkleine server-side mod (@DZM_ServerTweaks) met deze instellingen en laadt die met -serverMod. Spelers downloaden niets. De waarden gelden voor voertuigen die de economie na de volgende start laat spawnen; auto's die al op de kaart staan, houden de hunne.",
-  "loadout.stats": "Eten en water zijn de energie- en watervoorraad van het personage (0–5000 in DayZ; een nieuw personage krijgt van elk 600, daarom verschijnen de honger- en dorsticonen al snel). Warmte is de warmtebuffer: de warmtevoorraad die een personage bij een vuur opbouwt en die het een tijd tegen kou beschermt. De waarden gelden alleen voor nieuwe personages — ook na een dood —, niet voor spelers die terugkeren naar hun opgeslagen personage. Het paneel schrijft ze vóór elke serverstart in zijn servermod."
+  "loadout.stats": "Eten en water zijn de energie- en watervoorraad van het personage (0–5000 in DayZ; een nieuw personage krijgt van elk 600, daarom verschijnen de honger- en dorsticonen al snel). Warmte is de warmtebuffer: de warmtevoorraad die een personage bij een vuur opbouwt en die het een tijd tegen kou beschermt. De waarden gelden alleen voor nieuwe personages — ook na een dood —, niet voor spelers die terugkeren naar hun opgeslagen personage. Het paneel schrijft ze vóór elke serverstart in zijn servermod.",
+  "server.maxPing": "Spelers van wie de ping boven dit aantal milliseconden blijft, worden gekickt. Leeg: geen grens. 200–300 past bij de meeste servers; lager kickt spelers die ver weg wonen.",
+  "server.pingWarning": "De waarden waarbij de verbindingsindicatoren van spelers geel en rood worden (ping, ms), en de server-FPS waaronder de server als overbelast verschijnt. Ze veranderen alleen wat spelers zien — niemand wordt gekickt.",
+  "server.debugMonitor": "Toont elke speler een venstertje met gezondheid, bloed en positie — handig op test- en PvE-servers, op PvP meestal uit.",
+  "server.battlEye": "BattlEye beschermt de server tegen cheats; RCon en bans per GUID hangen er ook van af. Zet hem alleen uit voor lokale tests.",
+  "server.speedhack": "Hoe streng de server te snel bewegen opmerkt: 1 is streng, 10 mild (decimalen toegestaan). Verhoog iets als spelers met een slechte verbinding opvallen.",
+  "server.shotValidation": "De server controleert of elk schot echt kon gebeuren — bescherming tegen cheats die treffers vervalsen. Standaard beslist DayZ; zet het alleen uit als echte treffers verdwijnen.",
+  "server.allowFilePatching": "Laat spelers toe die met -filePatching starten (losse bestanden in plaats van ondertekende archieven). Alleen voor ontwikkelservers — het verzwakt de beveiliging.",
+  "server.mtReplication": "Verdeelt de replicatie — het sturen van de wereld naar spelers — over werkthreads. Hoeveel er zijn, staat in dayzsetting.xml (hieronder, Prestaties).",
+  "server.simulatedPlayersBatch": "Hoeveel spelers de server per batch simuleert. De standaard (20) past bij bijna elke server; pas het alleen aan bij het afstellen van een heel volle server.",
+  "server.networkRange": "De netwerkbubbel: tot hoe ver van een speler de server nabije objecten met inhoud, inventarisvoorwerpen, verre objecten en verre geluiden stuurt (meter; leeg = DayZ-standaard in grijs). Kleinere afstanden ontlasten server en netwerk; te kleine laten dingen laat verschijnen.",
+  "server.visibility": "De grootste afstand tot waar de server terrein en objecten laat zien (meter; leeg = standaard 1375). Een speler met een lagere eigen instelling houdt die. Lagere waarden ontlasten de server en de FPS van spelers.",
+  "server.logFile": "Het bestand in de profielmap waarin de server zijn console-uitvoer schrijft (bijvoorbeeld server_console.log). Leeg: wordt niet geschreven.",
+  "server.motd": "Bericht van de dag: deze regels verschijnen na het joinen na elkaar in de chat, motdInterval seconden uit elkaar. Voor herinneringen en de herstart-aftelling is er de pagina Serverberichten (messages.xml).",
+  "srvupd": "SteamCMD downloadt de DayZ-server (Steam-app 223350, de experimentele 1042420) in de map van deze server. Voor een update zet het paneel je bestanden apart — serverDZ.cfg, dayzsetting.xml, ban- en whitelist, battleye-configs en alle missiebestanden behalve de wereldopslag — en zet daarna elk bestand terug dat je had bewerkt; de nieuwe versie van Bohemia blijft ernaast om te vergelijken en over te nemen. Bestanden die je nooit bewerkte, krijgen de nieuwe versie. De server moet tijdens de update gestopt zijn.",
+  "srvupd.mode": "Als Bohemia een grote patch uitbrengt, moeten missiebestanden en mods vaak eerst aangepast worden voordat de server weer draait: kies dan ‘Mij waarschuwen’ en werk met de hand bij als je klaar bent. ‘Automatisch installeren’ past bij rustige weken: de controle vindt de nieuwe build, de server herstart met het gebruikelijke aftellen en komt erop terug. Een mislukte update wordt voor dezelfde build niet vanzelf opnieuw geprobeerd."
  },
  "gameplay": {
   "version": "Formaatversie van het bestand. DayZ schrijft deze — laat haar zoals ze is.",

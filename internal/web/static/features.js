@@ -214,6 +214,57 @@ function restartBehaviourCard(c, F, onChange) {
 
 // ---------------------------------------------------- settings: performance
 
+// jobsBlock — DayZ's worker threads (dayzsetting.xml next to the server):
+// maxcores − reservedcores of them. The server ships with 2 and 1, a single
+// worker on any machine; the panel says what fits the cores DayZServer may
+// use. Saved on its own (a file of the server, not manager.json).
+function jobsBlock() {
+  const box = h('div', { class: 'perf-jobs' }, [
+    h('h4', { class: 'sub-title', i18n: 'perf.jobs.title' }),
+    h('p', { class: 'hint', i18n: 'perf.jobs.hint' }),
+  ]);
+  (async () => {
+    let j;
+    try { j = await api.get('/api/server/jobs'); } catch { box.remove(); return; }
+    const maxIn = h('input', { type: 'number', min: '1', max: '64', step: '1', value: String(j.maxcores) });
+    const resIn = h('input', { type: 'number', min: '0', max: '63', step: '1', value: String(j.reservedcores) });
+    const workers = h('b', { class: 'perf-jobs-n' });
+    const note = h('small', { class: 'hint' });
+    const save = h('button', { type: 'button', class: 'primary small', i18n: 'action.save' });
+    const rec = h('button', { type: 'button', class: 'secondary small',
+      text: t('perf.jobs.recommend').replace('{max}', j.recMax).replace('{res}', j.recReserved),
+      onclick: () => { maxIn.value = String(j.recMax); resIn.value = String(j.recReserved); paint(); } });
+    const saved = { m: j.maxcores, r: j.reservedcores };
+    const paint = () => {
+      const m = parseInt(maxIn.value, 10), r = parseInt(resIn.value, 10);
+      const ok = m >= 1 && r >= 0 && r < m;
+      workers.textContent = ok ? t('perf.jobs.workers').replace('{n}', m - r) : t('perf.jobs.bad');
+      workers.classList.toggle('warn-text', !ok);
+      save.disabled = !ok || j.running || (m === saved.m && r === saved.r);
+      rec.hidden = m === j.recMax && r === j.recReserved;
+      note.textContent = j.running ? t('perf.jobs.running') : !j.found ? t('perf.jobs.missing') : '';
+    };
+    maxIn.addEventListener('input', paint);
+    resIn.addEventListener('input', paint);
+    save.onclick = (e) => withBusy(e.currentTarget, async () => {
+      try {
+        j = await api.post('/api/server/jobs', { maxcores: parseInt(maxIn.value, 10), reservedcores: parseInt(resIn.value, 10) });
+        saved.m = j.maxcores; saved.r = j.reservedcores;
+        toast(t('perf.jobs.saved'), 'ok');
+        paint();
+      } catch (err) { handleErr(err); }
+    });
+    box.append(
+      h('div', { class: 'grid-2' }, [field('perf.jobs.max', maxIn), field('perf.jobs.reserved', resIn)]),
+      h('div', { class: 'row perf-jobs-row' }, [workers, h('span', { class: 'grow' }), rec, save]),
+      note,
+    );
+    paint();
+    applyI18n();
+  })();
+  return box;
+}
+
 // performanceCard — CPU affinity (which cores DayZServer may use) and process
 // priority, applied right after every start and immediately on save.
 function performanceCard(c, F) {
@@ -250,6 +301,7 @@ function performanceCard(c, F) {
       h('div', { class: 'field' }, [h('label', { i18n: 'settings.perf.priority', for: assocId(prio) }), prio]),
     ]),
     now,
+    jobsBlock(),
   );
 
   (async () => {
@@ -1747,6 +1799,7 @@ Views.missions = async (root) => {
   if (!list.length) {
     installed.append(h('p', { class: 'warning-bar', i18n: 'missions.none' }));
   } else {
+    if (list.some(m => m.mapState === 'drawing' || m.mapState === 'searching')) watchMissionMaps(installed);
     installed.append(h('div', { class: 'map-grid' }, list.map(m => missionTile(m, { route: 'missions', extra: [
       revealBtn({ path: 'mpmissions/' + m.name }, { iconOnly: true }),
       m.active ? null : h('button', { type: 'button', class: 'danger icon-only', text: '×', title: t('action.delete'), 'aria-label': t('action.delete') + ' ' + m.name,
@@ -1946,7 +1999,13 @@ Views.missions = async (root) => {
 // mpmissions, offer to remove that mission too (moved to the trash).
 async function uninstallModFlow(modName, btn) {
   let linked = [];
-  try { linked = (await api.get('/api/missions/linked?mod=' + encodeURIComponent(modName))).missions || []; } catch {}
+  let ws = {};
+  try {
+    [linked, ws] = await Promise.all([
+      api.get('/api/missions/linked?mod=' + encodeURIComponent(modName)).then(r => r.missions || []).catch(() => []),
+      api.get('/api/workshop/dl/item?mod=' + encodeURIComponent(modName)).catch(() => ({})),
+    ]);
+  } catch {}
   const m = openModal({ title: t('action.uninstall') + ' ' + modName });
   const boxes = linked.map(l => {
     const cb = h('input', { type: 'checkbox', class: 'switch' });
@@ -1962,20 +2021,31 @@ async function uninstallModFlow(modName, btn) {
         h('span', { class: 'mono', text: l.name + (l.active ? ' — ' + t('missions.uninstall.activeKeep') : '') })]));
     }
   }
+  // SteamCMD keeps a copy of a mod it downloaded: remove that too, or keep it
+  // for a quick reinstall.
+  const go = (download) => (e) => withBusy(e.currentTarget, async () => {
+    try {
+      const r = await api.post('/api/mods/uninstall', { mod: modName, download });
+      for (const { l, cb } of boxes) {
+        if (cb.checked && !l.active) await api.post('/api/missions/delete', { name: l.name });
+      }
+      m.close();
+      // The mod went; its SteamCMD copy could not (the reason is SteamCMD's).
+      if (r && r.downloadError) toast(t('msg.removed') + ' — ' + r.downloadError, 'warn');
+      else toast(t(download ? 'mods.uninstall.allDone' : 'msg.removed'), 'ok');
+      await navigate('mods');
+    } catch (err) { handleErr(err); }
+  });
+  if (ws && ws.download) {
+    m.body.append(h('p', { class: 'info-bar', text: t('mods.uninstall.steamcmd').replace('{size}', bytes(ws.dlSize || 0)) }));
+  }
   m.body.append(h('div', { class: 'actions' }, [
-    h('button', { class: 'danger', i18n: 'action.delete', onclick: (e) => withBusy(e.currentTarget, async () => {
-      try {
-        await api.post('/api/mods/uninstall', { mod: modName });
-        for (const { l, cb } of boxes) {
-          if (cb.checked && !l.active) await api.post('/api/missions/delete', { name: l.name });
-        }
-        m.close();
-        toast(t('msg.removed'), 'ok');
-        await navigate('mods');
-      } catch (err) { handleErr(err); }
-    }) }),
+    ws && ws.download
+      ? h('button', { class: 'danger', i18n: 'mods.uninstall.all', onclick: go(true) })
+      : null,
+    h('button', { class: ws && ws.download ? 'secondary' : 'danger', i18n: ws && ws.download ? 'mods.uninstall.serverOnly' : 'action.delete', onclick: go(false) }),
     h('button', { i18n: 'action.cancel', onclick: () => m.close() }),
-  ]));
+  ].filter(Boolean)));
   applyI18n();
 }
 
@@ -2835,14 +2905,63 @@ function attachMapLayers(gm, map, opts = {}) {
   // The picture drawn from the world's own files (terrainmap.go).
   const terrainBox = h('div', { class: 'gm-terrain-ctl' });
   let imgCtl = mapImageControls(map, opts.onImageChange);
+  const calibBox = h('div', { class: 'gm-calib' });
   const panel = h('div', { class: 'gm-layers-panel', hidden: true }, [
     layersHost,
     h('div', { class: 'gm-bg-sec' }, [
       h('div', { class: 'gm-layers-title', i18n: 'map.bg.title' }),
       terrainBox,
       imgCtl,
+      calibBox,
     ]),
   ]);
+  // Lining up an uploaded picture: move and scale it until the Buildings
+  // layer (every loot building at its real position, mapgrouppos.xml) sits
+  // on the houses of the picture. A drawn picture is exact already.
+  const renderCalib = () => {
+    calibBox.replaceChildren();
+    if (!map || !map.hasImage || map.terrain) return;
+    const size = gm.size;
+    const c0 = map.calib || { x0: 0, z0: 0, x1: size, z1: size };
+    let cur = { ...c0 };
+    const num = (v) => h('input', { type: 'number', step: '1', value: String(Math.round(v)), class: 'gm-calib-inp' });
+    const offX = num(cur.x0), offZ = num(cur.z0), wid = num(cur.x1 - cur.x0), hei = num(cur.z1 - cur.z0);
+    const apply = () => {
+      const x0 = Number(offX.value) || 0, z0 = Number(offZ.value) || 0;
+      const w = Math.max(100, Number(wid.value) || size), hh = Math.max(100, Number(hei.value) || size);
+      cur = { x0, z0, x1: x0 + w, z1: z0 + hh };
+      gm.setImageBounds(cur);
+    };
+    for (const inp of [offX, offZ, wid, hei]) inp.addEventListener('input', apply);
+    const step = (inp, d) => () => { inp.value = String((Number(inp.value) || 0) + d); apply(); };
+    const nudge = (labelKey, inp, d) => h('div', { class: 'gm-calib-row' }, [h('label', { for: assocId(inp), i18n: labelKey }),
+      h('button', { type: 'button', class: 'secondary small', text: '−', 'aria-label': t(labelKey) + ' −' + d, title: '−' + d, onclick: step(inp, -d) }), inp,
+      h('button', { type: 'button', class: 'secondary small', text: '+', 'aria-label': t(labelKey) + ' +' + d, title: '+' + d, onclick: step(inp, d) })]);
+    calibBox.append(
+      h('details', { class: 'gm-calib-box' }, [
+        h('summary', { i18n: 'map.calib.title' }),
+        h('p', { class: 'hint', i18n: 'map.calib.hint' }),
+        nudge('map.calib.x0', offX, 25), nudge('map.calib.z0', offZ, 25),
+        nudge('map.calib.w', wid, 50), nudge('map.calib.h', hei, 50),
+        h('div', { class: 'row gm-calib-actions' }, [
+          h('button', { type: 'button', class: 'secondary small', i18n: 'map.calib.buildings', onclick: () => {
+            const cb = layersHost.querySelector('input[data-layer="buildings"]');
+            if (cb && !cb.checked) { cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); }
+          } }),
+          h('button', { type: 'button', class: 'linkish', i18n: 'map.calib.reset', onclick: (e) => withBusy(e.currentTarget, async () => {
+            try { await api.post('/api/map/calib', { map: mapKey, reset: true }); map.calib = null; renderCalib(); gm.setImageBounds(null); toast(t('msg.saved'), 'ok'); }
+            catch (err) { handleErr(err); }
+          }) }),
+          h('button', { type: 'button', class: 'primary small', i18n: 'action.save', onclick: (e) => withBusy(e.currentTarget, async () => {
+            try { await api.post('/api/map/calib', { map: mapKey, ...cur }); map.calib = { ...cur }; _mapDataCache = null; toast(t('msg.saved'), 'ok'); }
+            catch (err) { handleErr(err); }
+          }) }),
+        ]),
+      ]),
+    );
+    applyI18n();
+  };
+  renderCalib();
   gm.controls.append(btn, panel);
   btn.addEventListener('click', (e) => { e.preventDefault(); panel.hidden = !panel.hidden; });
   gm.openLayers = () => { panel.hidden = false; };
@@ -2854,7 +2973,10 @@ function attachMapLayers(gm, map, opts = {}) {
   const S = gm.S, k = S / gm.size;
   const draw = {
     land(info) {
-      return svgEl('image', { href: srvUrl('/api/map/layer.png?layer=land&v=' + ((info.ver || {}).areaflags || 0)), x: 0, y: 0, width: S, height: S, preserveAspectRatio: 'none', class: 'ov-land' });
+      // Over a picture the land is its coastline (the solid mask stands in
+      // for a missing picture and would hide a drawn one).
+      const layer = (gm.hasImage || (map && map.hasImage)) ? 'coast' : 'land';
+      return svgEl('image', { href: srvUrl('/api/map/layer.png?layer=' + layer + '&v=' + ((info.ver || {}).areaflags || 0)), x: 0, y: 0, width: S, height: S, preserveAspectRatio: 'none', class: 'ov-land' });
     },
     tiers(info) {
       return svgEl('image', { href: srvUrl('/api/map/layer.png?layer=tiers&v=' + ((info.ver || {}).areaflags || 0)), x: 0, y: 0, width: S, height: S, preserveAspectRatio: 'none', class: 'ov-tiers' });
@@ -2949,6 +3071,7 @@ function attachMapLayers(gm, map, opts = {}) {
         let st;
         try { st = await api.get('/api/map/terrain'); } catch { continue; }
         if (st.state === 'drawing') { drawingNote(st.phase || ''); continue; }
+        if (st.state === 'searching') { renderTerrain(st); continue; } // the mods are searched for the world
         drawingNote(null);
         renderTerrain(st);
         if (!st.generated) { if (st.error) toast(t('map.terrain.failed').replace('{err}', st.error), 'error'); return; }
@@ -2980,6 +3103,28 @@ function attachMapLayers(gm, map, opts = {}) {
       terrainBox.append(h('p', { class: 'hint', text: t('map.terrain.encrypted') }));
       return;
     }
+    // A modded world: its files are looked for in every mod of the server.
+    if (tr.state === 'searching' && !tr.generated) {
+      terrainBox.append(h('small', { class: 'hint gm-terrain-wait', text: t('map.terrain.searching').replace('{world}', tr.world || '') }));
+      watchDrawing();
+      return;
+    }
+    if (tr.state === 'notfound' && !tr.generated) {
+      terrainBox.append(
+        h('button', { type: 'button', class: 'secondary small', text: t('map.terrain.searchAgain'),
+          onclick: (e) => withBusy(e.currentTarget, async () => {
+            try {
+              const r = await api.post('/api/map/terrain/draw', {});
+              if (r && r.searching) { renderTerrain({ ...tr, state: 'searching', error: '' }); return; }
+              renderTerrain({ ...tr, state: 'drawing', error: '' });
+              drawingNote('read');
+              watchDrawing();
+            } catch (err) { handleErr(err); }
+          }) }),
+        h('small', { class: 'hint warn-text', text: t('map.terrain.notFoundWorld').replace('{world}', tr.world || '') }),
+      );
+      return;
+    }
     const drawing = tr.state === 'drawing';
     terrainBox.append(
       h('button', { type: 'button', class: 'secondary small', disabled: drawing,
@@ -2987,7 +3132,8 @@ function attachMapLayers(gm, map, opts = {}) {
         onclick: (e) => withBusy(e.currentTarget, async () => {
           if (map && map.hasImage && !tr.generated && !(await confirmModal(t('map.terrain.replaceConfirm'), { okText: t('map.terrain.draw') }))) return;
           try {
-            await api.post('/api/map/terrain/draw', {});
+            const r = await api.post('/api/map/terrain/draw', {});
+            if (r && r.searching) { renderTerrain({ ...tr, state: 'searching', error: '' }); return; }
             renderTerrain({ ...tr, state: 'drawing', error: '' });
             drawingNote('read');
             watchDrawing();

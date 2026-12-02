@@ -334,3 +334,36 @@ func TestGearFileName(t *testing.T) {
 		}
 	}
 }
+
+// Older panels wrote "worn" as 0.7–0.9 and "damaged" as 0.45–0.65 — one level
+// too good in DayZ (above 0.7 is pristine). They get the level meant; any
+// other range stays as the admin set it.
+func TestFixLegacyConditions(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	p := &GearPreset{
+		AttachmentSlotItemSets: []GearSlot{{SlotName: "Body", DiscreteItemSets: []GearItem{
+			{ItemType: "TShirt_Beige", Attributes: &GearAttributes{HealthMin: f(0.7), HealthMax: f(0.9)},
+				ComplexChildrenTypes: []GearItem{{ItemType: "Rag", Attributes: &GearAttributes{HealthMin: f(0.45), HealthMax: f(0.65)}}}},
+			{ItemType: "Hoodie_Blue", Attributes: &GearAttributes{HealthMin: f(0.6), HealthMax: f(0.9)}},
+		}}},
+	}
+	if n := p.LegacyConditions(); n != 2 {
+		t.Fatalf("legacy items: %d", n)
+	}
+	if n := p.FixLegacyConditions(); n != 2 {
+		t.Fatalf("fixed: %d", n)
+	}
+	shirt := p.AttachmentSlotItemSets[0].DiscreteItemSets[0]
+	if *shirt.Attributes.HealthMin != 0.55 || *shirt.Attributes.HealthMax != 0.65 {
+		t.Fatalf("worn: %v-%v", *shirt.Attributes.HealthMin, *shirt.Attributes.HealthMax)
+	}
+	if rag := shirt.ComplexChildrenTypes[0]; *rag.Attributes.HealthMin != 0.35 || *rag.Attributes.HealthMax != 0.45 {
+		t.Fatalf("damaged: %v-%v", *rag.Attributes.HealthMin, *rag.Attributes.HealthMax)
+	}
+	if h := p.AttachmentSlotItemSets[0].DiscreteItemSets[1]; *h.Attributes.HealthMin != 0.6 {
+		t.Fatal("a range of the admin's own was changed")
+	}
+	if p.LegacyConditions() != 0 {
+		t.Fatal("still legacy after the fix")
+	}
+}

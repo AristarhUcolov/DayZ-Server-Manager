@@ -25,6 +25,30 @@
    ]
   },
   {
+   "id": "install",
+   "title": "Instalace a aktualizace serveru",
+   "intro": "Panel sám nainstaluje server DayZ a udržuje ho aktuální přes SteamCMD od Valve — stejný SteamCMD a účet Steam jako v Mody → Přímé stahování. Aktualizace vás nikdy nepřipraví o upravené soubory.",
+   "steps": [
+    {
+     "title": "Přihlaste se jednou",
+     "body": "Na stránce Aktualizace serveru získejte SteamCMD a přihlaste se účtem Steam, který vlastní DayZ — Steam dává server jen vlastníkům. Heslo jde jen do SteamCMD, který si přihlášení drží sám."
+    },
+    {
+     "title": "Nainstalujte nebo aktualizujte",
+     "body": "Složka bez serveru ho získá tlačítkem Nainstalovat. Se serverem ukáže Zkontrolovat aktualizaci nejnovější sestavení; Aktualizovat teď ho nainstaluje při zastaveném serveru, Aktualizovat při restartu po obvyklém odpočtu."
+    },
+    {
+     "title": "Zvolte, jak aktualizace přicházejí",
+     "body": "Jen upozornit: panel kontroluje a dá vědět o novém sestavení — na stránce, na přehledu a v Discordu — a vy aktualizujete, až budete připraveni. Instalovat automaticky: restart s odpočtem a aktualizace sama."
+    }
+   ],
+   "tips": [
+    "Před každou aktualizací panel odloží serverDZ.cfg, mise a vaše další konfigurace. Každý upravený soubor se vrátí; nová verze od Bohemie čeká vedle — porovnejte ji a převezměte, pokud chcete její změny.",
+    "Čekáte velký patch? Zvolte Jen upozornit: až vyjde, aktualizujte nejdřív mody a soubory mise, potom server.",
+    "Servery → Přidat server → Stáhnout přes SteamCMD vytvoří čistý server v nové složce, na volných portech, rovnou v panelu."
+   ]
+  },
+  {
    "id": "mods",
    "title": "Módy",
    "intro": "Server potřebuje vlastní kopii každého módu, soubor .bikey módu ve složce keys serveru a mód uvedený ve spouštěcím parametru -mod. Správce udělá všechny tři kroky a módy bere ze zvoleného zdroje: !Workshop klienta hry, složky módů či SteamCMD, nebo — v režimu „Jen server“ — módy, které jste nahráli sami.",
@@ -69,7 +93,7 @@
     },
     {
      "title": "Usage a value = kde se objeví",
-     "body": "usage je typ budovy (Military, Police, Farm…), value je tier lootu (Tier1 je pobřeží, Tier4 hluboké vnitrozemí / armáda). Předmět bez usage se nemá kde objevit. Oba názvy musí existovat v cfglimitsdefinition.xml."
+     "body": "usage je typ budovy (Military, Police, Farm…), value je tier lootu (Tier1 je pobřeží, Tier4 hluboké vnitrozemí / armáda). Předmět bez usage se nikdy neobjeví v budovách — může ale přijít od infikovaných, jako náklad nebo z událostí. Oba názvy musí existovat v cfglimitsdefinition.xml."
     },
     {
      "title": "Hromadná práce s presety",
@@ -155,6 +179,30 @@
     "Nastavení → Chování při restartu umí vyhodit všechny určitou dobu před restartem a uzamknout server, aby se v poslední minutě nikdo nepřipojil. Postavy se ukládají při odpojení, takže se nic neztratí.",
     "Stránka Chat uchovává archiv každého dne — včetně zpráv odeslaných z panelu a plánovaných oznámení — s vyhledáváním a stažením do .txt. Jak dlouho se uchovává, nastavíte přímo tam.",
     "V Hráči → Nyní online můžete napsat všem, vyhodit všechny (třeba před údržbou) a zablokovat vstup do dalšího restartu. Profil hráče ukazuje jiné účty viděné ze stejné IP a co hráč postavil nebo zničil."
+   ]
+  },
+  {
+   "id": "messages",
+   "title": "Zprávy serveru",
+   "intro": "db/messages.xml je vlastní systém zpráv DayZ: uvítání po připojení, připomínky podle časovače a odpočet, který server vypne kvůli restartu. Stránka Zprávy serveru ho upraví bez XML.",
+   "steps": [
+    {
+     "title": "Přivítejte hráče",
+     "body": "Napište, co si hráč přečte po připojení — hned nebo za pár minut. Několik uvítání se zobrazí postupně."
+    },
+    {
+     "title": "Připomínky podle časovače",
+     "body": "Pravidla, odkaz na Discord, událost: připomínka se opakuje každých N minut, dokud server běží."
+    },
+    {
+     "title": "Odpočet k restartu",
+     "body": "Zapněte ho a nastavte minuty: DayZ hráče varuje a na konci server vypne. Panel ví, že tohle zastavení je restart, server znovu spustí a nepočítá ho jako pád."
+    }
+   ],
+   "tips": [
+    "Tyto zprávy nepotřebují RCon: zobrazuje je sama DayZ.",
+    "Pokročilé ukáže jeden cyklus restartu na časové ose, každou zprávu se všemi nastaveními a soubor jako XML — komentáře zůstanou.",
+    "Oznámení samotného panelu (RCon), níže na této stránce, jsou druhá cesta: v danou denní dobu nebo každých pár minut, dokud server běží."
    ]
   },
   {
@@ -302,6 +350,30 @@
    ]
   },
   {
+   "id": "rules",
+   "title": "Globální proměnné a gameplay",
+   "intro": "Pravidla vašeho světa určují dva soubory: db/globals.xml — nakažení a zvířata, stav lootu, časovače úklidu a přihlášení — a cfggameplay.json — výdrž, noci, teploty, stavění, mapa, indikátor zásahu. Obě stránky je ukazují v obrázcích.",
+   "steps": [
+    {
+     "title": "Vyberte styl",
+     "body": "Globální → Vizuálně: jedno kliknutí na Vanilla, Pohodové PvE, Rychlé PvP nebo Hardcore nastaví naráz nakažené, zvířata, stav lootu, úklid těl a časovače přihlášení — a před uložením ukáže, co se změní."
+    },
+    {
+     "title": "Dolaďte",
+     "body": "Posuňte posuvníky: kolik nakažených a zvířat žije najednou, dvě úchyty pruhu stavu lootu, časovače. Všechny proměnné ukáže každou hodnotu s popisem."
+    },
+    {
+     "title": "Gameplay v obrázcích",
+     "body": "Gameplay ukazuje cfggameplay.json na kartách: jak tmavé jsou noci, teploty po měsících, mapa v rukou, indikátor zásahu, kontroly stavění. Soubor za vás zapne panel."
+    }
+   ],
+   "tips": [
+    "Ukládání vyžaduje zastavený server; stará verze souboru jde nejdřív do Historie.",
+    "Aktualizace DayZ může přinést nová nastavení cfggameplay.json: panel nabízí jen ta, která čte sestavení vašeho serveru.",
+    "Stránka Server stejně ukazuje v obrázcích nastavení serverDZ.cfg."
+   ]
+  },
+  {
    "id": "servers",
    "title": "Více serverů",
    "intro": "Jeden správce může provozovat několik serverů DayZ — třeba Chernarus a Livonii, nebo vanilla server a server s módy. Každý server má vlastní složku a vlastní nastavení, módy, hráče, chat, bany, zálohy, plán i oznámení na Discord; přihlášení do panelu, vzdálený přístup a jazyk rozhraní jsou společné.",
@@ -345,6 +417,30 @@
    "tips": [
     "Bez admin logu nejsou hráči: historie potřebuje spouštěcí parametr -adminlog (stránka Server → Spouštěcí parametry).",
     "Bany → „Zabanovat podle ID“ zabanuje někoho, kdo není na serveru: vložte Steam64 ID z odkazu na jeho profil Steam, ID hráče z admin logu, BattlEye GUID nebo IP adresu."
+   ]
+  },
+  {
+   "id": "arena",
+   "title": "Aréna a bezpečné zóny",
+   "intro": "Kola deathmatche na kruhu mapy v pěti režimech — každý sám za sebe, týmový deathmatch, poslední přeživší, gun game, král kopce — a bezpečné zóny, kde se hráči nemohou zranit. Obojí běží ve vlastním serverovém modu panelu: hráči nic nestahují.",
+   "steps": [
+    {
+     "title": "Umístěte arénu na mapu",
+     "body": "Aréna: vyberte režim, umístěte střed a poloměr, body objevení (v týmovém deathmatchi vlastní pro každý tým), místo čekání a kopec; nastavte kolo, odpočet a podmínku výhry."
+    },
+    {
+     "title": "Sady a server",
+     "body": "Hráči dostanou sady ze stránky Výbava hráče; okamžitý respawn je vyléčí a doplní zásobníky. Jedno kliknutí zapíše, co server s arénou potřebuje: žádné čekání na respawn, žádné časovače přihlášení, žádní nakažení."
+    },
+    {
+     "title": "Bezpečné zóny",
+     "body": "Bezpečné zóny: kruhy, kde žádný hráč nezraní jiného (nebo nic nezraní nikoho), upozornění při vstupu a odchodu a ochrana čerstvé postavy na pár sekund."
+    }
+   ],
+   "tips": [
+    "Zapnutí či vypnutí arény nebo zón vyžaduje restart serveru; zbytek platí od dalšího kola, změny zón do minuty.",
+    "Aréna nahrazuje výbavu hráčů a přesouvá je: provozujte ji na samostatném serveru (Servery) nebo nejdřív zálohujte svět.",
+    "Stránka ukazuje živé skóre a poslední kola; výsledky jdou i do Discordu."
    ]
   },
   {
@@ -469,9 +565,9 @@
   "types.quant": "Úroveň naplnění v procentech u předmětů s množstvím (nápoje, palivo). -1 vypne, jinak 0–100.",
   "types.restock": "Kolik sekund server čeká, než předmět doplní. 0 znamená okamžitě.",
   "types.tag": "Zužuje, kde v budově předmět skončí: floor, shelves, ground. Předmět bez tagu může použít jakýkoli povrch povolený usage.",
-  "types.usage": "V jakých typech budov se předmět smí objevit (Military, Police, Farm…). Bez usage se nemá kde objevit.",
+  "types.usage": "V jakých typech budov se předmět smí objevit (Military, Police, Farm…). Bez usage se nikdy neobjeví v budovách, ale může přijít od infikovaných, jako náklad nebo z událostí.",
   "types.value": "Tier lootu: Tier1 je pobřeží, Tier4 hluboké vnitrozemí a armáda. Určuje, jak daleko od spawnu se předmět objeví.",
-  "validator.autofix": "Přidá neznámé názvy usage/value/tag/category do cfglimitsdefinition.xml. Obvykle právě to způsobí, že se loot z módů začne objevovat — názvy tam musí existovat, jinak DayZ záznam ignoruje.",
+  "validator.autofix": "Opraví vše, co má bezpečnou opravu, a zálohuje každý soubor, na který sáhne: zaregistruje soubory types, které DayZ nenačítá, přidá neznámé názvy usage/value/tag/category do cfglimitsdefinition.xml a odstraní vše, co se dostalo dovnitř dvakrát — soubor zaregistrovaný dvakrát, kopii souboru types, předmět, událost nebo preset definované dvakrát (ponechá je soubor načtený jako první), opakované body spawnu a nastavení. Problémy, které potřebují vaše rozhodnutí, jen ukáže.",
   "validator.severity": "Chyby něco rozbíjejí už teď. Varování jsou věci, které DayZ toleruje, ale obvykle znamenají, že konfigurace nedělá to, co jste zamýšleli.",
   "vehicles.lifetime": "Životnost, kterou centrální ekonomika pro tuto událost používá (vanilla vozidla: 300). Nezpůsobí, že by nepoškozená auta mizela — vanilla vozidla zůstávají, dokud nejsou zničena nebo nedojde k wipu. Ponechte vanilla hodnotu, pokud návod módu neříká jinak.",
   "vehicles.loot": "lootmin / lootmax varianty z events.xml, ponechané beze změny (vanilla vozidla používají 0). Díly vozidla — kola, dveře, baterie, svíčky — pocházejí z cfgspawnabletypes: použijte níže tlačítka „Díly při spawnu“, nebo stránku Doplňky pro šance jednotlivých dílů.",
@@ -497,7 +593,22 @@
   "server.adminLogBuildActions": "Zapisuje do admin logu stavbu, rozebírání a ničení dílů základny.",
   "wsdl": "SteamCMD je vlastní konzolový klient Steamu od Valve. Panel ho nainstaluje do své složky, jednou ho přihlásí vaším účtem Steam (soubory Workshopu pro DayZ se poskytují jen účtům, které hru vlastní) a pak stahuje vložené módy: každý skončí ve složce SteamCMD, zkopíruje se na server jako @Název i s klíči a zapne se. Aktualizace je totéž stažení znovu. Hráči módy pořád potřebují: odebírají je ve Workshopu jako obvykle.",
   "veh.tweaks": "Palivo a chladič při objevení nevyžadují žádnou instalaci: při startu serveru panel vytvoří malinký serverový mód (@DZM_ServerTweaks) s těmito nastaveními a načte ho přes -serverMod. Hráči nic nestahují. Hodnoty platí pro vozidla, která ekonomika vytvoří po příštím startu; auta, která už na mapě jsou, si ponechají svoje.",
-  "loadout.stats": "Jídlo a voda jsou zásoby energie a vody postavy (v DayZ 0–5000; nová postava dostane od každého 600, proto se ikony hladu a žízně objeví brzy). Teplo je tepelná rezerva: zásoba tepla, kterou si postava nabere u ohně a která ji na čas chrání před prochladnutím. Hodnoty platí jen pro nové postavy — i po smrti —, ne pro hráče, kteří se vracejí ke své uložené postavě. Panel je zapíše do svého serverového modu před každým spuštěním serveru."
+  "loadout.stats": "Jídlo a voda jsou zásoby energie a vody postavy (v DayZ 0–5000; nová postava dostane od každého 600, proto se ikony hladu a žízně objeví brzy). Teplo je tepelná rezerva: zásoba tepla, kterou si postava nabere u ohně a která ji na čas chrání před prochladnutím. Hodnoty platí jen pro nové postavy — i po smrti —, ne pro hráče, kteří se vracejí ke své uložené postavě. Panel je zapíše do svého serverového modu před každým spuštěním serveru.",
+  "server.maxPing": "Hráči, jejichž ping zůstává nad touto hodnotou v milisekundách, jsou vyhozeni. Prázdné: bez limitu. Většině serverů vyhovuje 200–300; méně vyhodí hráče z daleka.",
+  "server.pingWarning": "Hodnoty, při kterých indikátory spojení u hráčů zežloutnou a zčervenají (ping, ms), a FPS serveru, pod kterými se server ukazuje jako přetížený. Mění jen to, co hráči vidí — nikoho nevyhazují.",
+  "server.debugMonitor": "Ukáže každému hráči malé okno se zdravím, krví a polohou — hodí se na testovací a PvE servery, na PvP bývá vypnuto.",
+  "server.battlEye": "BattlEye chrání server před cheaty; závisí na něm i RCon a bany podle GUID. Vypínejte jen pro lokální testy.",
+  "server.speedhack": "Jak přísně server zachytává příliš rychlý pohyb: 1 přísně, 10 benevolentně (lze desetinná čísla). Mírně zvyšte, když se podezřelými stávají hráči se špatným připojením.",
+  "server.shotValidation": "Server ověřuje, že každý výstřel mohl opravdu nastat — ochrana proti cheatům, které falšují zásahy. Výchozí: rozhodne DayZ; vypněte, jen když mizí poctivé zásahy.",
+  "server.allowFilePatching": "Pustí hráče spuštěné s -filePatching (volné soubory místo podepsaných archivů). Jen pro vývojové servery — oslabuje ochranu.",
+  "server.mtReplication": "Rozkládá replikaci — posílání světa hráčům — do pracovních vláken. Kolik jich je, určuje dayzsetting.xml (níže, Výkon).",
+  "server.simulatedPlayersBatch": "Kolik hráčů server simuluje v jedné dávce. Výchozí hodnota (20) sedí skoro všem; měňte ji jen při ladění velmi plného serveru.",
+  "server.networkRange": "Síťová bublina: do jaké vzdálenosti od hráče server posílá blízké objekty s věcmi, předměty inventáře, vzdálené objekty a vzdálené zvuky (metry; prázdné = výchozí hodnota DayZ šedě). Menší dosahy odlehčí serveru i síti; příliš malé způsobí pozdní objevování věcí.",
+  "server.visibility": "Nejdelší vzdálenost, na kterou server nechá vidět terén a objekty (metry; prázdné = výchozích 1375). Hráč s nižším vlastním nastavením si ho ponechá. Nižší hodnoty ulehčí serveru i FPS hráčů.",
+  "server.logFile": "Soubor ve složce profilu, kam server zapisuje výstup konzole (například server_console.log). Prázdné: nezapisuje se.",
+  "server.motd": "Zpráva dne: tyto řádky se po připojení hráče postupně zobrazí v chatu s odstupem motdInterval sekund. Pro připomínky a odpočet restartu použijte stránku Zprávy serveru (messages.xml).",
+  "srvupd": "SteamCMD stáhne server DayZ (aplikace Steam 223350, experimentální 1042420) do složky tohoto serveru. Před aktualizací panel odloží vaše soubory — serverDZ.cfg, dayzsetting.xml, ban list a whitelist, konfigurace battleye a všechny soubory misí kromě uložení světa — a potom vrátí každý, který jste upravili; nová verze od Bohemie zůstane vedle k porovnání a převzetí. Soubory, které jste nikdy neupravili, dostanou novou verzi. Během aktualizace musí být server zastavený.",
+  "srvupd.mode": "Když Bohemia vydá velký patch, soubory misí a mody často potřebují změny, než server znovu poběží: zvolte pak „Jen upozornit“ a aktualizujte ručně, až budete připraveni. „Instalovat automaticky“ se hodí na klidné týdny: kontrola najde nové sestavení, server se restartuje s obvyklým odpočtem a naběhne na něm. Neúspěšná aktualizace se pro stejné sestavení automaticky neopakuje."
  },
  "gameplay": {
   "version": "Verze formátu souboru. Zapisuje ji DayZ — nechte ji, jak je.",

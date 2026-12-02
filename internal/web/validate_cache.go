@@ -80,12 +80,13 @@ func validateFingerprint(o validator.Options) string {
 		walk(filepath.Join(o.ServerDir, "mpmissions", o.Mission), 8, ".xml", ".json", ".c")
 	}
 	walk(o.ProfilesDir, 4, ".json")
-	// The server root (server.cfg, @mod folders appearing or going) and keys/.
+	// The server root (server.cfg, dayzsetting.xml's workers, @mod folders
+	// appearing or going) and keys/.
 	for _, d := range []string{o.ServerDir, filepath.Join(o.ServerDir, "keys")} {
 		entries, _ := os.ReadDir(d)
 		for _, e := range entries {
 			if info, err := e.Info(); err == nil && (e.IsDir() || strings.EqualFold(filepath.Ext(e.Name()), ".cfg") ||
-				strings.EqualFold(filepath.Ext(e.Name()), ".bikey")) {
+				strings.EqualFold(filepath.Ext(e.Name()), ".bikey") || strings.EqualFold(e.Name(), "dayzsetting.xml")) {
 				stamp(filepath.Join(d, e.Name()), info)
 			}
 		}

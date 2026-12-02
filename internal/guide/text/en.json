@@ -25,6 +25,30 @@
    ]
   },
   {
+   "id": "install",
+   "title": "Installing and updating the server",
+   "intro": "The panel installs the DayZ server itself and keeps it up to date with Valve's SteamCMD — the same SteamCMD and Steam account as Mods → Direct download. An update never costs you your edited files.",
+   "steps": [
+    {
+     "title": "Sign in once",
+     "body": "On Server updates, get SteamCMD and sign in with a Steam account that owns DayZ — Steam serves the server only to owners. The password goes to SteamCMD alone, which keeps its own login."
+    },
+    {
+     "title": "Install or update",
+     "body": "A folder without a server gets one with Install. With a server there, Check shows the newest build; Update now brings it with the server stopped, Update at a restart after the usual countdown."
+    },
+    {
+     "title": "Choose how updates come",
+     "body": "Tell me: the panel checks and says when a build is out — on the page, the dashboard and in Discord — and you update when ready. Install automatically: it restarts with the countdown and updates by itself."
+    }
+   ],
+   "tips": [
+    "Before each update the panel takes serverDZ.cfg, the missions and your other configs aside. Every file you had edited comes back; Bohemia's new version waits beside it — Compare it, then take it over if you want its changes.",
+    "Expecting a big patch? Use Tell me: when it lands, update the mods and mission files first, then the server.",
+    "Servers → Add a server → Download with SteamCMD makes a fresh server in a new folder, on free ports, already in the panel."
+   ]
+  },
+  {
    "id": "mods",
    "title": "Mods",
    "intro": "A server needs its own copy of each mod, plus the mod's .bikey in the server's keys folder, plus the mod listed in the -mod launch parameter. The manager does all three, taking mods from the source you chose: the game client's !Workshop, a mods or SteamCMD folder, or — in Server only mode — the mods you uploaded yourself.",
@@ -69,7 +93,7 @@
     },
     {
      "title": "Usage and value = where it spawns",
-     "body": "usage is the building type (Military, Police, Farm…), value is the loot tier (Tier1 is coastal, Tier4 is deep inland / military). An item with no usage has nowhere to spawn. Both names must exist in cfglimitsdefinition.xml."
+     "body": "usage is the building type (Military, Police, Farm…), value is the loot tier (Tier1 is coastal, Tier4 is deep inland / military). An item with no usage is never placed in buildings — it can still come from infected, as cargo or from events. Both names must exist in cfglimitsdefinition.xml."
     },
     {
      "title": "Use presets for bulk work",
@@ -155,6 +179,30 @@
     "Settings → Restart behaviour can kick everyone a set time before a restart and lock the server so nobody rejoins in the last minute. Characters are saved on disconnect, so nothing is lost.",
     "The Chat page keeps an archive of every day — including messages sent from the panel and the scheduled announcements — with search and a .txt download. How long it is kept is set right there.",
     "Players → Online now can message everyone, kick everyone (say, before maintenance) and lock joining until the next restart. A player's profile lists other accounts seen from the same IP and what the player built or destroyed."
+   ]
+  },
+  {
+   "id": "messages",
+   "title": "Server messages",
+   "intro": "db/messages.xml is DayZ's own message system: a welcome after joining, reminders on a timer, and the countdown that shuts the server down for a restart. The Server messages page edits it without XML.",
+   "steps": [
+    {
+     "title": "Welcome players",
+     "body": "Write what a player reads after joining — right away or a few minutes later. Several welcomes show one after another."
+    },
+    {
+     "title": "Reminders on a timer",
+     "body": "Rules, the Discord link, an event: a reminder repeats every N minutes while the server runs."
+    },
+    {
+     "title": "The restart countdown",
+     "body": "Switch it on and set the minutes: DayZ warns the players and shuts the server down at the end. The panel knows that stop is a restart, starts the server again and does not count a crash."
+    }
+   ],
+   "tips": [
+    "These messages need no RCon: DayZ shows them itself.",
+    "Advanced shows one restart cycle on a timeline, every message with all its settings, and the file as XML — comments kept.",
+    "The panel's own announcements (RCon), further down this page, are the other way: at a time of day or every few minutes, sent while the server runs."
    ]
   },
   {
@@ -302,6 +350,30 @@
    ]
   },
   {
+   "id": "rules",
+   "title": "Globals and gameplay",
+   "intro": "Two files set the rules of your world: db/globals.xml — infected and animals, loot condition, cleanup and login timers — and cfggameplay.json — stamina, nights, temperatures, building, the map, the hit indicator. Both pages show them as pictures.",
+   "steps": [
+    {
+     "title": "Pick a feel",
+     "body": "Globals → Visual: one click on Vanilla, Chilled PvE, Fast PvP or Hardcore sets the infected, animals, loot condition, body cleanup and join timers together — and shows what changes before it saves."
+    },
+    {
+     "title": "Fine-tune",
+     "body": "Drag the sliders for how many infected and animals live at once, the two handles of the loot condition bar and the timers. All variables lists every value with its description."
+    },
+    {
+     "title": "Gameplay as pictures",
+     "body": "Gameplay shows cfggameplay.json as cards: how dark nights are, temperatures month by month, the map in the hands, the hit indicator, building checks. The panel switches the file on for you."
+    }
+   ],
+   "tips": [
+    "Saving needs the server stopped; the file's old version goes into Config history first.",
+    "A DayZ update can bring new cfggameplay.json settings: the panel offers only those your server's build reads.",
+    "The Server page shows the settings of serverDZ.cfg as pictures the same way."
+   ]
+  },
+  {
    "id": "servers",
    "title": "Several servers",
    "intro": "One manager can run several DayZ servers — Chernarus and Livonia, say, or a vanilla server and a modded one. Each server lives in its own folder and keeps its own settings, mods, players, chat, bans, backups, schedule and Discord notifications; the panel login, remote access and the interface language are shared.",
@@ -345,6 +417,30 @@
    "tips": [
     "No admin log — no players: the history needs the -adminlog launch parameter (Server page → Launch parameters).",
     "Bans → “Ban by ID” bans someone who is not on the server: paste the Steam64 ID from their Steam profile link, the player ID from the admin log, a BattlEye GUID or an IP address."
+   ]
+  },
+  {
+   "id": "arena",
+   "title": "Arena and safe zones",
+   "intro": "Deathmatch rounds on a circle of the map in five modes — free for all, team deathmatch, last man standing, gun game, king of the hill — and safe zones where players cannot hurt each other. Both run in the panel's own server-side mod: players download nothing.",
+   "steps": [
+    {
+     "title": "Put the arena on the map",
+     "body": "Arena: pick a mode, place the centre and the radius, the spawn points (each team's own in team deathmatch), the waiting place and the hill; set the round, the countdown and what wins."
+    },
+    {
+     "title": "Kits and the server",
+     "body": "Players get the kits of the Player loadout page; instant respawn heals them and fills their magazines. One click writes what an arena server wants: no respawn delay, no login timers, no infected."
+    },
+    {
+     "title": "Safe zones",
+     "body": "Safe zones: circles where no player hurts another (or nothing hurts anyone), a notice on entering and leaving, and a fresh character protected for a few seconds."
+    }
+   ],
+   "tips": [
+    "Switching the arena or the safe zones on or off takes a server restart; the rest applies at the next round, zone changes within a minute.",
+    "The arena replaces players' gear and moves them: run it on a separate server (Servers) or back up the world first.",
+    "The page shows the live score and the last rounds; the results also go to Discord."
    ]
   },
   {
@@ -417,9 +513,9 @@
   "types.nominal": "How many of this item the server tries to keep in the world at once. 0 means it never spawns.",
   "types.quant": "Fill level as a percentage for items with a quantity (drinks, fuel). Use -1 to disable, otherwise 0–100.",
   "types.restock": "Seconds the server waits before topping this item back up. 0 means immediately.",
-  "types.usage": "Which building types the item may spawn in (Military, Police, Farm…). No usage means no place to spawn.",
+  "types.usage": "Which building types the item may spawn in (Military, Police, Farm…). Without one it is never placed in buildings, but can still come from infected, as cargo or from events.",
   "types.value": "Loot tier: Tier1 is the coast, Tier4 is deep inland and military. Controls how far from spawn the item appears.",
-  "validator.autofix": "Adds unknown usage/value/tag/category names into cfglimitsdefinition.xml. This is usually what makes modded loot start spawning — the names must exist there or DayZ ignores the entry.",
+  "validator.autofix": "Repairs everything that has a safe repair, with a backup of each file it touches: registers custom types files DayZ is not loading, adds unknown usage/value/tag/category names to cfglimitsdefinition.xml, and removes everything that got in twice — a file registered twice, a copied types file, an item, event or preset defined twice (the file loaded first keeps it), repeated spawn points and settings. Problems that need your decision are only reported.",
   "weather.accel": "Multiplies the passage of in-game time. 12 means a full day takes two real hours. Night is separate so you can keep nights short.",
   "weather.dynamic": "Off pins the weather where you set it. On lets the server drift it on its own within the limits.",
   "weather.storm": "Only has an effect when rain and overcast are high enough for a storm to trigger at all.",
@@ -497,6 +593,21 @@
   "server.adminLogBuildActions": "Writes building, dismantling and destroying base parts into the admin log.",
   "wsdl": "SteamCMD is Valve's own command-line Steam client. The panel installs it in its folder, signs it in once with your Steam account (DayZ's Workshop files are served only to accounts that own the game) and then downloads the mods you paste: each lands in SteamCMD's folder, is copied into the server as @Name with its keys, and is switched on. Updating is the same download again. Players still need the mods: they subscribe on the Workshop as usual.",
   "veh.tweaks": "Fuel and radiator at spawn need nothing installed: when the server starts, the panel builds a tiny server-side mod (@DZM_ServerTweaks) with these settings and loads it with -serverMod. Players download nothing. The values apply to vehicles the economy spawns after the next start; cars already on the map keep theirs.",
-  "loadout.stats": "Food and water are the character's energy and water reserves (0–5000 in DayZ; a fresh character gets 600 of each, so the hunger and thirst icons show soon). Warmth is the heat buffer: the warmth reserve a character builds up at a fire, which keeps them from getting cold for a while. The values apply to new characters only — after a death too — not to players who come back to their saved character. The panel writes them into its server-side mod before every server start."
+  "loadout.stats": "Food and water are the character's energy and water reserves (0–5000 in DayZ; a fresh character gets 600 of each, so the hunger and thirst icons show soon). Warmth is the heat buffer: the warmth reserve a character builds up at a fire, which keeps them from getting cold for a while. The values apply to new characters only — after a death too — not to players who come back to their saved character. The panel writes them into its server-side mod before every server start.",
+  "server.maxPing": "Players whose ping stays above this many milliseconds are kicked. Empty: no limit. 200–300 suits most servers; lower kicks players who live far away.",
+  "server.pingWarning": "The values at which the connection indicators players see turn yellow and red (ping, ms), and the server FPS below which the server shows as struggling. They only change what players are shown — they kick nobody.",
+  "server.debugMonitor": "Shows every player a small window with their health, blood and position — handy on test and PvE servers, usually off on PvP.",
+  "server.battlEye": "BattlEye protects the server from cheats; RCon and bans by GUID depend on it too. Turn it off only for local tests.",
+  "server.speedhack": "How strictly the server catches players moving too fast: 1 is strict, 10 lenient (fractions allowed). Raise it a little if players with a bad connection get flagged.",
+  "server.shotValidation": "The server checks that every shot could really happen — protection against cheats that fake hits. Default: as DayZ decides; turn it off only if legitimate hits go missing.",
+  "server.allowFilePatching": "Lets players join with the -filePatching launch option (loose files instead of signed archives). For development servers only — it weakens the protection.",
+  "server.mtReplication": "Spreads the replication — sending the world to players — over worker threads. How many there are is set in dayzsetting.xml (Performance below).",
+  "server.simulatedPlayersBatch": "How many players the server simulates in one batch. The default (20) suits nearly every server; change it only when tuning a very full one.",
+  "server.networkRange": "The network bubble: how far from a player the server sends close objects with items, inventory items, far objects and distant sound effects (metres; empty = DayZ's default in grey). Smaller ranges lighten the server and the network; too small makes things appear late.",
+  "server.visibility": "The farthest terrain and objects the server lets players see (metres; empty = 1375 by default). A player whose own setting is lower keeps it. Lower values ease the server and the players' FPS.",
+  "server.logFile": "The file in the profile folder where the server writes its console output (for example server_console.log). Empty: not written.",
+  "server.motd": "Message of the day: these lines are shown in the chat one after another, motdInterval seconds apart, after a player joins. For timed reminders and a restart countdown use the Server messages page (messages.xml).",
+  "srvupd": "SteamCMD downloads the DayZ server (Steam app 223350, the experimental one 1042420) into this server's folder. Before an update the panel takes your files aside — serverDZ.cfg, dayzsetting.xml, ban and whitelist, battleye configs and every mission's files except the world save — and after it puts back every one you had edited; Bohemia's new version is kept beside it to compare and take over. Files you never edited get Bohemia's new version. The server must be stopped while it updates.",
+  "srvupd.mode": "When Bohemia releases a big patch, mission files and mods often need changes before the server runs again: use \"Tell me\" then, update by hand when ready. \"Install automatically\" suits quiet weeks: the check finds the new build, the server restarts with the usual countdown and comes back on it. A failed update is not retried automatically for the same build."
  }
 }

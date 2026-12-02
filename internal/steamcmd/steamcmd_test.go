@@ -26,6 +26,13 @@ func TestParseLogin(t *testing.T) {
 		{"mobile ok", "Logging in user 'bob' [U:1:1] to Steam Public...\nPlease confirm the login in the Steam Mobile app on your phone.\n\nWaiting for confirmation...\nWaiting for confirmation...OK\nWaiting for user info...OK\n", true, "", "", true},
 		{"rate limit", "Logging in user 'bob' to Steam Public...FAILED (Rate Limit Exceeded)\n", false, "", "ratelimit", false},
 		{"no cache", "Logging in user 'bob' to Steam Public...\nCached credentials not found.\nFAILED (No cached credentials and @NoPromptForPassword is set)\n", false, "", "nocache", false},
+		// Debian 13: SteamCMD colours its output even into a pipe, and a
+		// working saved login says "cached credentials" — it was taken for
+		// a missing one.
+		{"linux colours, cached ok", "\x1b[0mLogging in using cached credentials.\r\n\x1b[0mLogging in user 'bob' [U:1:1] to Steam Public...\x1b[0mOK\r\n\x1b[1m\x1b[0mWaiting for client config...\x1b[0mOK\r\nWaiting for user info...\x1b[0mOK\n", true, "", "", false},
+		{"cached ok", "Logging in using cached credentials.\nLogging in user 'bob' to Steam Public...OK\nWaiting for user info...OK\n", true, "", "", false},
+		// One mod that failed to download is no failed login.
+		{"download failure", "Logging in user 'bob' to Steam Public...OK\nWaiting for user info...OK\nERROR! Download item 123 failed (Failure).\n", true, "", "", false},
 	}
 	for _, c := range cases {
 		r := ParseLogin(c.out)
@@ -128,5 +135,34 @@ func TestSavedLogin(t *testing.T) {
 	}
 	if !tool.SavedLogin("MyAdmin") {
 		t.Fatal("SavedLogin must read SteamCMD's config.vdf")
+	}
+}
+
+func TestNeeds32bitPerLine(t *testing.T) {
+	// A normal Linux run: the two words on different lines are no failure.
+	normal := "Redirecting stderr to '/srv/steamcmd/linux32/steamcmd.log'\n" +
+		"dlmopen steamservice.so failed: steamservice.so: cannot open shared object file: No such file or directory\n"
+	if needs32bit(normal) {
+		t.Fatal("a normal run taken for missing 32-bit libraries")
+	}
+	if !needs32bit("steamcmd.sh: line 39: /srv/steamcmd/linux32/steamcmd: No such file or directory") {
+		t.Fatal("missing loader not seen")
+	}
+}
+
+func TestCleanOutputAndLibs(t *testing.T) {
+	in := "\x1b]0;steamcmd\x07\x1b[1;32mSuccess.\x1b[0m Downloaded item 7 to \"/x/7\" (5 bytes)\rprogress\r\n"
+	got := CleanOutput(in)
+	if strings.Contains(got, "\x1b") || strings.Contains(got, "\r") {
+		t.Fatalf("escapes left: %q", got)
+	}
+	r := ParseDownloads(in, []string{"7"})
+	if !r[0].OK || r[0].Bytes != 5 {
+		t.Fatalf("a coloured download line: %+v", r)
+	}
+	if !needs32bit("/srv/steamcmd/steamcmd.sh: line 39: /srv/steamcmd/linux32/steamcmd: No such file or directory") ||
+		!needs32bit("steamcmd: error while loading shared libraries: libstdc++.so.6: cannot open shared object file") ||
+		needs32bit("Steam>Loading Steam API...OK") {
+		t.Fatal("needs32bit")
 	}
 }

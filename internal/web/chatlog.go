@@ -270,6 +270,8 @@ func (a *chatArchive) readDay(day string) ([]rcon.ChatMsg, error) {
 			out = append(out, m)
 		}
 	}
+	// Lines brought in from an admin log later land after the day's others.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
 	return out, nil
 }
 
@@ -308,6 +310,7 @@ func (h *handlers) registerChat(mux *http.ServeMux) {
 	mux.HandleFunc("/api/chat/days", methods(h.chatDays, http.MethodGet))
 	mux.HandleFunc("/api/chat/archive", methods(h.chatArchiveDay, http.MethodGet))
 	mux.HandleFunc("/api/chat/export", methods(h.chatExport, http.MethodGet))
+	h.registerChatHistory(mux)
 }
 
 func (h *handlers) chatDays(w http.ResponseWriter, r *http.Request) {

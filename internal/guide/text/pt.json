@@ -25,6 +25,30 @@
    ]
   },
   {
+   "id": "install",
+   "title": "Instalar e atualizar o servidor",
+   "intro": "O painel instala o próprio servidor DayZ e o mantém atualizado com o SteamCMD da Valve — o mesmo SteamCMD e a mesma conta Steam de Mods → Download direto. Uma atualização nunca custa seus arquivos editados.",
+   "steps": [
+    {
+     "title": "Entre uma vez",
+     "body": "Em Atualizações do servidor, obtenha o SteamCMD e entre com uma conta Steam que tenha o DayZ — a Steam só entrega o servidor a quem tem o jogo. A senha vai só para o SteamCMD, que guarda o próprio login."
+    },
+    {
+     "title": "Instale ou atualize",
+     "body": "Uma pasta sem servidor recebe um com Instalar. Com servidor, Verificar atualização mostra a build mais recente; Atualizar agora a instala com o servidor parado, Atualizar num reinício após a contagem de sempre."
+    },
+    {
+     "title": "Escolha como as atualizações chegam",
+     "body": "Me avisar: o painel verifica e avisa quando sai uma build — na página, no painel inicial e no Discord — e você atualiza quando estiver pronto. Instalar automaticamente: reinicia com a contagem e atualiza sozinho."
+    }
+   ],
+   "tips": [
+    "Antes de cada atualização o painel separa o serverDZ.cfg, as missões e suas outras configs. Cada arquivo que você editou volta; a nova versão da Bohemia espera ao lado — compare e adote-a se quiser as mudanças.",
+    "Esperando um patch grande? Use Me avisar: quando sair, atualize primeiro os mods e os arquivos de missão, depois o servidor.",
+    "Servidores → Adicionar um servidor → Baixar com o SteamCMD cria um servidor limpo numa pasta nova, em portas livres, já no painel."
+   ]
+  },
+  {
    "id": "mods",
    "title": "Mods",
    "intro": "Um servidor precisa da sua própria cópia de cada mod, do .bikey do mod na pasta keys do servidor e do mod no parâmetro de arranque -mod. O gestor faz as três coisas, tirando os mods da origem escolhida: o !Workshop do cliente, uma pasta de mods ou do SteamCMD, ou — no modo Só servidor — os mods que enviaste tu.",
@@ -69,7 +93,7 @@
     },
     {
      "title": "usage e value = onde aparece",
-     "body": "usage é o tipo de edifício (Military, Police, Farm…), value é o nível de saque (Tier1 é a costa, Tier4 o interior profundo e o militar). Um item sem usage não tem onde aparecer. Ambos os nomes têm de existir em cfglimitsdefinition.xml."
+     "body": "usage é o tipo de edifício (Military, Police, Farm…), value é o nível de saque (Tier1 é a costa, Tier4 o interior profundo e o militar). Um item sem usage nunca aparece em edifícios — mas pode vir de infectados, como carga ou de eventos. Ambos os nomes têm de existir em cfglimitsdefinition.xml."
     },
     {
      "title": "Usa modelos para trabalho em massa",
@@ -155,6 +179,30 @@
     "Configurações → Comportamento do reinício pode expulsar todos algum tempo antes do reinício e bloquear o servidor para que ninguém volte a entrar no último minuto. As personagens são guardadas ao desligar, por isso nada se perde.",
     "A página Chat guarda um arquivo de cada dia — incluindo as mensagens enviadas a partir do painel e os anúncios agendados — com pesquisa e opção de descarregar em .txt. O tempo de conservação define-se lá mesmo.",
     "Em Jogadores → Online agora você pode escrever para todos, expulsar todos (antes de uma manutenção, por exemplo) e bloquear a entrada até o próximo reinício. O perfil de um jogador lista outras contas vistas no mesmo IP e o que ele construiu ou destruiu."
+   ]
+  },
+  {
+   "id": "messages",
+   "title": "Mensagens do servidor",
+   "intro": "db/messages.xml é o sistema de mensagens do próprio DayZ: boas-vindas após entrar, lembretes por temporizador e a contagem que desliga o servidor para um reinício. A página Mensagens do servidor o edita sem XML.",
+   "steps": [
+    {
+     "title": "Dê as boas-vindas",
+     "body": "Escreva o que o jogador lê depois de entrar — na hora ou alguns minutos depois. Várias boas-vindas aparecem uma após a outra."
+    },
+    {
+     "title": "Lembretes por temporizador",
+     "body": "Regras, o link do Discord, um evento: um lembrete se repete a cada N minutos enquanto o servidor roda."
+    },
+    {
+     "title": "A contagem do reinício",
+     "body": "Ligue-a e defina os minutos: o DayZ avisa os jogadores e desliga o servidor no fim. O painel sabe que essa parada é um reinício, inicia o servidor de novo e não conta como queda."
+    }
+   ],
+   "tips": [
+    "Essas mensagens não precisam de RCon: o próprio DayZ as mostra.",
+    "Avançado mostra um ciclo de reinício numa linha do tempo, cada mensagem com todas as configurações e o arquivo como XML — comentários mantidos.",
+    "Os anúncios do próprio painel (RCon), mais abaixo nesta página, são a outra via: a uma hora do dia ou a cada poucos minutos, enquanto o servidor corre."
    ]
   },
   {
@@ -302,6 +350,30 @@
    ]
   },
   {
+   "id": "rules",
+   "title": "Variáveis globais e jogabilidade",
+   "intro": "Dois arquivos definem as regras do seu mundo: db/globals.xml — infectados e animais, estado do loot, temporizadores de limpeza e de entrada — e cfggameplay.json — estamina, noites, temperaturas, construção, mapa, indicador de acertos. As duas páginas os mostram em imagens.",
+   "steps": [
+    {
+     "title": "Escolha um estilo",
+     "body": "Globais → Visual: um clique em Vanilla, PvE tranquilo, PvP rápido ou Hardcore define de uma vez infectados, animais, estado do loot, limpeza de corpos e temporizadores de entrada — e mostra o que muda antes de salvar."
+    },
+    {
+     "title": "Ajuste",
+     "body": "Arraste os controles: quantos infectados e animais vivem ao mesmo tempo, as duas alças da barra de estado do loot, os temporizadores. Todas as variáveis lista cada valor com sua descrição."
+    },
+    {
+     "title": "A jogabilidade em imagens",
+     "body": "Jogabilidade mostra o cfggameplay.json em cartões: o quanto as noites são escuras, temperaturas mês a mês, o mapa nas mãos, o indicador de acertos, as verificações de construção. O painel ativa o arquivo para você."
+    }
+   ],
+   "tips": [
+    "Salvar exige o servidor parado; a versão antiga do arquivo vai antes para o Histórico.",
+    "Uma atualização do DayZ pode trazer novas configurações do cfggameplay.json: o painel oferece só as que a build do seu servidor lê.",
+    "A página Servidor mostra do mesmo jeito, em imagens, as configurações do serverDZ.cfg."
+   ]
+  },
+  {
    "id": "servers",
    "title": "Vários servidores",
    "intro": "Um só gestor pode correr vários servidores DayZ — Chernarus e Livonia, por exemplo, ou um servidor vanilla e outro com mods. Cada servidor vive na sua própria pasta e tem as suas definições, mods, jogadores, chat, banimentos, cópias de segurança, agendamento e notificações Discord; a autenticação do painel, o acesso remoto e o idioma da interface são partilhados.",
@@ -345,6 +417,30 @@
    "tips": [
     "Sem registo admin não há jogadores: o histórico precisa do parâmetro de arranque -adminlog (página Servidor → Parâmetros de arranque).",
     "Banimentos → «Banir por ID» bane alguém que não está no servidor: cola o Steam64 ID do link do perfil Steam, o ID do jogador do registo admin, um GUID BattlEye ou um endereço IP."
+   ]
+  },
+  {
+   "id": "arena",
+   "title": "Arena e zonas seguras",
+   "intro": "Rodadas de deathmatch num círculo do mapa em cinco modos — todos contra todos, em equipes, último sobrevivente, gun game, rei da colina — e zonas seguras onde os jogadores não podem se ferir. Ambos rodam no mod de servidor do próprio painel: os jogadores não baixam nada.",
+   "steps": [
+    {
+     "title": "Coloque a arena no mapa",
+     "body": "Arena: escolha um modo, posicione o centro e o raio, os pontos de surgimento (os de cada equipe no modo em equipes), o local de espera e a colina; defina a rodada, a contagem e o que vence."
+    },
+    {
+     "title": "Kits e servidor",
+     "body": "Os jogadores recebem os kits da página Equipamento do jogador; o renascimento instantâneo os cura e enche os carregadores. Um clique grava o que um servidor de arena precisa: sem espera para renascer, sem temporizadores de entrada, sem infectados."
+    },
+    {
+     "title": "Zonas seguras",
+     "body": "Zonas seguras: círculos onde nenhum jogador fere outro (ou nada causa dano), um aviso ao entrar e sair, e um personagem novo protegido por alguns segundos."
+    }
+   ],
+   "tips": [
+    "Ligar ou desligar a arena ou as zonas exige reiniciar o servidor; o resto vale a partir da próxima rodada, mudanças de zonas em um minuto.",
+    "A arena substitui o equipamento dos jogadores e os move: use-a num servidor separado (Servidores) ou faça antes um backup do mundo.",
+    "A página mostra o placar ao vivo e as últimas rodadas; os resultados também vão para o Discord."
    ]
   },
   {
@@ -403,7 +499,7 @@
   "types.min": "Quando a quantidade desce até aqui, o servidor agenda um reaparecimento. Não deve exceder nominal: o DayZ corta e regista um aviso.",
   "types.lifetime": "Segundos que um item intocado sobrevive antes de desaparecer. 3888000 são 45 dias.",
   "types.restock": "Segundos que o servidor espera antes de repor este item. 0 significa imediatamente.",
-  "types.usage": "Em que tipos de edifício o item pode aparecer (Military, Police, Farm…). Sem usage não tem onde aparecer.",
+  "types.usage": "Em que tipos de edifício o item pode aparecer (Military, Police, Farm…). Sem usage nunca aparece em edifícios, mas pode vir de infectados, como carga ou de eventos.",
   "types.value": "Nível de saque: Tier1 é a costa, Tier4 o interior profundo e o militar. Controla a que distância do ponto de partida o item surge.",
   "types.quant": "Nível de enchimento em percentagem para itens com quantidade (bebidas, combustível). -1 desativa, caso contrário 0–100.",
   "types.bulk": "Aplica estes valores a todas as linhas selecionadas de uma vez. Só mudam os campos que preencheres.",
@@ -430,7 +526,7 @@
   "settings.backup": "Comprime configurações e ficheiros de missão de forma agendada e mantém os N mais recentes. À parte, cada ficheiro que o painel sobrescreve recebe um .bak com data ao lado.",
   "settings.exposure": "«Somente local» significa que só este PC pode abrir o painel. «Rede local» permite que o teu telemóvel e outros dispositivos em casa o abram. «Internet» torna-o acessível a partir de qualquer lugar — exige a autenticação do painel, e Configurações → Acesso remoto verifica o resto (router, firewall, IP público).",
   "settings.adminlog": "Ativa -adminlog, que escreve o ficheiro .ADM. A página Jogadores e o registo de abates são construídos a partir dele e ficam vazios sem ele.",
-  "validator.autofix": "Acrescenta nomes desconhecidos de usage/value/tag/category a cfglimitsdefinition.xml. Normalmente é isto que faz o saque modificado começar a aparecer: os nomes têm de estar lá ou o DayZ ignora a entrada.",
+  "validator.autofix": "Repara tudo o que tem uma reparação segura, com uma cópia de segurança de cada ficheiro tocado: regista os ficheiros types que o DayZ não carrega, adiciona os nomes usage/value/tag/category desconhecidos ao cfglimitsdefinition.xml e retira tudo o que entrou duas vezes — um ficheiro registado duas vezes, uma cópia de um ficheiro types, um item, evento ou preset definido duas vezes (fica no ficheiro carregado primeiro), pontos de spawn e definições repetidos. Os problemas que precisam da tua decisão são só mostrados.",
   "validator.severity": "Os erros partem algo agora. Os avisos o DayZ tolera, mas costumam significar que a configuração não faz o que pretendias.",
   "wipe": "Apaga o estado guardado do mundo: jogadores, veículos, bases. As tabelas de saque e as configurações ficam intactas. As pastas são postas de lado em vez de apagadas, por isso um engano pode ser desfeito à mão.",
   "events.nominal": "Quantos eventos deste tipo o servidor mantém a decorrer ao mesmo tempo. Veículos, quedas de helicóptero, manadas de animais e grupos de infetados são todos eventos.",
@@ -497,7 +593,22 @@
   "server.adminLogBuildActions": "Escreve no registo admin a construção, desmontagem e destruição de peças da base.",
   "wsdl": "O SteamCMD é o cliente Steam de linha de comando da própria Valve. O painel o instala na própria pasta, faz login uma vez com sua conta Steam (os arquivos do Workshop do DayZ só são entregues a contas que têm o jogo) e depois baixa os mods que você colar: cada um vai para a pasta do SteamCMD, é copiado para o servidor como @Nome com suas chaves e ativado. Atualizar é o mesmo download de novo. Os jogadores continuam precisando dos mods: eles se inscrevem no Workshop como sempre.",
   "veh.tweaks": "Combustível e radiador ao aparecer não precisam de nada instalado: ao iniciar o servidor, o painel cria um mod minúsculo do lado do servidor (@DZM_ServerTweaks) com essas configurações e o carrega com -serverMod. Os jogadores não baixam nada. Os valores valem para os veículos que a economia gerar após a próxima inicialização; os carros que já estão no mapa mantêm os seus.",
-  "loadout.stats": "Comida e água são as reservas de energia e de água do personagem (0–5000 no DayZ; um personagem novo recebe 600 de cada, por isso os ícones de fome e sede aparecem logo). Calor é a reserva térmica: o calor que um personagem acumula junto ao fogo e que por um tempo o impede de passar frio. Os valores valem só para personagens novos — também depois de morrer —, não para jogadores que voltam ao personagem salvo. O painel os grava no seu mod de servidor antes de cada início do servidor."
+  "loadout.stats": "Comida e água são as reservas de energia e de água do personagem (0–5000 no DayZ; um personagem novo recebe 600 de cada, por isso os ícones de fome e sede aparecem logo). Calor é a reserva térmica: o calor que um personagem acumula junto ao fogo e que por um tempo o impede de passar frio. Os valores valem só para personagens novos — também depois de morrer —, não para jogadores que voltam ao personagem salvo. O painel os grava no seu mod de servidor antes de cada início do servidor.",
+  "server.maxPing": "Jogadores cujo ping fica acima desses milissegundos são expulsos. Vazio: sem limite. 200–300 serve para a maioria; menos expulsa quem mora longe.",
+  "server.pingWarning": "Os valores em que os indicadores de conexão dos jogadores ficam amarelos e vermelhos (ping, ms), e o FPS do servidor abaixo do qual ele aparece sobrecarregado. Só mudam o que os jogadores veem — ninguém é expulso.",
+  "server.debugMonitor": "Mostra a cada jogador uma janelinha com saúde, sangue e posição — útil em servidores de teste e PvE, geralmente desligado no PvP.",
+  "server.battlEye": "O BattlEye protege o servidor contra trapaças; RCon e banimentos por GUID também dependem dele. Desligue só para testes locais.",
+  "server.speedhack": "Quão rígido o servidor é ao pegar quem se move rápido demais: 1 é rígido, 10 tolerante (aceita decimais). Aumente um pouco se jogadores com conexão ruim forem marcados.",
+  "server.shotValidation": "O servidor confere se cada tiro poderia mesmo acontecer — proteção contra trapaças que falsificam acertos. Padrão: o DayZ decide; desligue só se acertos legítimos sumirem.",
+  "server.allowFilePatching": "Deixa entrar jogadores com a opção -filePatching (arquivos soltos em vez de pacotes assinados). Só para servidores de desenvolvimento — enfraquece a proteção.",
+  "server.mtReplication": "Distribui a replicação — o envio do mundo aos jogadores — entre threads de trabalho. Quantas são, define o dayzsetting.xml (abaixo, Desempenho).",
+  "server.simulatedPlayersBatch": "Quantos jogadores o servidor simula por lote. O padrão (20) serve para quase todos; mude só ao ajustar um servidor muito cheio.",
+  "server.networkRange": "A bolha de rede: a que distância do jogador o servidor envia objetos próximos com itens, itens de inventário, objetos distantes e sons distantes (metros; vazio = padrão do DayZ em cinza). Alcances menores aliviam servidor e rede; pequenos demais fazem as coisas surgirem tarde.",
+  "server.visibility": "A maior distância em que o servidor deixa ver terreno e objetos (metros; vazio = 1375 por padrão). Quem tem ajuste próprio menor o mantém. Valores menores aliviam o servidor e o FPS dos jogadores.",
+  "server.logFile": "O arquivo na pasta de perfil onde o servidor grava a saída do console (por exemplo server_console.log). Vazio: não é gravado.",
+  "server.motd": "Mensagem do dia: estas linhas aparecem no chat uma após a outra, com motdInterval segundos de intervalo, quando um jogador entra. Para lembretes e a contagem de reinício usa a página Mensagens do servidor (messages.xml).",
+  "srvupd": "O SteamCMD baixa o servidor DayZ (app Steam 223350; o experimental, 1042420) na pasta deste servidor. Antes de uma atualização o painel separa seus arquivos — serverDZ.cfg, dayzsetting.xml, listas de banidos e liberados, configs do battleye e todos os arquivos de missão exceto o salvamento do mundo — e depois devolve cada um que você tinha editado; a nova versão da Bohemia fica ao lado para comparar e adotar. Arquivos que você nunca editou recebem a nova versão. O servidor precisa estar parado durante a atualização.",
+  "srvupd.mode": "Quando a Bohemia lança um patch grande, arquivos de missão e mods costumam precisar de mudanças antes de o servidor voltar: use então “Me avisar” e atualize manualmente quando estiver pronto. “Instalar automaticamente” serve para semanas tranquilas: a verificação encontra a nova build, o servidor reinicia com a contagem de sempre e volta nela. Uma atualização que falhou não é repetida sozinha para a mesma build."
  },
  "gameplay": {
   "version": "Versão do formato do ficheiro. É o DayZ que a escreve — deixa-a como está.",

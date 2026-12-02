@@ -7,9 +7,11 @@
 // machine — the files are the ones DayZ itself loads.
 //
 // The first map page opened draws it by itself when the world has no
-// picture yet; the admin can draw it again (after a game update) or replace
-// it with a picture of their own. Encrypted worlds (the DLC maps come as
-// .ebo) are left alone: the mission's land and buildings layers stay.
+// picture yet, and the Missions page draws the worlds of every installed
+// mission the same way (modded maps included); the admin can draw it again
+// (after a game update) or replace it with a picture of their own. Encrypted
+// worlds (the DLC maps come as .ebo) are drawn from their navigation mesh,
+// never opened.
 package web
 
 import (
@@ -23,6 +25,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"dayzmanager/internal/pbo"
@@ -59,6 +62,7 @@ type terrainFound struct {
 	Found     bool // either: the world can be drawn
 	Encrypted bool // the terrain file comes only as an .ebo
 	StrPBO    string
+	Deep      bool // every mod archive was searched (not just the ones named after the world)
 	at        time.Time
 }
 
@@ -127,18 +131,32 @@ func (h *handlers) terrainFind() terrainFound {
 	if err != nil {
 		return terrainFound{}
 	}
-	world := worldToken(tpl)
+	return h.terrainFindWorld(worldToken(tpl))
+}
+
+// terrainFindWorld finds one world (any installed mission's): see
+// terrainFind. A world not found is looked for again after two minutes — a
+// map mod installed meanwhile shows up without restarting the panel.
+func (h *handlers) terrainFindWorld(world string) terrainFound {
 	if world == "" {
 		return terrainFound{}
 	}
 	ck := h.app.ServerDir + "|" + world
 	terrains.Lock()
-	if f, ok := terrains.found[ck]; ok && time.Since(f.at) < 10*time.Minute {
-		terrains.Unlock()
-		return f
+	if f, ok := terrains.found[ck]; ok {
+		keep := 10 * time.Minute
+		if !f.Found {
+			keep = 2 * time.Minute
+		}
+		if time.Since(f.at) < keep || terrains.deep[ck] {
+			terrains.Unlock()
+			return f
+		}
 	}
 	terrains.Unlock()
-	f := findWorld(h.app.ServerDir, world, false)
+	cfg := h.app.Cfg()
+	modPaths := append(append([]string(nil), cfg.Mods...), cfg.ServerMods...)
+	f := findWorldIn(h.app.ServerDir, modPaths, world, false)
 	f.at = time.Now()
 	terrains.Lock()
 	terrains.found[ck] = f
@@ -150,7 +168,7 @@ func (h *handlers) terrainFind() terrainFound {
 	if deep {
 		dir := h.app.ServerDir
 		go util.SafeGo(h.app.Log, "world search", func() {
-			d := findWorld(dir, world, true)
+			d := findWorldIn(dir, modPaths, world, true)
 			d.at = time.Now()
 			terrains.Lock()
 			terrains.found[ck] = d
@@ -161,29 +179,93 @@ func (h *handlers) terrainFind() terrainFound {
 	return f
 }
 
+// terrainSearching reports whether every mod archive is being searched for
+// the world right now.
+func (h *handlers) terrainSearching(world string) bool {
+	terrains.Lock()
+	defer terrains.Unlock()
+	return terrains.deep[h.app.ServerDir+"|"+world]
+}
+
 // findWorld searches serverDir/addons and every <folder>/addons of the
-// server (DLC worlds, mods) for <world>.wrp: the archives named after the
-// world, and with deep every other mod archive too.
+// server (DLC worlds, mods) for the world: see findWorldIn.
 func findWorld(serverDir, world string, deep bool) terrainFound {
-	out := terrainFound{World: world}
-	if p := filepath.Join(serverDir, "dta", "languagecore.pbo"); fileExists(p) {
-		out.StrPBO = p
+	return findWorldIn(serverDir, nil, world, deep)
+}
+
+// worldSkipDirs are server folders that never hold mods (and may be big).
+var worldSkipDirs = map[string]bool{"mpmissions": true, "profiles": true, "logs": true, "battleye": true, "keys": true,
+	"dta": true, "addons": true, "steamapps": true, ".dayz-manager": true, "config": true, "server_manager": true,
+	"bliss": true, "sakhal": true, "docs": true, "webview2": true}
+
+// worldDirs are the addons folders a world may come from: the game's, the
+// DLC folders and every mod folder of the server — also one level down (a
+// "mods" or "!Workshop" folder holding the @mods) and the mods the server
+// loads from elsewhere (paths in the mod lists).
+func worldDirs(serverDir string, modPaths []string) (base string, dirs []string) {
+	seen := map[string]bool{}
+	add := func(d string) {
+		if d == "" {
+			return
+		}
+		k := strings.ToLower(filepath.Clean(d))
+		if !seen[k] {
+			seen[k] = true
+			dirs = append(dirs, d)
+		}
 	}
-	base := addonsDir(serverDir)
-	var dirs []string
-	if base != "" {
-		dirs = append(dirs, base)
-	}
+	base = addonsDir(serverDir)
+	add(base)
+	isDir := func(e os.DirEntry) bool { return e.IsDir() || e.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 }
 	if ents, err := os.ReadDir(serverDir); err == nil {
 		for _, e := range ents {
-			if !e.IsDir() && e.Type()&(os.ModeSymlink|os.ModeIrregular) == 0 {
+			if !isDir(e) {
 				continue
 			}
-			if d := addonsDir(filepath.Join(serverDir, e.Name())); d != "" {
-				dirs = append(dirs, d)
+			top := filepath.Join(serverDir, e.Name())
+			if d := addonsDir(top); d != "" {
+				add(d)
+				continue
+			}
+			if worldSkipDirs[strings.ToLower(e.Name())] || strings.HasPrefix(e.Name(), "@") {
+				continue
+			}
+			subs, err := os.ReadDir(top)
+			if err != nil || len(subs) > 400 {
+				continue
+			}
+			for _, s := range subs {
+				if isDir(s) {
+					add(addonsDir(filepath.Join(top, s.Name())))
+				}
 			}
 		}
 	}
+	for _, m := range modPaths {
+		m = strings.TrimSpace(m)
+		if m == "" {
+			continue
+		}
+		p := m
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(serverDir, m)
+		}
+		add(addonsDir(p))
+	}
+	return base, dirs
+}
+
+// findWorldIn searches the addons folders (worldDirs) for the world's
+// terrain file: <world>.wrp, or the only .wrp of an archive named after the
+// world or whose prefix names it (map mods name their files as they like).
+// The archives named after the world are opened at once; with deep, every
+// other mod archive too.
+func findWorldIn(serverDir string, modPaths []string, world string, deep bool) terrainFound {
+	out := terrainFound{World: world, Deep: deep}
+	if p := filepath.Join(serverDir, "dta", "languagecore.pbo"); fileExists(p) {
+		out.StrPBO = p
+	}
+	base, dirs := worldDirs(serverDir, modPaths)
 	var named, others []string
 	for _, d := range dirs {
 		ents, err := os.ReadDir(d)
@@ -228,6 +310,11 @@ func findWorld(serverDir, world string, deep bool) terrainFound {
 			if !out.HasWRP {
 				if src, err := terrain.Locate(p, world); err == nil {
 					out.Src, out.HasWRP = src, true
+				} else if named || pboPrefixHas(p, world) {
+					// Its world file under another name.
+					if src, err := terrain.Locate(p, ""); err == nil {
+						out.Src, out.HasWRP = src, true
+					}
 				}
 			}
 		}
@@ -275,11 +362,16 @@ func (h *handlers) terrainStatus(lang string) map[string]interface{} {
 	}
 	f := h.terrainFind()
 	meta := h.readTerrainMeta(key)
+	out["world"] = f.World
 	switch {
 	case f.Found:
 		out["state"] = "available"
 	case f.Encrypted:
 		out["state"] = "encrypted"
+	case f.World != "" && h.terrainSearching(f.World):
+		out["state"] = "searching"
+	case f.World != "" && f.Deep:
+		out["state"] = "notfound"
 	}
 	terrains.Lock()
 	job := terrains.jobs[h.terrainKey(key)]
@@ -311,7 +403,7 @@ func (h *handlers) terrainStatus(lang string) map[string]interface{} {
 		case meta != nil && (meta.V < terrainRenderVersion || sourceChanged(meta, f)) && (jc == nil || jc.State != "error"):
 			auto = true
 		}
-		if auto && h.startTerrainDraw(key, f, false) {
+		if auto && h.startTerrainDraw(key, f, false, h.activeMissionDir()) {
 			out["state"] = "drawing"
 			out["phase"] = "read"
 		}
@@ -370,7 +462,7 @@ func round1(v float64) float64 { return float64(int64(v*10+0.5)) / 10 }
 // when one is already being drawn). manual: the admin asked, so it replaces
 // any picture; a drawing that started by itself gives way to a picture the
 // admin adds meanwhile.
-func (h *handlers) startTerrainDraw(key string, f terrainFound, manual bool) bool {
+func (h *handlers) startTerrainDraw(key string, f terrainFound, manual bool, missionDir string) bool {
 	jk := h.terrainKey(key)
 	terrains.Lock()
 	if j := terrains.jobs[jk]; j != nil && j.State == "drawing" {
@@ -383,7 +475,7 @@ func (h *handlers) startTerrainDraw(key string, f terrainFound, manual bool) boo
 	_ = os.MkdirAll(h.mapImageDir(), 0o755)
 	_ = os.WriteFile(h.terrainAutoPath(key), []byte(time.Now().Format(time.RFC3339)), 0o644)
 	go util.SafeGo(h.app.Log, "map drawing", func() {
-		err := h.drawTerrain(key, f, manual, func(phase string) {
+		err := h.drawTerrain(key, f, manual, missionDir, func(phase string) {
 			terrains.Lock()
 			job.Phase = phase
 			terrains.Unlock()
@@ -403,8 +495,9 @@ func (h *handlers) startTerrainDraw(key string, f terrainFound, manual bool) boo
 }
 
 // drawTerrain reads the world, draws it and stores the picture as key's map
-// picture.
-func (h *handlers) drawTerrain(key string, f terrainFound, manual bool, phase func(string)) error {
+// picture. missionDir: a mission on this world (its forests and, for a
+// world drawn from its navigation mesh, its land and size).
+func (h *handlers) drawTerrain(key string, f terrainFound, manual bool, missionDir string, phase func(string)) error {
 	terrainDrawMu.Lock()
 	defer terrainDrawMu.Unlock()
 	defer debug.FreeOSMemory() // hand the drawing's memory back at once
@@ -416,7 +509,7 @@ func (h *handlers) drawTerrain(key string, f terrainFound, manual bool, phase fu
 	if f.HasWRP {
 		if w, err = terrain.Read(f.Src); err == nil {
 			places, _ = terrain.ReadPlaces(f.Src.PBO, f.World)
-			terrain.AddClusterForests(w, h.activeMissionDir())
+			terrain.AddClusterForests(w, missionDir)
 		} else if !f.HasNav {
 			return err
 		} else {
@@ -426,7 +519,7 @@ func (h *handlers) drawTerrain(key string, f terrainFound, manual bool, phase fu
 	if w == nil {
 		// The world's navigation mesh and the mission's files (navmesh.go).
 		mode, from = "navmesh", f.Nav.PBO
-		if w, err = terrain.ReadNavmesh(f.Nav, h.activeMissionDir(), h.areaFlagsWorldSize()); err != nil {
+		if w, err = terrain.ReadNavmesh(f.Nav, missionDir, areaFlagsWorldSizeIn(missionDir)); err != nil {
 			return err
 		}
 	}
@@ -483,12 +576,25 @@ func (h *handlers) mapTerrain(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, h.terrainStatus(lang))
 }
 
-// mapTerrainDraw: POST to draw (again) the active world's picture from the
-// server's files, replacing the current picture.
+// mapTerrainDraw: POST to draw (again) a world's picture from the server's
+// files, replacing the current picture: the active mission's, or
+// {"mission": name} — one on the Missions page.
 func (h *handlers) mapTerrainDraw(w http.ResponseWriter, r *http.Request) {
-	mi := h.currentMap()
+	var req struct {
+		Mission string `json:"mission"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	mission := strings.TrimSpace(req.Mission)
+	if mission == "" {
+		mission, _ = h.missionTemplate()
+	}
+	if ok, err := safeMissionName(mission); err != nil || ok != mission || !dirExists(filepath.Join(h.mpmissionsDir(), mission)) {
+		http.Error(w, "no such mission", http.StatusBadRequest)
+		return
+	}
+	mi := worldFromTemplate(mission)
 	if mi.Key == "" || mi.Key == "unknown" {
-		http.Error(w, "no active mission", http.StatusBadRequest)
+		http.Error(w, "no world", http.StatusBadRequest)
 		return
 	}
 	terrains.Lock()
@@ -498,14 +604,119 @@ func (h *handlers) mapTerrainDraw(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	terrains.Unlock()
-	f := h.terrainFind()
+	world := worldToken(mission)
+	missionDir := filepath.Join(h.mpmissionsDir(), mission)
+	f := h.terrainFindWorld(world)
 	if !f.Found {
-		authError(w, http.StatusNotFound, map[bool]string{true: "map.terrain.encrypted", false: "map.terrain.notFound"}[f.Encrypted], nil)
+		if f.Encrypted || !h.terrainSearching(world) {
+			authError(w, http.StatusNotFound, map[bool]string{true: "map.terrain.encrypted", false: "map.terrain.notFound"}[f.Encrypted], nil)
+			return
+		}
+		// Not in the archives named after the world: every mod archive is
+		// searched in the background (up to a couple of minutes), and the
+		// world is drawn as soon as it turns up. The page follows it.
+		go util.SafeGo(h.app.Log, "world search for a drawing", func() {
+			for i := 0; i < 240 && h.terrainSearching(world); i++ {
+				time.Sleep(time.Second)
+			}
+			if f := h.terrainFindWorld(world); f.Found {
+				h.startTerrainDraw(mi.Key, f, true, missionDir)
+			}
+		})
+		writeJSON(w, map[string]interface{}{"ok": true, "searching": true})
 		return
 	}
-	if !h.startTerrainDraw(mi.Key, f, true) {
+	if !h.startTerrainDraw(mi.Key, f, true, missionDir) {
 		authError(w, http.StatusConflict, "map.terrain.busy", nil)
 		return
 	}
 	writeJSON(w, map[string]interface{}{"ok": true})
+}
+
+// missionMapStates draws, by itself, the worlds of the installed missions
+// that have no picture yet (one at a time, in the background) and reports
+// each world's state for the Missions page: drawing | searching | notfound |
+// encrypted | "" (has its picture, or nothing to do).
+func (h *handlers) missionMapStates(missions []missionRow) map[string]string {
+	out := map[string]string{}
+	active, _ := h.missionTemplate()
+	done := map[string]bool{}
+	// The active mission first: its map pages use the same picture.
+	order := append([]missionRow(nil), missions...)
+	for i := range order {
+		if strings.EqualFold(order[i].Name, active) && i > 0 {
+			order[0], order[i] = order[i], order[0]
+		}
+	}
+	var todo []missionRow
+	for _, m := range order {
+		key := m.WorldKey
+		if key == "" || key == "unknown" || done[key] || !m.Valid {
+			continue
+		}
+		done[key] = true
+		terrains.Lock()
+		job := terrains.jobs[h.terrainKey(key)]
+		drawing := job != nil && job.State == "drawing"
+		failed := job != nil && job.State == "error"
+		ck := h.app.ServerDir + "|" + worldToken(m.Name)
+		f, known := terrains.found[ck]
+		searching := terrains.deep[ck]
+		terrains.Unlock()
+		if drawing {
+			out[key] = "drawing"
+			continue
+		}
+		if h.mapImageFile(key) != "" || fileExists(h.terrainAutoPath(key)) || failed {
+			continue // has its picture, or was drawn once (removing it was the admin's choice)
+		}
+		// Only what is known already: the page never waits for a search.
+		switch {
+		case searching:
+			out[key] = "searching"
+		case known && f.Encrypted && !f.Found:
+			out[key] = "encrypted"
+		case known && f.Deep && !f.Found && time.Since(f.at) < 2*time.Minute:
+			out[key] = "notfound"
+		default:
+			out[key] = "searching"
+			todo = append(todo, m)
+		}
+	}
+	if len(todo) > 0 && mapSweep.CompareAndSwap(false, true) {
+		go util.SafeGo(h.app.Log, "map sweep", func() {
+			defer mapSweep.Store(false)
+			for _, m := range todo {
+				if f := h.terrainFindWorld(worldToken(m.Name)); f.Found {
+					h.startTerrainDraw(m.WorldKey, f, false, filepath.Join(h.mpmissionsDir(), m.Name))
+				}
+			}
+		})
+	}
+	return out
+}
+
+// mapSweep: the Missions page's search for worlds without a picture runs
+// once at a time.
+var mapSweep atomic.Bool
+
+// missionMaps: GET each installed world's picture state and time (the
+// Missions page follows its drawings without listing the missions again).
+func (h *handlers) missionMaps(w http.ResponseWriter, r *http.Request) {
+	rows := h.missionRowsLite()
+	states := h.missionMapStates(rows)
+	out := map[string]interface{}{}
+	for _, m := range rows {
+		if m.WorldKey == "" {
+			continue
+		}
+		row := map[string]interface{}{"state": states[m.WorldKey]}
+		if img := h.mapImageFile(m.WorldKey); img != "" {
+			if st, err := os.Stat(img); err == nil {
+				row["imageVer"] = st.ModTime().Unix()
+			}
+		}
+		out[m.WorldKey] = row
+	}
+	writeJSON(w, map[string]interface{}{"maps": out})
 }

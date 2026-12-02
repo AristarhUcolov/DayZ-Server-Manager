@@ -156,6 +156,7 @@ function mapCard(full) {
   const sorted = list.slice().sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name));
   card.append(h('div', { class: 'map-grid' }, sorted.map(m => missionTile(m, { route: 'server' }))));
   if (running) card.append(h('small', { class: 'hint', i18n: 'mods.toggleRunning' }));
+  if (list.some(m => m.mapState === 'drawing' || m.mapState === 'searching')) watchMissionMaps(card);
   return card;
 }
 
@@ -163,6 +164,60 @@ function mapCard(full) {
 // name, size, badges, then Activate / Duplicate and any opts.extra buttons.
 // Shared by the Server page's map card and the Missions page (opts.route is
 // the page re-rendered after a change).
+// missionThumb is a mission's picture with what is happening to it: drawn
+// right now, its world looked for in the mods, or not found.
+function missionThumb(key, size, name, imageVer, state) {
+  const th = mapThumb(key, size, name, imageVer);
+  Object.assign(th.dataset, { world: key || '', size: String(size || 0), name: name || '', ver: String(imageVer || 0), state: state || '' });
+  if (state === 'drawing' || state === 'searching') {
+    th.append(h('div', { class: 'map-thumb-note busy', role: 'status', text: t('missions.map.' + state) }));
+  } else if (state === 'notfound') {
+    th.append(h('div', { class: 'map-thumb-note', text: t('missions.map.notfound'), title: t('missions.map.notfoundHint') }));
+  }
+  return th;
+}
+
+// watchMissionMaps follows the drawings of the worlds shown in root: each
+// picture appears in its tiles as soon as it is drawn.
+function watchMissionMaps(root) {
+  if (!root || root._mapWatch) return;
+  root._mapWatch = true;
+  const tick = async () => {
+    if (!root.isConnected) { root._mapWatch = false; return; }
+    let r = null;
+    try { r = await api.get('/api/missions/maps'); } catch { /* try again */ }
+    if (!root.isConnected) { root._mapWatch = false; return; }
+    let pending = !r;
+    for (const [key, s] of Object.entries((r && r.maps) || {})) {
+      if (s.state === 'drawing' || s.state === 'searching') pending = true;
+      root.querySelectorAll('.map-thumb[data-world]').forEach(th => {
+        if (th.dataset.world !== key) return;
+        if (Number(th.dataset.ver || 0) === (s.imageVer || 0) && (th.dataset.state || '') === (s.state || '')) return;
+        th.replaceWith(missionThumb(key, Number(th.dataset.size || 0), th.dataset.name, s.imageVer, s.state));
+      });
+    }
+    if (pending) setTimeout(tick, 4000); else root._mapWatch = false;
+  };
+  setTimeout(tick, 3000);
+}
+
+// drawMissionMap draws (again) the picture of m's world from the server's
+// files; an uploaded picture is replaced only when the admin agrees.
+async function drawMissionMap(m, btn) {
+  if (m.imageVer && !m.drawn && !(await confirmModal(t('map.terrain.replaceConfirm'), { okText: t('map.terrain.draw') }))) return;
+  await withBusy(btn, async () => {
+    try {
+      const r = await api.post('/api/map/terrain/draw', { mission: m.name });
+      const state = r && r.searching ? 'searching' : 'drawing';
+      toast(t(state === 'searching' ? 'missions.map.searching' : 'missions.map.started'), 'ok');
+      const tile = btn.closest('.map-tile');
+      const th = tile && tile.querySelector('.map-thumb');
+      if (th) th.replaceWith(missionThumb(m.worldKey, m.worldSize, m.world, m.imageVer, state));
+      watchMissionMaps(btn.closest('.card') || document.getElementById('view'));
+    } catch (err) { handleErr(err); }
+  });
+}
+
 function missionTile(m, opts = {}) {
   const running = !!State.serverStatus.running;
   const route = opts.route || 'server';
@@ -184,9 +239,14 @@ function missionTile(m, opts = {}) {
       await navigate(route);
     } catch (err) { handleErr(err); }
   } }));
+  if (m.valid && m.worldKey) {
+    actions.append(h('button', { type: 'button', class: 'secondary icon-only', html: svgIcon('i-refresh', 14),
+      title: t('missions.map.draw'), 'aria-label': t('missions.map.draw') + ': ' + (m.world || m.name),
+      disabled: m.mapState === 'drawing', onclick: (e) => drawMissionMap(m, e.currentTarget) }));
+  }
   for (const b of (opts.extra || [])) if (b) actions.append(b);
   return h('div', { class: 'map-tile' + (m.active ? ' active' : '') + (m.valid ? '' : ' invalid') }, [
-    mapThumb(m.worldKey, m.worldSize, m.world, m.imageVer),
+    missionThumb(m.worldKey, m.worldSize, m.world, m.imageVer, m.mapState),
     h('div', { class: 'map-tile-body' }, [
       h('div', { class: 'map-tile-world', text: m.world || m.name }),
       h('div', { class: 'map-tile-name mono', text: m.name, title: m.name }),
@@ -245,15 +305,13 @@ const CFG_GROUPS = [
     { k: 'password', kind: 'secret', help: 'server.password' },
     { k: 'passwordAdmin', kind: 'secret', help: 'server.passwordAdmin' },
     { k: 'maxPlayers', kind: 'number', min: 1, max: 127, help: 'server.maxPlayers' },
+    // A port a second server must not share (the game port is a launch
+    // parameter below, RCon has its own page).
+    { k: 'steamQueryPort', kind: 'number', min: 1, max: 65535, help: 'server.steamQueryPort' },
   ] },
   // Day/night lives on the Weather & time page (planner, presets, checks):
   // here only a summary with a link, so the two pages can't fight.
   { id: 'time', icon: 'i-weather', link: 'weather', fields: [] },
-  // Ports a second server must not share (the game port is a launch
-  // parameter below, RCon has its own page).
-  { id: 'network', icon: 'i-servers', fields: [
-    { k: 'steamQueryPort', kind: 'number', min: 1, max: 65535, help: 'server.steamQueryPort' },
-  ] },
   { id: 'gameplay', icon: 'i-gameplay', fields: [
     // DayZ 1.30 replaced disable3rdPerson by thirdPersonView (1 on, 0 off,
     // 2 in vehicles only): the one the server reads is shown (features).
@@ -265,11 +323,33 @@ const CFG_GROUPS = [
     { k: 'lightingConfig', kind: 'select', options: ['0', '1', '2', '3'], gameplay: true },
     { k: 'disableVoN', kind: 'bool', help: 'server.von' },
     { k: 'vonCodecQuality', kind: 'number', min: 0, max: 30 },
+    // cfggameplay.json has the same three, and its copy wins while it is on.
+    { k: 'disableBaseDamage', kind: 'bool', gameplay: true },
+    { k: 'disableContainerDamage', kind: 'bool', gameplay: true },
+    { k: 'disableRespawnDialog', kind: 'bool', gameplay: true },
+  ] },
+  // What a player meets: the respawn delay, the ping limits, the debug window.
+  { id: 'players', icon: 'i-players', fields: [
+    { k: 'respawnTime', kind: 'number', min: 0, help: 'server.respawnTime', ph: 'cfg.default.ph' },
+    { k: 'pingWarning', kind: 'number', min: 0, help: 'server.pingWarning', ph: 'cfg.default.ph' },
+    { k: 'pingCritical', kind: 'number', min: 0, help: 'server.pingWarning', ph: 'cfg.default.ph' },
+    { k: 'maxPing', kind: 'number', min: 0, help: 'server.maxPing', ph: 'cfg.default.ph' },
+    { k: 'serverFpsWarning', kind: 'number', min: 0, help: 'server.pingWarning', ph: 'cfg.default.ph' },
+    { k: 'enableDebugMonitor', kind: 'bool', help: 'server.debugMonitor' },
+    // Lines shown in the chat one after another, motdInterval seconds
+    // apart (the Server messages page does timed messages too).
+    { k: 'motd', kind: 'lines', wide: true, help: 'server.motd', note: 'server.motd.note', noteLink: 'messages' },
+    { k: 'motdInterval', kind: 'number', min: 1, phv: '1' },
   ] },
   { id: 'security', icon: 'i-battleye', fields: [
     { k: 'verifySignatures', kind: 'select', options: ['2', '0'], help: 'server.verifySignatures' },
     { k: 'forceSameBuild', kind: 'bool', help: 'server.forceSameBuild' },
     { k: 'enableWhitelist', kind: 'bool', help: 'server.whitelist' },
+    // BattlEye is on unless the file turns it off.
+    { k: 'BattlEye', kind: 'bool', def: 1, help: 'server.battlEye' },
+    { k: 'speedhackDetection', kind: 'number', min: 1, max: 10, step: 'any', phv: '1', help: 'server.speedhack' },
+    { k: 'shotValidation', kind: 'tri', help: 'server.shotValidation' },
+    { k: 'allowFilePatching', kind: 'bool', help: 'server.allowFilePatching' },
   ] },
   { id: 'storage', icon: 'i-missiondb', fields: [
     { k: 'instanceId', kind: 'number', min: 0, help: 'server.instanceId' },
@@ -278,6 +358,30 @@ const CFG_GROUPS = [
     { k: 'loginQueueConcurrentPlayers', kind: 'number', min: 1, help: 'server.loginQueue' },
     { k: 'loginQueueMaxPlayers', kind: 'number', min: 1, help: 'server.loginQueue' },
     { k: 'steamProtocolMaxDataSize', kind: 'number', min: 0 },
+  ] },
+  // How far the server sends what a player sees, and how it spreads the work
+  // (the worker threads themselves: Performance below, dayzsetting.xml).
+  { id: 'perf', icon: 'i-dashboard', hint: 'server.perf.hint', adv: true, fields: [
+    { k: 'multithreadedReplication', kind: 'tri', help: 'server.mtReplication' },
+    { k: 'simulatedPlayersBatch', kind: 'number', min: 1, phv: '20', help: 'server.simulatedPlayersBatch' },
+    { k: 'networkRangeClose', kind: 'number', min: 0, phv: '20', help: 'server.networkRange' },
+    { k: 'networkRangeNear', kind: 'number', min: 0, phv: '150', help: 'server.networkRange' },
+    { k: 'networkRangeFar', kind: 'number', min: 0, phv: '1000', help: 'server.networkRange' },
+    { k: 'networkRangeDistantEffect', kind: 'number', min: 0, phv: '4000', help: 'server.networkRange' },
+    { k: 'defaultVisibility', kind: 'number', min: 0, phv: '1375', help: 'server.visibility' },
+    { k: 'defaultObjectViewDistance', kind: 'number', min: 0, phv: '1375', help: 'server.visibility' },
+  ] },
+  // How the server streams objects to players (DayZ's own defaults shown):
+  // the knobs for a busy server whose players see bases pop in late.
+  { id: 'netbatch', icon: 'i-servers', hint: 'server.netbatch.hint', adv: true, fields: [
+    { k: 'networkObjectBatchSendCreate', kind: 'number', min: 1, phv: '10' },
+    { k: 'networkObjectBatchSendDelete', kind: 'number', min: 1, phv: '10' },
+    { k: 'networkObjectBatchCompute', kind: 'number', min: 1, phv: '1000' },
+    { k: 'networkObjectBatchBandwidthLimit', kind: 'number', min: 0, step: 'any', phv: '0.8' },
+    { k: 'networkObjectBatchLogSlow', kind: 'number', min: 0, phv: '5' },
+    { k: 'networkObjectBatchEnforceBandwidthLimits', kind: 'bool', def: 1 },
+    { k: 'networkObjectBatchUseEstimatedBandwidth', kind: 'bool' },
+    { k: 'networkObjectBatchUseDynamicMaximumBandwidth', kind: 'bool', def: 1 },
   ] },
   // Written into the .RPT log every N seconds (needs -doLogs); the dashboard
   // reads the server FPS from it.
@@ -291,6 +395,8 @@ const CFG_GROUPS = [
     { k: 'adminLogPlayerHitsOnly', kind: 'bool', help: 'server.adminLogPlayerHitsOnly' },
     { k: 'adminLogPlacement', kind: 'bool', help: 'server.adminLogPlacement' },
     { k: 'adminLogBuildActions', kind: 'bool', help: 'server.adminLogBuildActions' },
+    { k: 'timeStampFormat', kind: 'select', options: ['Short', 'Full'] },
+    { k: 'logFile', kind: 'text', phv: 'server_console.log', help: 'server.logFile' },
   ] },
 ];
 
@@ -316,9 +422,25 @@ function serverCfgCard(data) {
   // With cfggameplay.json on, its copy of a few settings is the one DayZ
   // uses: say so on those fields and link there.
   const gameplayOn = String(values.enableCfgGameplayFile ?? '').trim() === '1';
-  const overrideTag = (f) => (gameplayOn && f.gameplay) ? h('button', { type: 'button', class: 'link-btn cfg-override',
-    title: t('server.cfg.overridden.hint'), text: t('server.cfg.overridden'),
-    onclick: (e) => { e.preventDefault(); e.stopPropagation(); navigate('gameplay'); } }) : null;
+  const overrideTag = (f) => (gameplayOn && f.gameplay) ? h('span', { class: 'badge warn cfg-override', title: t('server.cfg.overridden.hint'), text: t('server.cfg.overridden') }) : null;
+  // The network range and object streaming knobs: rarely touched, so one
+  // closed block; it says how many of them the file sets.
+  let adv = null;
+  const advBlock = () => {
+    if (adv) return adv;
+    const advKeys = CFG_GROUPS.filter(g => g.adv).flatMap(g => g.fields.map(f => f.k));
+    const set = advKeys.filter(k => String(values[k] ?? '').trim() !== '').length;
+    adv = h('details', { class: 'cfg-adv' }, [
+      h('summary', { class: 'cfg-adv-sum' }, [
+        h('span', { class: 'card-title-icon', html: svgIcon('i-sliders', 15) }),
+        h('span', { class: 'cfg-adv-t', i18n: 'server.group.adv' }),
+        h('span', { class: 'badge mute', text: set ? tn('server.adv.set', { n: set }) : t('server.adv.none') }),
+        h('span', { class: 'grow' }),
+        h('span', { class: 'cfg-adv-chev', 'aria-hidden': 'true', html: svgIcon('i-chevron', 15) }),
+      ]),
+    ]);
+    return adv;
+  };
   for (const g of CFG_GROUPS) {
     if (g.link) {
       // Summary + link (see CFG_GROUPS): the time settings drawn.
@@ -336,10 +458,11 @@ function serverCfgCard(data) {
       if ((f.needs && !feats[f.needs]) || (f.unless && feats[f.unless])) continue;
       const raw = values[f.k] ?? '';
       let input, cell;
-      const keyTag = h('code', { class: 'cfg-key', text: f.k });
+      const keyTag = h('code', { class: 'cfg-key', text: f.k, title: f.k });
       if (f.kind === 'bool') {
         input = h('input', { type: 'checkbox', class: 'switch', 'data-key': f.k });
-        input.checked = String(raw).trim() === '1' || String(raw).trim().toLowerCase() === 'true';
+        // Not in the file: what DayZ does then (BattlEye is on by default).
+        input.checked = String(raw).trim() === '' ? !!f.def : (String(raw).trim() === '1' || String(raw).trim().toLowerCase() === 'true');
         bag[f.k] = { read: () => (input.checked ? 1 : 0) };
         bools.append(h('label', { class: 'cfg-bool' }, [
           input,
@@ -351,7 +474,21 @@ function serverCfgCard(data) {
         ]));
         continue;
       } else {
-        if (f.kind === 'select') {
+        if (f.kind === 'tri') {
+          // Unset (DayZ decides), on or off — unset removes the line.
+          input = h('select', { 'data-key': f.k }, [
+            h('option', { value: '', text: t('cfg.tri.default') }),
+            h('option', { value: '1', text: '1 — ' + t('cfg.tri.on') }),
+            h('option', { value: '0', text: '0 — ' + t('cfg.tri.off') }),
+          ]);
+          const cur = String(raw).trim();
+          if (cur && cur !== '0' && cur !== '1') input.append(h('option', { value: cur, text: cur }));
+          input.value = cur;
+        } else if (f.kind === 'lines') {
+          // An array setting (motd[]): one line each.
+          input = h('textarea', { 'data-key': f.k, rows: '3', class: 'cfg-lines', spellcheck: 'false', placeholder: t('cfg.' + f.k + '.ph') });
+          input.value = ((data && data.arrays && (data.arrays[f.k] || data.arrays[Object.keys(data.arrays).find(x => x.toLowerCase() === f.k.toLowerCase())])) || []).join('\n');
+        } else if (f.kind === 'select') {
           input = h('select', { 'data-key': f.k }, f.options.map(o => h('option', { value: o, text: o + ' — ' + t('cfg.' + f.k + '.' + o) })));
           const cur = String(raw).trim();
           if (cur && !f.options.includes(cur)) input.append(h('option', { value: cur, text: cur }));
@@ -360,13 +497,17 @@ function serverCfgCard(data) {
           input = h('input', {
             type: f.kind === 'number' ? 'number' : (f.kind === 'secret' ? 'password' : 'text'),
             value: raw, 'data-key': f.k, autocomplete: 'off', spellcheck: 'false',
-            placeholder: f.ph ? t(f.ph) : '',
+            placeholder: f.phv || (f.ph ? t(f.ph) : ''),
           });
           if (f.min !== undefined) input.min = String(f.min);
           if (f.max !== undefined) input.max = String(f.max);
           if (f.step) input.step = f.step;
         }
-        bag[f.k] = { read: () => input.value.trim(), kind: f.kind };
+        // dflt: emptied, the setting goes back to DayZ's own default (the
+        // placeholder says which) — its line is removed from the file.
+        bag[f.k] = f.kind === 'lines'
+          ? { read: () => JSON.stringify(input.value.split('\n').map(s => s.trim()).filter(Boolean)), kind: f.kind }
+          : { read: () => input.value.trim(), kind: f.kind, dflt: f.kind === 'tri' || !!(f.ph || f.phv), el: input };
         const id = assocId(input);
         const label = h('label', { for: id, i18n: 'cfg.' + f.k });
         let control = input;
@@ -380,23 +521,32 @@ function serverCfgCard(data) {
           h('div', { class: 'cfg-label' }, [f.help ? withHelp(label, f.help) : label, keyTag]),
           control,
           overrideTag(f),
+          f.note ? h('small', { class: 'hint cfg-note' }, [h('span', { i18n: f.note }), ' ',
+            h('button', { type: 'button', class: 'linkish', i18n: 'nav.' + f.noteLink, onclick: () => navigate(f.noteLink) })]) : null,
         ].filter(Boolean));
       }
       grid.append(cell);
     }
-    card.append(h('section', { class: 'cfg-group', 'data-group': g.id }, [
+    const overridden = gameplayOn ? g.fields.filter(f => f.gameplay).length : 0;
+    (g.adv ? advBlock() : card).append(h('section', { class: 'cfg-group', 'data-group': g.id }, [
       h('h4', { class: 'cfg-group-title' }, [h('span', { class: 'card-title-icon', html: svgIcon(g.icon, 15) }), h('span', { i18n: 'server.group.' + g.id })]),
       g.hint ? h('p', { class: 'hint cfg-group-hint', i18n: g.hint }) : null,
+      overridden ? h('div', { class: 'info-bar cfg-override-note' }, [
+        h('span', { class: 'grow', text: tn('server.cfg.overridden.group', { n: overridden }) }),
+        h('button', { type: 'button', class: 'secondary small', onclick: () => navigate('gameplay') }, [h('span', { html: svgIcon('i-gameplay', 14) }), h('span', { i18n: 'nav.gameplay' })]),
+      ]) : null,
       grid.childElementCount ? grid : null,
       bools.childElementCount ? bools : null,
     ].filter(Boolean)));
   }
+  // The advanced block goes last, after the logs.
+  if (adv) card.append(adv);
   // Pictures for the camera, crosshair, nights, voice chat and the login
   // queue (visuals.js), tied to the fields above.
   if (typeof srvVisuals === 'function') {
     for (const sec of card.querySelectorAll('section.cfg-group[data-group]')) srvVisuals(card, sec.dataset.group, sec, gameplayOn);
   }
-  const NUMERIC = new Set(CFG_GROUPS.flatMap(g => g.fields.filter(f => f.kind !== 'text' && f.kind !== 'secret').map(f => f.k)));
+  const NUMERIC = new Set(CFG_GROUPS.flatMap(g => g.fields.filter(f => f.kind !== 'text' && f.kind !== 'secret' && f.kind !== 'lines').map(f => f.k)));
   // What the file holds now — edits are what differs from it.
   let saved = {};
   const snapshot = () => { saved = {}; for (const [k, b] of Object.entries(bag)) saved[k] = String(b.read()); };
@@ -413,10 +563,29 @@ function serverCfgCard(data) {
     const patch = {};
     for (const k of keys) {
       const v = bag[k].read();
+      // A number DayZ needs (maxPlayers, the query port, instanceId…) has no
+      // default to fall back to: emptied, it is not saved — say so.
+      if (v === '' && NUMERIC.has(k) && !bag[k].dflt) {
+        toast(t('cfg.needValue').replace('{key}', k), 'error');
+        if (bag[k].el) bag[k].el.focus();
+        return;
+      }
       // Coerce ONLY numeric keys — a numeric hostname or password must stay a string.
       patch[k] = (NUMERIC.has(k) && v !== '' && !isNaN(Number(v))) ? Number(v) : v;
+      // Emptied with a default: back to DayZ's own (the line goes). A
+      // password, hostname or description stays settable to "".
+      if (v === '' && bag[k].dflt) patch[k] = null;
+      if (bag[k].kind === 'lines') { delete patch[k]; patch[k + '[]'] = JSON.parse(v); }
     }
-    try { await api.post('/api/servercfg', patch); snapshot(); updateBar(); toast(t('msg.saved'), 'ok'); }
+    // The ping limits work in one order: the warning, then critical, then
+    // the kick (maxPing). Saved as typed, with a word when they are not.
+    const pingOf = (k) => { const x = bag[k] ? String(bag[k].read()).trim() : ''; return x === '' ? NaN : Number(x); };
+    const [pw, pc, pm] = ['pingWarning', 'pingCritical', 'maxPing'].map(pingOf);
+    const pingOdd = (pw > pc) || (pc > pm) || (pw > pm);
+    try {
+      await api.post('/api/servercfg', patch); snapshot(); updateBar(); toast(t('msg.saved'), 'ok');
+      if (pingOdd && keys.some(k => /ping/i.test(k))) toast(t('cfg.ping.order').replace('{w}', isNaN(pw) ? '—' : pw).replace('{c}', isNaN(pc) ? '—' : pc).replace('{m}', isNaN(pm) ? '—' : pm), 'warn');
+    }
     catch (e) { handleErr(e); }
   };
   const discard = () => navigate('server');
@@ -588,9 +757,11 @@ function generalTab(c, form) {
   // The dashboard's "Getting started" list, once removed, comes back here.
   const setupBack = c.setupDismissed ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'secondary small', i18n: 'setup.restore',
     onclick: async (e) => {
+      // Read the button now: after an await the event's currentTarget is null.
+      const row = e.currentTarget.closest('.actions');
       try {
         State.config = await api.post('/api/config', { setupDismissed: false });
-        e.currentTarget.closest('.actions').remove();
+        if (row) row.remove();
         toast(t('setup.restored'), 'ok');
       } catch (err) { handleErr(err); }
     } })) : null;
@@ -787,8 +958,10 @@ function restartsTab(c, form) {
     scheduledRestartsCard(c, F, autoSave),
     restartBehaviourCard(c, F, autoSave),
     scheduledProfilesCard(c, F, autoSave),
-    announcementsCard(c, F, autoSave),
-    intervalAnnouncementsCard(c, F, autoSave),
+    // The RCon announcements live on the Server messages page now, next to
+    // the messages DayZ shows itself.
+    h('div', { class: 'info-bar ann-moved' }, [h('span', { class: 'grow', i18n: 'settings.ann.moved' }),
+      h('button', { type: 'button', class: 'secondary small', i18n: 'settings.ann.open', onclick: () => navigate('messages') })]),
   ];
 }
 
@@ -808,18 +981,88 @@ function backupsTab(c, form) {
         }) }),
       ]),
     ]),
+    worldBackupCard(c, F),
     backupCard(),
   ];
 }
 
-// discordTab: notifications to a Discord channel — webhook, which events, who
-// is pinged on alerts, the bot's name and language, the live status message.
+// worldBackupCard: the world save (storage_N: players, bases, vehicles)
+// zipped while the server is down for a restart, the backups made, and
+// putting one back (internal/app/worldbackup.go).
+function worldBackupCard(c, F) {
+  F.worldBackupOnRestart = h('input', { type: 'checkbox', class: 'switch' });
+  F.worldBackupOnRestart.checked = !!c.worldBackupOnRestart;
+  // An interval set in manager.json that is not in the list is offered too,
+  // or the page's auto-save would turn it into "every restart".
+  const hours = [0, 6, 12, 24, 48];
+  const cur = Number(c.worldBackupHours) > 0 ? Math.round(Number(c.worldBackupHours)) : 0;
+  if (!hours.includes(cur)) hours.push(cur), hours.sort((a, b) => a - b);
+  const every = h('select', { 'aria-label': t('wb.every') }, hours.map(n => h('option', { value: String(n), text: n ? tn('wb.everyH', { n }) : t('wb.each') })));
+  every.value = String(cur);
+  F.worldBackupHours = { get value() { return Number(every.value); } }; // sent as a number
+  F.worldBackupKeep = h('input', { type: 'number', min: '1', max: '100', value: c.worldBackupKeep || 5 });
+  const list = h('div', { class: 'wb-list' });
+  const where = h('p', { class: 'hint mono wb-where' });
+  // Before the server's first run there is no world save to back up.
+  const noSave = h('p', { class: 'hint', i18n: 'wb.noSave', hidden: true });
+  const nowBtn = h('button', { type: 'button', i18n: 'wb.now', onclick: (e) => withBusy(e.currentTarget, async () => {
+    try { const r = await api.post('/api/world-backups/run', {}); toast(t('msg.saved') + ' — ' + r.name, 'ok'); await load(); }
+    catch (err) { handleErr(err); }
+  }) });
+  const draw = (d) => {
+    where.textContent = d.storage ? d.storage : (d.storageError || '');
+    noSave.hidden = d.storageExists !== false;
+    nowBtn.disabled = d.storageExists === false;
+    const items = d.items || [];
+    list.replaceChildren(...(items.length ? items.map(b => h('div', { class: 'wb-row' }, [
+      h('span', { class: 'wb-ico', html: svgIcon('i-archive', 15) }),
+      h('div', { class: 'wb-main' }, [h('b', { class: 'mono', text: b.name }), h('span', { class: 'hint', text: new Date(b.time).toLocaleString() + ' · ' + bytes(b.size) })]),
+      h('button', { type: 'button', class: 'secondary small', text: t('wb.restore'), onclick: async (e) => {
+        const btn = e.currentTarget;
+        if (!(await confirmModal(t('wb.restore.confirm').replace('{name}', b.name), { danger: true, okText: t('wb.restore') }))) return;
+        await withBusy(btn, async () => {
+          try { await api.post('/api/world-backups/act', { name: b.name, action: 'restore' }); toast(t('wb.restored'), 'ok'); }
+          catch (err) { handleErr(err); }
+        });
+      } }),
+      h('button', { type: 'button', class: 'icon-btn', title: t('action.delete'), 'aria-label': t('action.delete') + ' ' + b.name, html: svgIcon('i-trash', 15), onclick: async () => {
+        if (!(await confirmModal(t('confirm.delete').replace('{name}', b.name), { danger: true, okText: t('action.delete') }))) return;
+        try { draw({ ...d, items: (await api.post('/api/world-backups/act', { name: b.name, action: 'delete' })).items }); }
+        catch (err) { handleErr(err); }
+      } }),
+    ])) : [h('p', { class: 'hint', text: t('wb.none') })]));
+  };
+  const load = () => api.get('/api/world-backups').then(draw).catch(() => {});
+  load();
+  // How often and how many only matter while the switch is on.
+  const syncOn = () => { every.disabled = F.worldBackupKeep.disabled = !F.worldBackupOnRestart.checked; };
+  F.worldBackupOnRestart.addEventListener('change', syncOn);
+  syncOn();
+  return h('div', { class: 'card' }, [
+    cardTitle('i-missiondb', 'wb.title'),
+    h('p', { class: 'hint', i18n: 'wb.hint' }),
+    switchRow(F.worldBackupOnRestart, 'wb.enable'),
+    h('div', { class: 'grid-2' }, [field('wb.every', every), field('wb.keep', F.worldBackupKeep)]),
+    where,
+    noSave,
+    h('div', { class: 'actions' }, [nowBtn]),
+    h('h4', { class: 'sub-title', i18n: 'wb.list' }),
+    list,
+  ]);
+}
+
+// discordTab: notifications to Discord — the main webhook and a channel per
+// kind of message (players' announcements, alerts, joins, kill feed, chat,
+// moderation), which events go where, who is pinged on alerts, the bot's name
+// and language, the live status message.
+const DC_CHANNEL_ICON = { main: '🏠', public: '📢', alerts: '🚨', players: '👥', kills: '💀', chat: '💬', admin: '🛡️' };
+
 function discordTab(c, form) {
   const { F } = form;
   F.discordEnabled = h('input', { type: 'checkbox', class: 'switch' });
   F.discordEnabled.checked = !!c.discordEnabled;
   F.discordWebhookURL = h('input', { type: 'text', value: c.discordWebhookURL || '', placeholder: 'https://discord.com/api/webhooks/…', spellcheck: 'false', 'aria-label': t('settings.discord.url') });
-  F.discordPlayersWebhookURL = h('input', { type: 'text', value: c.discordPlayersWebhookURL || '', placeholder: 'https://discord.com/api/webhooks/…', spellcheck: 'false', 'aria-label': t('discord.webhook.players') });
+  F.discordPlayersWebhookURL = h('input', { type: 'text', value: c.discordPlayersWebhookURL || '', placeholder: 'https://discord.com/api/webhooks/…', spellcheck: 'false', 'aria-label': t('discord.ch.players') });
   F.discordMention = h('input', { type: 'text', value: c.discordMention || '', placeholder: 'here / everyone / 123456789012345678', spellcheck: 'false', 'aria-label': t('discord.mention') });
   F.discordUsername = h('input', { type: 'text', maxlength: '80', value: c.discordUsername || '', placeholder: 'DayZ Server', 'aria-label': t('discord.username') });
   F.discordAvatarURL = h('input', { type: 'text', value: c.discordAvatarURL || '', placeholder: 'https://…/logo.png', spellcheck: 'false', 'aria-label': t('discord.avatar') });
@@ -829,10 +1072,29 @@ function discordTab(c, form) {
   F.discordLanguage.value = c.discordLanguage || '';
   F.discordStatus = h('input', { type: 'checkbox', class: 'switch' });
   F.discordStatus.checked = !!c.discordStatus;
+  // The hour of the daily summary (the "Daily summary" event).
+  const dailySel = h('select', { 'aria-label': t('discord.dailyHour') },
+    Array.from({ length: 24 }, (_, i) => h('option', { value: String(i), text: String(i).padStart(2, '0') + ':00' })));
+  dailySel.value = String(c.discordDailyHour || 0);
+  F.discordDailyHour = { get value() { return Number(dailySel.value); } }; // sent as a number
 
-  // Events: a map {key: on/off}, gathered by the form like any field.
+  // Channels: one webhook per kind of message ("players" keeps its own
+  // field from before; the rest live in discordChannels).
+  const chInputs = {};
+  const chSaved = Object.assign({}, c.discordChannels || {});
+  F.discordChannels = { type: 'map', get value() {
+    if (!Object.keys(chInputs).length) return undefined;
+    // Every channel, empty ones too: the server merges maps, so a cleared
+    // webhook must be sent as "" to go.
+    const out = {};
+    for (const [id, inp] of Object.entries(chInputs)) if (id !== 'players') out[id] = inp.value.trim();
+    return out;
+  } };
+  // Events: on/off and, when not their own, the channel they go to.
   const events = Object.assign({}, c.discordEvents || {});
+  const routes = Object.assign({}, c.discordRoutes || {});
   const boxes = {};
+  const routeSel = {};
   F.discordEvents = { type: 'map', get value() {
     // Not loaded yet: send nothing, so a quick edit elsewhere keeps the
     // saved switches instead of resetting them to the defaults.
@@ -841,9 +1103,33 @@ function discordTab(c, form) {
     for (const [k, cb] of Object.entries(boxes)) out[k] = cb.checked;
     return out;
   } };
-  const eventsHost = h('div', { class: 'dc-events' }, h('p', { class: 'hint', i18n: 'msg.loading' }));
-  // What the pointed-at event's message looks like in the channel: its emoji,
-  // colour, title, the ping on alerts and the footer.
+  F.discordRoutes = { type: 'map', get value() {
+    if (!Object.keys(routeSel).length) return undefined;
+    const out = {};
+    for (const [k, sel] of Object.entries(routeSel)) out[k] = sel.value; // "" = its own channel
+    return out;
+  } };
+
+  let channels = [];          // [{id, fallback}] from the catalog
+  const chName = (id) => (DC_CHANNEL_ICON[id] || '#') + ' ' + t('discord.ch.' + id);
+  const hasHook = (id) => {
+    const inp = id === 'main' ? F.discordWebhookURL : id === 'players' ? F.discordPlayersWebhookURL : chInputs[id];
+    return !!(inp && inp.value.trim());
+  };
+  // Where a channel's messages end up now: itself, or down its fallbacks.
+  const resolve = (id) => {
+    for (let i = 0; id && i < 4; i++) {
+      if (hasHook(id)) return id;
+      const ch = channels.find(x => x.id === id);
+      id = ch ? ch.fallback : '';
+    }
+    return '';
+  };
+  const repaint = [];
+  const paintAll = () => repaint.forEach(fn => fn());
+
+  // What the pointed-at event's message looks like in the channel: its
+  // emoji, colour, title, the ping on alerts, the footer — and where it goes.
   const preview = h('div', { class: 'dc-preview' });
   const previewWrap = h('div', { class: 'dc-preview-wrap' }, [
     h('div', { class: 'dc-preview-label' }, [h('span', { i18n: 'discord.preview' }), h('small', { class: 'hint', i18n: 'discord.preview.hint' })]),
@@ -853,34 +1139,87 @@ function discordTab(c, form) {
     join: () => t('discord.line.join').replace('{name}', 'Survivor'),
     leave: () => t('discord.line.leave').replace('{name}', 'Survivor'),
     watch: () => t('discord.line.watch').replace('{name}', 'Survivor'),
-    kill: () => t('discord.line.kill').replace('{killer}', 'Survivor').replace('{victim}', 'Bandit'),
+    kill: () => t('discord.line.kill').replace('{killer}', 'Survivor').replace('{victim}', 'Bandit') + ' (M4A1, 212 m)',
+    chat: () => '`Global` **Survivor**: hello',
     restartplanned: () => t('discord.restartplanned.in').replace('{m}', '5'),
+    daily: () => [t('discord.daily.peak').replace('{n}', '37 / 60'), t('discord.daily.players').replace('{n}', '112').replace('{new}', '9'),
+      t('discord.daily.kills').replace('{n}', '54'), t('discord.daily.top').replace('{name}', 'Survivor').replace('{n}', '7'),
+      t('discord.daily.uptime').replace('{pct}', '98%')].join(String.fromCharCode(10)),
   };
+  let shown = null;
   const showPreview = (ev) => {
+    shown = ev;
     const name = F.discordUsername.value.trim() || 'DayZ Server';
     const avatar = F.discordAvatarURL.value.trim();
     const ping = ev.alert ? F.discordMention.value.trim() : '';
     const srv = (Srv.current && Srv.current()) ? Srv.current().name : '';
     const at = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const dest = resolve((routeSel[ev.key] && routeSel[ev.key].value) || ev.channel || 'main');
     preview.style.setProperty('--dc', ev.color || 'var(--accent)');
-    preview.replaceChildren(
-      /^https:\/\//.test(avatar)
-        ? h('img', { class: 'dc-pv-avatar', src: avatar, alt: '', referrerpolicy: 'no-referrer', onerror: (e) => { e.currentTarget.replaceWith(h('span', { class: 'dc-pv-avatar', text: name.charAt(0).toUpperCase() })); } })
-        : h('span', { class: 'dc-pv-avatar', 'aria-hidden': 'true', text: name.charAt(0).toUpperCase() }),
-      h('div', { class: 'dc-pv-body' }, [
-        h('div', { class: 'dc-pv-head' }, [h('b', { text: name }), h('span', { class: 'dc-pv-time', text: at })]),
-        ping ? h('div', { class: 'dc-pv-ping', text: /^\d+$/.test(ping) ? '@role' : '@' + ping.replace(/^@/, '') }) : null,
-        h('div', { class: 'dc-pv-embed' }, [
-          h('div', { class: 'dc-pv-title', text: t('discord.' + ev.key) }),
-          sample[ev.key] ? h('div', { class: 'dc-pv-desc', text: sample[ev.key]() }) : null,
-          h('div', { class: 'dc-pv-foot', text: (srv ? srv + ' · ' : '') + 'DayZ Server Manager' }),
+    preview.replaceChildren(...[
+      h('div', { class: 'dc-pv-channel', text: dest ? '# ' + t('discord.ch.' + dest).toLowerCase().replace(/\s+/g, '-') : t('discord.route.nowhere') }),
+      h('div', { class: 'dc-pv-msg' }, [
+        /^https:\/\//.test(avatar)
+          ? h('img', { class: 'dc-pv-avatar', src: avatar, alt: '', referrerpolicy: 'no-referrer', onerror: (e) => { e.currentTarget.replaceWith(h('span', { class: 'dc-pv-avatar', text: name.charAt(0).toUpperCase() })); } })
+          : h('span', { class: 'dc-pv-avatar', 'aria-hidden': 'true', text: name.charAt(0).toUpperCase() }),
+        h('div', { class: 'dc-pv-body' }, [
+          h('div', { class: 'dc-pv-head' }, [h('b', { text: name }), h('span', { class: 'dc-pv-bot', text: 'APP' }), h('span', { class: 'dc-pv-time', text: at })]),
+          ping ? h('div', { class: 'dc-pv-ping', text: /^\d+$/.test(ping) ? '@role' : '@' + ping.replace(/^@/, '') }) : null,
+          h('div', { class: 'dc-pv-embed' }, [
+            h('div', { class: 'dc-pv-title', text: t('discord.' + ev.key) }),
+            sample[ev.key] ? h('div', { class: 'dc-pv-desc', text: sample[ev.key]() }) : null,
+            h('div', { class: 'dc-pv-foot', text: (srv ? srv + ' · ' : '') + 'DayZ Server Manager' }),
+          ].filter(Boolean)),
         ].filter(Boolean)),
-      ].filter(Boolean)),
-    );
+      ]),
+    ]);
   };
+  repaint.push(() => { if (shown) showPreview(shown); });
+
+  const testBtn = (key, input) => h('button', { class: 'secondary small', i18n: key, onclick: (e) => withBusy(e.currentTarget, async () => {
+    const url = input.value.trim();
+    if (!url) { toast(t('discord.needUrl'), 'error'); return; }
+    try {
+      await api.post('/api/discord/test', { url, mention: F.discordMention.value.trim(), username: F.discordUsername.value.trim(),
+        avatar: F.discordAvatarURL.value.trim(), language: F.discordLanguage.value });
+      toast(t('msg.sent'), 'ok');
+    } catch (err) { handleErr(err); }
+  }) });
+
+  const channelsHost = h('div', { class: 'dc-channels' }, h('p', { class: 'hint', i18n: 'msg.loading' }));
+  const eventsHost = h('div', { class: 'dc-events' }, h('p', { class: 'hint', i18n: 'msg.loading' }));
   (async () => {
     let cat;
-    try { cat = await api.get('/api/discord/catalog'); } catch (e) { eventsHost.textContent = e.message; return; }
+    try { cat = await api.get('/api/discord/catalog'); } catch (e) { eventsHost.textContent = e.message; channelsHost.textContent = ''; return; }
+    channels = cat.channels || [];
+
+    // ---- the channels
+    channelsHost.innerHTML = '';
+    for (const ch of channels) {
+      const inp = ch.id === 'players' ? F.discordPlayersWebhookURL
+        : h('input', { type: 'text', value: chSaved[ch.id] || '', placeholder: 'https://discord.com/api/webhooks/…', spellcheck: 'false', 'aria-label': t('discord.ch.' + ch.id) });
+      chInputs[ch.id] = inp;
+      const state = h('span', { class: 'dc-ch-state' });
+      repaint.push(() => {
+        const own = hasHook(ch.id);
+        const to = own ? ch.id : resolve(ch.fallback);
+        // Nothing set up yet: everything heads for the main channel anyway.
+        state.className = 'dc-ch-state' + (own ? ' own' : '');
+        state.textContent = own ? t('discord.ch.own') : t('discord.ch.to').replace('{ch}', chName(to || 'main'));
+      });
+      inp.addEventListener('input', paintAll);
+      channelsHost.append(h('div', { class: 'dc-ch' }, [
+        h('span', { class: 'dc-ch-ico', 'aria-hidden': 'true', text: DC_CHANNEL_ICON[ch.id] || '#' }),
+        h('div', { class: 'dc-ch-main' }, [
+          h('div', { class: 'dc-ch-head' }, [h('b', { i18n: 'discord.ch.' + ch.id }), state]),
+          h('small', { class: 'hint', i18n: 'discord.ch.' + ch.id + '.hint' }),
+          h('div', { class: 'dc-ch-row' }, [inp, testBtn('discord.test.short', inp)]),
+        ]),
+      ]));
+    }
+    F.discordWebhookURL.addEventListener('input', paintAll);
+
+    // ---- the events
     eventsHost.innerHTML = '';
     // Server's long list on the left; players, moderation and the preview
     // stacked on the right, so the two columns end about level.
@@ -900,16 +1239,29 @@ function discordTab(c, form) {
         h('h4', { class: 'sub-title', i18n: 'discord.group.' + group }), count,
       ])]);
       for (const ev of items) {
-        const cb = h('input', { type: 'checkbox', class: 'switch', onchange: recount });
+        const cb = h('input', { type: 'checkbox', class: 'switch', onchange: recount, 'aria-label': t('discord.ev.' + ev.key) });
         cb.checked = (ev.key in events) ? !!events[ev.key] : !!ev.default;
         boxes[ev.key] = cb;
-        const row = h('label', { class: 'dc-ev', style: { '--dc': ev.color || 'var(--accent)' },
+        // Where it goes: its own channel ("auto"), or one the admin picks.
+        const sel = h('select', { class: 'dc-route', 'aria-label': t('discord.route') + ': ' + t('discord.ev.' + ev.key) });
+        const autoOpt = h('option', { value: '' });
+        sel.append(autoOpt, ...['main', ...channels.map(x => x.id)].map(id => h('option', { value: id, text: chName(id) })));
+        sel.value = routes[ev.key] || '';
+        routeSel[ev.key] = sel;
+        repaint.push(() => {
+          const to = resolve(ev.channel || 'main');
+          autoOpt.textContent = t('discord.route.auto').replace('{ch}', chName(to || 'main'));
+          sel.classList.toggle('moved', !!sel.value);
+        });
+        sel.addEventListener('change', () => { paintAll(); showPreview(ev); });
+        const row = h('div', { class: 'dc-ev', style: { '--dc': ev.color || 'var(--accent)' },
           onmouseenter: () => showPreview(ev), onfocusin: () => showPreview(ev) }, [
           h('span', { class: 'dc-ico', 'aria-hidden': 'true', text: ev.icon || '•' }),
-          h('span', { class: 'dc-ev-name', i18n: 'discord.ev.' + ev.key }),
-          ev.alert ? h('span', { class: 'badge warn dc-tag', i18n: 'discord.alertTag', title: t('discord.mention.hint') }) : null,
+          h('label', { class: 'dc-ev-name' }, [h('span', { i18n: 'discord.ev.' + ev.key }),
+            ev.alert ? h('span', { class: 'badge warn dc-tag', i18n: 'discord.alertTag', title: t('discord.mention.hint') }) : null].filter(Boolean)),
+          sel,
           cb,
-        ].filter(Boolean));
+        ]);
         col.append(row);
       }
       recount();
@@ -917,33 +1269,34 @@ function discordTab(c, form) {
     }
     cols[1].append(previewWrap);
     const first = (cat.events || [])[0];
+    paintAll();
     if (first) showPreview(first);
     applyI18n();
   })();
-
-  const testBtn = (key, input) => h('button', { class: 'secondary', i18n: key, onclick: (e) => withBusy(e.currentTarget, async () => {
-    const url = input.value.trim();
-    if (!url) { toast(t('discord.needUrl'), 'error'); return; }
-    try {
-      await api.post('/api/discord/test', { url, mention: F.discordMention.value.trim(), username: F.discordUsername.value.trim(),
-        avatar: F.discordAvatarURL.value.trim(), language: F.discordLanguage.value });
-      toast(t('msg.sent'), 'ok');
-    } catch (err) { handleErr(err); }
-  }) });
+  for (const inp of [F.discordUsername, F.discordAvatarURL, F.discordMention]) inp.addEventListener('input', () => { if (shown) showPreview(shown); });
 
   return [
     h('div', { class: 'card' }, [
       cardTitle('i-chat', 'settings.discord.title'),
       h('p', { class: 'hint', i18n: 'settings.discord.hint' }),
       switchRow(F.discordEnabled, 'settings.discord.enable'),
-      field('settings.discord.url', F.discordWebhookURL),
-      h('div', { class: 'actions' }, [testBtn('settings.discord.test', F.discordWebhookURL)]),
-      field('discord.webhook.players', F.discordPlayersWebhookURL, 'discord.webhook.players.hint'),
-      h('div', { class: 'actions' }, [testBtn('discord.testPlayers', F.discordPlayersWebhookURL)]),
+      h('div', { class: 'dc-ch dc-ch-main-hook' }, [
+        h('span', { class: 'dc-ch-ico', 'aria-hidden': 'true', text: DC_CHANNEL_ICON.main }),
+        h('div', { class: 'dc-ch-main' }, [
+          h('div', { class: 'dc-ch-head' }, [h('b', { i18n: 'discord.ch.main' })]),
+          h('small', { class: 'hint', i18n: 'discord.ch.main.hint' }),
+          h('div', { class: 'dc-ch-row' }, [F.discordWebhookURL, testBtn('discord.test.short', F.discordWebhookURL)]),
+        ]),
+      ]),
+    ]),
+    h('div', { class: 'card' }, [
+      cardTitle('i-layers', 'discord.channels'),
+      h('p', { class: 'hint', i18n: 'discord.channels.hint' }),
+      channelsHost,
     ]),
     h('div', { class: 'card' }, [
       cardTitle('i-events', 'discord.events'),
-      h('p', { class: 'hint', i18n: 'discord.events.hint' }),
+      h('p', { class: 'hint', i18n: 'discord.events.hint2' }),
       eventsHost,
     ]),
     h('div', { class: 'card' }, [
@@ -958,7 +1311,8 @@ function discordTab(c, form) {
     h('div', { class: 'card' }, [
       cardTitle('i-dashboard', 'discord.status'),
       switchRow(F.discordStatus, 'discord.status.enable'),
-      h('small', { class: 'hint', i18n: 'discord.status.hint' }),
+      h('small', { class: 'hint', i18n: 'discord.status.hint2' }),
+      h('div', { class: 'grid-2 dc-daily' }, [field('discord.dailyHour', dailySel, 'discord.dailyHour.hint')]),
     ]),
   ];
 }

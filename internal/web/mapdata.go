@@ -32,6 +32,8 @@ type mapInfo struct {
 	// (terrainmap.go) — its place names come from /api/map/terrain.
 	Terrain  bool  `json:"terrain,omitempty"`
 	ImageVer int64 `json:"imageVer,omitempty"` // its mtime, used to bust the browser cache
+	// Calib: the world square an uploaded picture covers (MapCalib).
+	Calib *mapCalib `json:"calib,omitempty"`
 	// SizeFromMission: Size was read from the mission's areaflags.map header.
 	SizeFromMission bool `json:"sizeFromMission,omitempty"`
 	// sizeKnown: Size is real (registry, areaflags.map or admin override), not
@@ -219,10 +221,14 @@ func (h *handlers) currentMap() mapInfo {
 		// A picture drawn from the world covers exactly the world's edge.
 		if m := h.readTerrainMeta(mi.Key); m != nil {
 			mi.Terrain = true
-			if m.World >= 1000 && h.app.Cfg().MapSizes[mi.Key] <= 0 {
+			// Its own size, always: an override typed for an earlier picture
+			// stretched a drawn one off its places.
+			if m.World >= 1000 {
 				mi.Size = m.World
 				mi.sizeKnown = true
 			}
+		} else if c := h.app.Cfg().MapCalib[mi.Key]; len(c) == 4 && c[2] > c[0] && c[3] > c[1] {
+			mi.Calib = &mapCalib{X0: c[0], Z0: c[1], X1: c[2], Z1: c[3]}
 		}
 	}
 	return mi
@@ -420,6 +426,54 @@ func (h *handlers) mapImageFetch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.storeMapImage(key, ext, data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]interface{}{"status": "saved", "map": key})
+}
+
+type mapCalib struct {
+	X0 float64 `json:"x0"`
+	Z0 float64 `json:"z0"`
+	X1 float64 `json:"x1"`
+	Z1 float64 `json:"z1"`
+}
+
+// mapCalibSet places an uploaded picture on the world ({map, x0, z0, x1,
+// z1}), or puts it back on the whole world square ({map, reset: true}).
+func (h *handlers) mapCalibSet(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Map   string  `json:"map"`
+		X0    float64 `json:"x0"`
+		Z0    float64 `json:"z0"`
+		X1    float64 `json:"x1"`
+		Z1    float64 `json:"z1"`
+		Reset bool    `json:"reset"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	key := sanitizeKey(req.Map)
+	if key == "" {
+		http.Error(w, "map key required", http.StatusBadRequest)
+		return
+	}
+	if !req.Reset && (req.X1-req.X0 < 100 || req.Z1-req.Z0 < 100 || req.X1-req.X0 > 200000 || req.Z1-req.Z0 > 200000) {
+		http.Error(w, "the picture must cover 100 m to 200 km", http.StatusBadRequest)
+		return
+	}
+	if err := h.app.MutateConfig(func(c *config.Manager) error {
+		if req.Reset {
+			delete(c.MapCalib, key)
+			return nil
+		}
+		if c.MapCalib == nil {
+			c.MapCalib = map[string][]float64{}
+		}
+		c.MapCalib[key] = []float64{req.X0, req.Z0, req.X1, req.Z1}
+		return nil
+	}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

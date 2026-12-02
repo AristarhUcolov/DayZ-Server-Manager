@@ -44,7 +44,9 @@ Views.zones = async (root) => {
   if (!Array.isArray(doc.Areas)) doc.Areas = [];
   let saved = JSON.stringify(doc);
   const isDirty = () => JSON.stringify(doc) !== saved;
-  root._isDirty = isDirty;
+  // The loot card has its own Save; leaving the page asks about both.
+  let loot = null;
+  root._isDirty = () => isDirty() || !!(loot && loot.isDirty());
   const areas = () => doc.Areas;
   const safe = () => doc.SafePositions || (doc.SafePositions = []);
   let sel = -1;           // selected zone
@@ -77,7 +79,10 @@ Views.zones = async (root) => {
       toast(t('msg.saved'), 'ok');
     } catch (err) { handleErr(err); }
   }
-  root._save = () => (isDirty() ? save() : undefined);
+  root._save = async () => {
+    if (isDirty()) await save();
+    if (loot && loot.isDirty()) await loot.save();
+  };
 
   // ---- toolbar: what a click on the map does
   const modeBtn = (id, icon) => h('button', { type: 'button', class: 'seg-btn' + (mode === id ? ' active' : ''), 'data-mode': id,
@@ -175,20 +180,34 @@ Views.zones = async (root) => {
         onEnd: (moved) => { if (moved) changed(); setTimeout(() => { sel = i; render(); renderSide(); }, 0); },
         onDelete: () => removeZone(i),
       });
-      // The edge handle of the selected zone resizes it.
+      // The edge handle of the selected zone resizes it. On a zone a few
+      // pixels across it would cover the centre (a press to move it resized
+      // it): it keeps at least a little way out to the right.
       if (i === sel && !running) {
-        const [ex, ey] = gm.w2s(pos[0] + (Number(a.Data.Radius) || 0), pos[2]);
+        const clear = hr * 2.6;
+        const handleAt = () => {
+          const [cx, cy] = gm.w2s(pos[0], pos[2]);
+          return [cx + Math.max(toS(Number(a.Data.Radius) || 0), clear), cy];
+        };
+        const [ex, ey] = handleAt();
         const handle = svgEl('circle', { cx: ex, cy: ey, r: hr, class: 'zone-handle' }, gm.layer);
+        // The radius changes by how far the handle is dragged, from where it
+        // was pressed — not to the pointer's distance from the centre.
+        let from = null;
+        handle.addEventListener('pointerdown', (e) => {
+          const [wx, wz] = clientToWorld(gm, e);
+          from = { d: Math.hypot(wx - pos[0], wz - pos[2]), r: Number(a.Data.Radius) || 0 };
+        });
         mapPointDrag(gm, handle, {
           onMove: (wx, wz) => {
-            a.Data.Radius = Math.max(5, Math.round(Math.hypot(wx - pos[0], wz - pos[2])));
-            const nr = toS(a.Data.Radius);
-            disc.setAttribute('r', nr);
-            const [hx, hy] = gm.w2s(pos[0] + a.Data.Radius, pos[2]);
+            const d = Math.hypot(wx - pos[0], wz - pos[2]);
+            a.Data.Radius = Math.max(5, Math.round(from ? from.r + (d - from.d) : d));
+            disc.setAttribute('r', Math.max(toS(a.Data.Radius), dot));
+            const [hx, hy] = handleAt();
             handle.setAttribute('cx', hx); handle.setAttribute('cy', hy);
             readout.textContent = t('zones.f.Radius') + ': ' + a.Data.Radius + ' ' + t('unit.m');
           },
-          onEnd: (moved) => { if (moved) changed(); },
+          onEnd: (moved) => { from = null; if (moved) changed(); },
         });
       }
     });
@@ -353,69 +372,171 @@ Views.zones = async (root) => {
   }
 
   // ---- loot
-  root.append(lootCard());
+  loot = lootCard();
+  root.append(loot.card);
+  // The loot of the zones, set up like the player loadout: items picked from
+  // the catalog (icons, categories, search), and each with how many, its
+  // condition (cfgspawnabletypes.xml) and its amount (types.xml quantity).
+  // These belong to the item, not to the zone: they apply wherever it spawns.
   function lootCard() {
     const card = h('section', { class: 'card zones-loot' });
     const rows = (d.loot || []).map(l => ({ ...l }));
     const removed = new Set();
-    const added = [];
+    let cat = null;
+    const typeNames = [];
+    const info = (cls) => (cat ? loItemInfo(cat, cls) : { c: cls, n: cls, k: 'other' });
+    const pct = (v) => Math.round(v * 100);
+    // What the files say for a row (nothing for an added one): choosing the
+    // file's own range again restores it, and a row is unsaved only when it
+    // differs from it.
+    const orig = (r) => r.o || (r.o = r.isNew ? {} : { nominal: r.nominal ?? null, min: r.min ?? null,
+      quantmin: r.quantmin ?? -1, quantmax: r.quantmax ?? -1, dmin: parseFloat(r.damageMin), dmax: parseFloat(r.damageMax) });
+    for (const r of rows) orig(r);
+    const changedRow = (r) => !!(r.isNew || r.damage || r.damageClear || r.qtyDirty ||
+      (r.nominal ?? null) !== orig(r).nominal || (r.min ?? null) !== orig(r).min);
+    const condSel = (r) => {
+      const sel = h('select', { class: 'zones-sel', disabled: running, 'aria-label': t('zones.loot.cond') + ': ' + r.name });
+      sel.append(h('option', { value: 'game', text: t('zones.loot.cond.game') }));
+      for (const c of LO_COND) sel.append(h('option', { value: c.id, text: t('loadout.cond.' + c.id) + ' · ' + (c.min === c.max ? pct(c.min) + '%' : pct(c.min) + '–' + pct(c.max) + '%') }));
+      const dmin = parseFloat(r.damage ? r.damage.min : r.damageMin), dmax = parseFloat(r.damage ? r.damage.max : r.damageMax);
+      let cur = 'game';
+      if (Number.isFinite(dmin) && Number.isFinite(dmax) && !r.damageClear) {
+        cur = 'custom';
+        for (const c of LO_COND) if (Math.abs((1 - dmax) - c.min) < 0.001 && Math.abs((1 - dmin) - c.max) < 0.001) cur = c.id;
+        if (cur === 'custom') sel.append(h('option', { value: 'custom', text: t('zones.loot.range') + ' · ' + pct(1 - dmax) + '–' + pct(1 - dmin) + '%' }));
+      }
+      sel.value = cur;
+      sel.onchange = () => {
+        const o = orig(r), had = Number.isFinite(o.dmin) && Number.isFinite(o.dmax);
+        r.damage = null;
+        // "As DayZ decides" clears the file's range — when it has one.
+        r.damageClear = sel.value === 'game' && had;
+        if (sel.value !== 'game' && sel.value !== 'custom') {
+          const c = LO_COND.find(x => x.id === sel.value);
+          // DayZ's damage is 1 − health.
+          const dmg = { min: +(1 - c.max).toFixed(3), max: +(1 - c.min).toFixed(3) };
+          // The file's own range picked again is no change.
+          if (!(had && Math.abs(dmg.min - o.dmin) < 0.001 && Math.abs(dmg.max - o.dmax) < 0.001)) r.damage = dmg;
+        }
+        r.dirty = changedRow(r); mark();
+      };
+      return sel;
+    };
+    const QTY = [['game', -1, -1], ['full', 100, 100], ['most', 60, 90], ['half', 30, 60], ['low', 5, 30]];
+    const qtySel = (r) => {
+      const sel = h('select', { class: 'zones-sel', disabled: running, 'aria-label': t('zones.loot.qty') + ': ' + r.name });
+      for (const [id, lo, hi] of QTY) sel.append(h('option', { value: id, text: t('zones.loot.qty.' + id) + (lo >= 0 ? ' · ' + (lo === hi ? lo + '%' : lo + '–' + hi + '%') : '') }));
+      const qmin = r.quantmin ?? -1, qmax = r.quantmax ?? -1;
+      let cur = '';
+      for (const [id, lo, hi] of QTY) if (qmin === lo && qmax === hi) cur = id;
+      if (!cur) { cur = 'custom'; sel.append(h('option', { value: 'custom', text: t('zones.loot.range') + ' · ' + qmin + '–' + qmax + '%' })); }
+      sel.value = cur;
+      sel.onchange = () => {
+        const o = orig(r);
+        const q = QTY.find(x => x[0] === sel.value);
+        // "custom" is the file's own range: picked again, it is put back.
+        const [lo, hi] = q ? [q[1], q[2]] : [o.quantmin ?? -1, o.quantmax ?? -1];
+        r.quantmin = lo; r.quantmax = hi;
+        r.qtyDirty = !(lo === (o.quantmin ?? -1) && hi === (o.quantmax ?? -1));
+        r.dirty = changedRow(r); mark();
+      };
+      return sel;
+    };
     const tb = h('tbody');
     const draw = () => {
       tb.innerHTML = '';
       const shown = rows.filter(r => !removed.has(r.name));
-      if (!shown.length && !added.length) tb.append(h('tr', {}, h('td', { colspan: '4', class: 'hint', i18n: 'zones.loot.none' })));
+      if (!shown.length) tb.append(h('tr', {}, h('td', { colspan: '6', class: 'hint', i18n: 'zones.loot.none' })));
       for (const r of shown) {
+        const it = info(r.name);
         const nom = h('input', { type: 'number', min: '0', class: 'zones-num', value: r.nominal ?? '', disabled: running, 'aria-label': r.name + ' nominal' });
         const min = h('input', { type: 'number', min: '0', class: 'zones-num', value: r.min ?? '', disabled: running, 'aria-label': r.name + ' min' });
-        nom.addEventListener('input', () => { r.nominal = nom.value === '' ? null : Number(nom.value); r.dirty = true; mark(); });
-        min.addEventListener('input', () => { r.min = min.value === '' ? null : Number(min.value); r.dirty = true; mark(); });
-        tb.append(h('tr', {}, [
-          h('td', {}, [h('b', { text: r.name }), (r.usages || []).length > 1 ? h('small', { class: 'hint', text: ' · ' + r.usages.filter(u => u !== 'ContaminatedArea').join(', ') }) : null]),
+        nom.addEventListener('input', () => { r.nominal = nom.value === '' ? null : Number(nom.value); r.dirty = changedRow(r); mark(); });
+        min.addEventListener('input', () => { r.min = min.value === '' ? null : Number(min.value); r.dirty = changedRow(r); mark(); });
+        tb.append(h('tr', { class: r.isNew ? 'zones-added' : '' }, [
+          h('td', {}, h('div', { class: 'zones-loot-item' }, [
+            h('span', { class: 'lo-pick-ico' }, loIcon(loIconFor(it), 18)),
+            h('span', { class: 'zones-item-name' }, [
+              h('b', { text: it.n || r.name }),
+              h('code', { text: r.name }),
+              r.isNew ? h('span', { class: 'badge info', text: t('zones.loot.new') }) : null,
+              (r.usages || []).length > 1 ? h('small', { class: 'hint', text: r.usages.filter(u => u !== 'ContaminatedArea').join(', ') }) : null,
+            ]),
+          ])),
           h('td', { class: 'num' }, nom), h('td', { class: 'num' }, min),
+          h('td', {}, condSel(r)), h('td', {}, qtySel(r)),
           h('td', {}, h('button', { type: 'button', class: 'icon-x', text: '×', disabled: running, title: t('zones.loot.remove'), 'aria-label': t('zones.loot.remove') + ': ' + r.name,
-            onclick: () => { removed.add(r.name); mark(); draw(); } })),
+            onclick: () => {
+              if (r.isNew) rows.splice(rows.indexOf(r), 1); else removed.add(r.name);
+              mark(); draw();
+            } })),
         ]));
-      }
-      for (const name of added) {
-        tb.append(h('tr', { class: 'zones-added' }, [h('td', {}, [h('b', { text: name }), h('small', { class: 'hint', text: ' · ' + t('zones.loot.new') })]),
-          h('td'), h('td'), h('td', {}, h('button', { type: 'button', class: 'icon-x', text: '×', onclick: () => { added.splice(added.indexOf(name), 1); mark(); draw(); } }))]));
       }
       applyI18n();
     };
-    const addIn = h('input', { type: 'text', class: 'mono', placeholder: t('zones.loot.add.ph'), list: 'zones-types-dl', disabled: running, 'aria-label': t('zones.loot.add.ph') });
-    const dl = h('datalist', { id: 'zones-types-dl' });
-    api.get('/api/types').then((r) => {
-      for (const ty of (r.types || []).slice(0, 5000)) dl.append(h('option', { value: ty.name }));
-    }).catch(() => {});
-    const addOne = () => {
-      const n = addIn.value.trim();
-      if (!n || added.includes(n) || rows.some(r => r.name.toLowerCase() === n.toLowerCase() && !removed.has(r.name))) { addIn.value = ''; return; }
-      added.push(n); addIn.value = ''; mark(); draw();
+    loCatalog().then((c) => { cat = c; draw(); }).catch(() => {});
+    // Only what types.xml (and the custom types files) know can spawn.
+    const namesReady = api.get('/api/spawnable/classnames').then((r) => { typeNames.push(...(r.names || [])); }).catch(() => {});
+    const addItems = async () => {
+      const c = await loCatalog();
+      await namesReady;
+      const known = new Set(typeNames.map(n => n.toLowerCase()));
+      const only = known.size ? c.items.filter(it => known.has(it.c.toLowerCase()))
+        .concat(typeNames.filter(n => !c.byClass.has(n.toLowerCase())).map(n => ({ c: n, n: loHumanize(n), k: 'other' }))) : null;
+      loPick({ title: t('zones.loot.addItems'), only, cats: true, sourceKey: 'zones.loot.pickSource', onAdd: (it) => {
+        const name = it.c;
+        if (rows.some(r => r.name.toLowerCase() === name.toLowerCase())) {
+          removed.delete(rows.find(r => r.name.toLowerCase() === name.toLowerCase()).name);
+        } else {
+          rows.push({ name, isNew: true, dirty: true });
+        }
+        mark(); draw();
+      } });
     };
-    addIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addOne(); } });
-    const lootSave = h('button', { type: 'button', class: 'primary', i18n: 'action.save', disabled: true, onclick: (e) => withBusy(e.currentTarget, async () => {
+    const lootDirty = () => !!(removed.size || rows.some(r => r.dirty));
+    // Saves the rows, then reads the loot back and redraws this card only:
+    // a page reload would ask about (or drop) unsaved zone edits.
+    async function saveLoot() {
       try {
+        const live = rows.filter(x => !removed.has(x.name));
         const r = await api.post('/api/zones/loot', {
-          rows: rows.filter(x => x.dirty && !removed.has(x.name)).map(x => ({ name: x.name, nominal: x.nominal ?? undefined, min: x.min ?? undefined })),
-          add: added, remove: [...removed],
+          rows: live.filter(x => x.dirty).map(x => ({ name: x.name, nominal: x.nominal ?? undefined, min: x.min ?? undefined,
+            quantmin: x.qtyDirty ? x.quantmin : undefined, quantmax: x.qtyDirty ? x.quantmax : undefined,
+            damage: x.damage || undefined, damageClear: !!x.damageClear })),
+          add: live.filter(x => x.isNew).map(x => x.name),
+          remove: [...removed],
         });
         if ((r.notFound || []).length) toast(t('zones.loot.notFound').replace('{names}', r.notFound.join(', ')), 'warn');
         else toast(t('msg.saved'), 'ok');
-        await navigate('zones');
+        for (const x of rows) x.dirty = x.qtyDirty = false;
+        removed.clear();
+        mark();
+        const nd = await api.get('/api/zones').catch(() => null);
+        if (myNav !== _navSeq || !nd) return;
+        d.loot = nd.loot;
+        const next = lootCard();
+        card.replaceWith(next.card);
+        loot = next;
       } catch (err) { handleErr(err); }
-    }) });
-    const mark = () => { lootSave.disabled = running || !(added.length || removed.size || rows.some(r => r.dirty)); };
+    }
+    const lootSave = h('button', { type: 'button', class: 'primary', i18n: 'action.save', disabled: true, onclick: (e) => withBusy(e.currentTarget, saveLoot) });
+    const mark = () => { lootSave.disabled = running || !lootDirty(); };
     card.append(
       cardTitle('i-randompresets', 'zones.loot.title'),
       h('p', { class: 'hint', i18n: d.usage === false ? 'zones.loot.noUsage' : 'zones.loot.hint' }),
+      h('div', { class: 'info-bar zones-loot-global' }, [h('span', { class: 'zones-loot-gi', html: svgIcon('i-info', 15) }), h('span', { i18n: 'zones.loot.global' })]),
       h('div', { class: 'table-scroll' }, h('table', { class: 'zones-loot-t' }, [
-        h('thead', {}, h('tr', {}, [h('th', { i18n: 'zones.loot.item' }), h('th', { class: 'num', i18n: 'zones.loot.nominal' }), h('th', { class: 'num', i18n: 'zones.loot.min' }), h('th')])),
+        h('thead', {}, h('tr', {}, [h('th', { i18n: 'zones.loot.item' }), h('th', { class: 'num', i18n: 'zones.loot.nominal' }), h('th', { class: 'num', i18n: 'zones.loot.min' }),
+          ...['zones.loot.cond', 'zones.loot.qty'].map(k => h('th', {}, [h('span', { i18n: k }), h('small', { class: 'zones-scope', i18n: 'zones.loot.scope', title: t('zones.loot.global') })])),
+          h('th')])),
         tb,
       ])),
-      h('div', { class: 'row zones-loot-add' }, [addIn, dl, h('button', { type: 'button', class: 'secondary', i18n: 'zones.loot.add', disabled: running, onclick: addOne }), h('span', { class: 'grow' }), lootSave]),
+      h('div', { class: 'row zones-loot-add' }, [
+        h('button', { type: 'button', class: 'secondary', disabled: running, onclick: addItems }, [h('span', { html: svgIcon('i-plus', 14) }), h('span', { i18n: 'zones.loot.addItems' })]),
+        h('span', { class: 'grow' }), lootSave]),
     );
     draw();
-    return card;
+    return { card, isDirty: lootDirty, save: saveLoot };
   }
 
   render();

@@ -183,6 +183,53 @@ func renderAreaFlags(path, mode string, out int, valueNames []string) (image.Ima
 	return img, nil
 }
 
+// landOutline turns the land mask into its outline for a map that already
+// has its picture: the coast drawn as a line, the land only tinted — the
+// solid mask stood in for a missing picture and hid a drawn one completely.
+// The map's border is no coast (landlocked worlds reach it).
+func landOutline(src image.Image) *image.NRGBA {
+	b := src.Bounds()
+	w, hgt := b.Dx(), b.Dy()
+	land := make([]bool, w*hgt)
+	for y := 0; y < hgt; y++ {
+		for x := 0; x < w; x++ {
+			_, _, _, a := src.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			land[y*w+x] = a > 0
+		}
+	}
+	out := image.NewNRGBA(image.Rect(0, 0, w, hgt))
+	line := color.NRGBA{0xff, 0xcf, 0x4d, 0xff}
+	tint := color.NRGBA{0xff, 0xe2, 0x8a, 0x1c}
+	const r = 2
+	for y := 0; y < hgt; y++ {
+		for x := 0; x < w; x++ {
+			if !land[y*w+x] {
+				continue
+			}
+			edge := false
+			for dy := -r; dy <= r && !edge; dy++ {
+				yy := y + dy
+				if yy < 0 || yy >= hgt {
+					continue
+				}
+				for dx := -r; dx <= r; dx++ {
+					xx := x + dx
+					if xx >= 0 && xx < w && !land[yy*w+xx] {
+						edge = true
+						break
+					}
+				}
+			}
+			if edge {
+				out.SetNRGBA(x, y, line)
+			} else {
+				out.SetNRGBA(x, y, tint)
+			}
+		}
+	}
+	return out
+}
+
 // missionValueNames returns the value-flag names in cfglimitsdefinition.xml
 // order — the bit order areaflags.map uses.
 func missionValueNames(missionDir string) []string {
@@ -220,7 +267,11 @@ func filepathJoinMission(serverDir, mission string) string {
 // areaFlagsWorldSize returns the world edge from the active mission's
 // areaflags.map header (0 when unavailable).
 func (h *handlers) areaFlagsWorldSize() float64 {
-	md := h.activeMissionDir()
+	return areaFlagsWorldSizeIn(h.activeMissionDir())
+}
+
+// areaFlagsWorldSizeIn: the same for any mission folder.
+func areaFlagsWorldSizeIn(md string) float64 {
 	if md == "" {
 		return 0
 	}
@@ -274,7 +325,7 @@ func (h *handlers) mapLayersInfo(w http.ResponseWriter, r *http.Request) {
 // rendering it once and caching it next to the other map images.
 func (h *handlers) mapLayerImage(w http.ResponseWriter, r *http.Request) {
 	mode := r.URL.Query().Get("layer")
-	if mode != "land" && mode != "tiers" {
+	if mode != "land" && mode != "tiers" && mode != "coast" {
 		http.Error(w, "unknown layer", http.StatusBadRequest)
 		return
 	}
@@ -291,7 +342,14 @@ func (h *handlers) mapLayerImage(w http.ResponseWriter, r *http.Request) {
 		fmt.Sprintf("%s-%s-%d-%d.png", sanitizeKey(mission), mode, size, st.ModTime().Unix()))
 	layerMu.Lock()
 	if _, err := os.Stat(cache); err != nil {
-		img, rerr := renderAreaFlags(src, mode, size, missionValueNames(md))
+		rmode := mode
+		if mode == "coast" {
+			rmode = "land"
+		}
+		img, rerr := renderAreaFlags(src, rmode, size, missionValueNames(md))
+		if rerr == nil && mode == "coast" {
+			img = landOutline(img)
+		}
 		if rerr != nil {
 			layerMu.Unlock()
 			http.Error(w, rerr.Error(), http.StatusUnprocessableEntity)
