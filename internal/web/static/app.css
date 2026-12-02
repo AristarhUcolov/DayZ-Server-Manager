@@ -5423,19 +5423,18 @@ label.types-boost-tog input { margin: 0; }
 .types-tier.on { background: var(--text); color: var(--bg); }
 .types-tier.other { background: var(--info-soft); color: var(--info); font-weight: 600; }
 .types-st-bad { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--error-soft); color: var(--error); font-weight: 800; font-size: 11px; line-height: 1; cursor: help; }
-/* the side drawer (openModal({ drawer: true })) */
-.modal.drawer-overlay { place-items: stretch end; padding: 0; }
-.modal-card.drawer { width: min(540px, 100vw); height: 100%; max-height: none; border-radius: 0; border-width: 0 0 0 1px; display: flex; flex-direction: column;
-  animation: drawer-in .18s ease-out; }
-@keyframes drawer-in { from { transform: translateX(40px); opacity: 0; } }
-.modal-card.drawer .modal-body { flex: 1; overflow: auto; padding-bottom: 0; }
-.modal-card.drawer .types-fields.grid-2 { gap: 10px 14px; }
+/* The Types editor: a wide dialog in the middle of the screen (its buttons
+   stay in view with every wide editor's, see "Long editor dialogs"). */
+.types-editor .types-fields.grid-3 { gap: 12px 16px; }
 .types-ed-h { margin: 18px 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-tertiary); }
 .types-ed-h:first-child { margin-top: 0; }
-.types-ed-lists { display: flex; flex-direction: column; gap: 10px; }
+.types-ed-lists.grid-3 { gap: 16px; align-items: start; }
 .types-quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .types-ed-note { margin: 16px 0 0; }
-.types-ed-actions { position: sticky; bottom: 0; background: var(--surface); padding: 14px 0 18px; margin: 0; border-top: 1px solid var(--border); z-index: 2; }
+.types-editor .cfg-bools { margin-top: 0; }
+@media (min-width: 601px) and (max-width: 900px) {
+  .types-editor .types-fields.grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 textarea.types-paste { min-height: 260px; width: 100%; font-size: 12.5px; }
 .types-paste-info { min-height: 1.4em; font-weight: 600; }
 @media (max-width: 900px) {
@@ -5446,10 +5445,6 @@ textarea.types-paste { min-height: 260px; width: 100%; font-size: 12.5px; }
   .types-sum-i + .types-sum-i::before { margin: 0 10px; }
   .types-selboost { border-inline-end: 0; padding-inline-end: 0; }
 }
-/* The drawer's flags: one compact list. */
-.modal-card.drawer .cfg-bools { display: flex; flex-direction: column; gap: 0; margin-top: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.modal-card.drawer label.cfg-bool { margin: 0; padding: 9px 14px; border: 0; border-radius: 0; border-bottom: 1px solid var(--border-subtle); background: var(--bg-soft); }
-.modal-card.drawer label.cfg-bool:last-child { border-bottom: 0; }
 /* World backups (Settings → Backups) */
 .wb-list { display: flex; flex-direction: column; gap: 6px; }
 .wb-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-soft); }

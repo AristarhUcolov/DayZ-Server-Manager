@@ -544,7 +544,7 @@ document.addEventListener('keydown', e => {
     // registered save handler — it is never what the user wants here.
     e.preventDefault();
     // A dialog on top: Ctrl+S is its own Save button (an editor's — the
-    // Types drawer, an event, attachments, a loadout item), never the page's
+    // Types editor, an event, attachments, a loadout item), never the page's
     // under it; a dialog without one ignores it.
     const dialogs = document.querySelectorAll('.modal-overlay');
     if (dialogs.length) {
@@ -1625,19 +1625,19 @@ function pageHeader(titleKey, subKey, actions) {
 // Returns { close, body } so callers can build their UI inside `body` and
 // dismiss programmatically. Click on backdrop or Escape both close. The
 // caller's onClose callback (if provided) runs after the DOM is removed.
-function openModal({ title, onClose, wide, drawer, isDirty } = {}) {
+function openModal({ title, onClose, wide, cls, isDirty } = {}) {
   const body = h('div', { class: 'modal-body' });
   const closeBtn = h('button', { class: 'modal-close', text: '×',
     'aria-label': t('action.close'), onclick: () => tryClose() });
-  // drawer: a panel along the right edge, the page still in view.
-  const card = h('div', { class: 'modal-card' + (wide ? ' wide' : '') + (drawer ? ' drawer' : '') }, [
+  // cls: one more class on the card, for an editor's own layout.
+  const card = h('div', { class: 'modal-card' + (wide ? ' wide' : '') + (cls ? ' ' + cls : '') }, [
     h('div', { class: 'modal-header' }, [
       h('h3', { text: title || '' }),
       closeBtn,
     ]),
     body,
   ]);
-  const overlay = h('div', { class: 'modal modal-overlay' + (drawer ? ' drawer-overlay' : '') }, card);
+  const overlay = h('div', { class: 'modal modal-overlay' }, card);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) tryClose(); });
   // Esc closes only the top dialog (a confirm over an editor, not both).
   const onKey = (e) => {
@@ -2970,12 +2970,14 @@ Views.types = async (root) => {
     // Esc, a backdrop click or × ask before throwing edits away.
     let edited = false;
     const markEdited = () => { edited = true; };
-    const m = openModal({ title: name, drawer: true, isDirty: () => edited });
+    // In the middle of the screen, wide (the way admins asked for it back
+    // after 1.3.0 had moved it to a panel along the right edge).
+    const m = openModal({ title: name, wide: true, cls: 'types-editor', isDirty: () => edited });
     m.body.addEventListener('input', markEdited);
     m.body.addEventListener('change', markEdited);
 
     const fields = {};
-    const grid = h('div', { class: 'grid-2 types-fields' });
+    const grid = h('div', { class: 'grid-3 types-fields' });
     for (const f of FIELDS) {
       fields[f.k] = fieldInput(f, f.k === 'category' ? (item.category?.name || '') : item[f.k]);
       grid.append(fieldBox(f, fields[f.k]));
@@ -3021,7 +3023,7 @@ Views.types = async (root) => {
     const usages = item.usages || [];
     const values = item.values || [];
     const tags = item.tags || [];
-    const lists = h('div', { class: 'types-ed-lists' }, [
+    const lists = h('div', { class: 'grid-3 types-ed-lists' }, [
       editableList('types.filter.usage', 'types.usage', usages),
       editableList('types.filter.tier', 'types.value', values),
       editableList('attach.tags', 'types.tag', tags),
@@ -3046,10 +3048,10 @@ Views.types = async (root) => {
     m.body.append(
       h('h4', { class: 'sub-title types-ed-h', i18n: 'types.ed.basic' }),
       grid,
-      h('h4', { class: 'sub-title types-ed-h' }, withHelp(h('span', { i18n: 'types.flags.title' }), 'types.flags')),
-      flagGrid,
       h('h4', { class: 'sub-title types-ed-h', i18n: 'types.ed.where' }),
       lists,
+      h('h4', { class: 'sub-title types-ed-h' }, withHelp(h('span', { i18n: 'types.flags.title' }), 'types.flags')),
+      flagGrid,
       h('p', { class: 'info-bar types-ed-note', i18n: 'types.ed.note' }),
       h('div', { class: 'actions types-ed-actions' }, [
         h('button', { class: 'primary', i18n: 'action.save', onclick: (e) => withBusy(e.currentTarget, async () => {

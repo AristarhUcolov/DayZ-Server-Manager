@@ -31,6 +31,8 @@ took 1.3.0 earlier:
 - A custom types file with `&` in its name is registered in
   cfgeconomycore.xml escaped, and names the panel makes up never need it.
 - The Validator's "Fix everything possible" counts only what it fixes.
+- **The Types editor opens in the middle of the screen again**, wide, as
+  many admins asked — not as a panel along the right edge.
 
 **What 1.3.0 brings:**
 
@@ -219,7 +221,9 @@ took 1.3.0 earlier:
   nominal by category, the tier spread, click to filter — open from it),
   problem/changed filters with counts, a quick boost (×1.5–×10) of the ticked
   rows in the bottom bar, undo/redo, Import (a file, or `<type>` entries
-  pasted, with a preview), export, the editor as a side panel. An edit
+  pasted, with a preview), export, the editor in the middle of the screen
+  (it opens wide, with the item's numbers, where it spawns and its flags in
+  sections). An edit
   changes only its own lines of the entry — a number, a usage or tier added
   or removed, the flags, the category — so comments inside an entry (a
   commented-out usage, a note) survive any edit. On laptop screens the tier
@@ -594,6 +598,8 @@ took 1.3.0 earlier:
 - Свой файл types с `&` в имени регистрируется в cfgeconomycore.xml
   экранированным, а имена, которые придумывает панель, в этом не нуждаются.
 - «Исправить всё возможное» в Валидаторе считает только то, что исправит.
+- **Редактор Types снова открывается по центру экрана** — широким окном, как
+  просили многие админы, а не панелью у правого края.
 
 **Что принёс 1.3.0:**
 
@@ -787,7 +793,9 @@ took 1.3.0 earlier:
   nominal по категориям и тиры, клик — фильтр — открываются из неё), фильтры
   «Проблемы» и «Изменённые» со счётчиками, быстрый буст (×1.5–×10) отмеченных
   строк в нижней панели, отмена и повтор, «Импорт» (файл или вставленные
-  записи `<type>` с предпросмотром), экспорт, редактор сбоку. Правка меняет
+  записи `<type>` с предпросмотром), экспорт, редактор по центру экрана
+  (широкое окно: числа предмета, где он появляется и флаги — разделами).
+  Правка меняет
   только свои строки записи — число, добавленный или убранный usage или тир,
   флаги, категорию, — поэтому комментарии внутри записи (закомментированный
   usage, заметка) переживают любую правку. На экранах ноутбуков колонки тиров
