@@ -15,6 +15,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -415,7 +416,7 @@ func (a *App) WriteArenaFiles() error {
 		}
 	}
 	for name, v := range map[string]interface{}{"arena.json": m, "safezones.json": s} {
-		data, err := json.MarshalIndent(v, "", "  ")
+		data, err := modJSON(v)
 		if err != nil {
 			return err
 		}
@@ -424,6 +425,20 @@ func (a *App) WriteArenaFiles() error {
 		}
 	}
 	return nil
+}
+
+// modJSON is a settings file for the mod's scripts. "&", "<" and ">" stay as
+// they are ("Trader & Spawn", not "Trader & Spawn"): the game's JSON
+// reader is not ours to bet on with \u escapes.
+func modJSON(v interface{}) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }
 
 func writeFileAtomic(path string, data []byte) error {
@@ -1134,7 +1149,13 @@ class DZM_Arena
 		string flag = "0";
 		if (head)
 			flag = "1";
-		Log("kill\t" + s_Round.ToString() + "\t" + Clean(ka.id) + "\t" + Clean(ka.name) + "\t" + Clean(v.id) + "\t" + Clean(v.name) + "\t" + Clean(wpn) + "\t" + dist.ToString() + "\t" + flag);
+		// Built in short steps: the script compiler refuses one long chain
+		// of "+" ("Formula too complex").
+		string kl = "kill\t" + s_Round.ToString() + "\t" + Clean(ka.id);
+		kl = kl + "\t" + Clean(ka.name) + "\t" + Clean(v.id);
+		kl = kl + "\t" + Clean(v.name) + "\t" + Clean(wpn);
+		kl = kl + "\t" + dist.ToString() + "\t" + flag;
+		Log(kl);
 	}
 
 	// After a death: out until the next round (last man standing) or back at
@@ -1314,7 +1335,14 @@ class DZM_Arena
 		else if (winName != "")
 			result = Fill(Fill(Txt().winner, "{name}", winName), "{score}", winScore.ToString());
 		TellAll(Fill(Txt().end, "{n}", s_Round.ToString()) + " " + result);
-		Log("round_end\t" + s_Round.ToString() + "\t" + s_Cfg.mode + "\t" + Clean(winId) + "\t" + Clean(winName) + "\t" + winScore.ToString() + "\t" + winTeam.ToString() + "\t" + s_Team1.ToString() + "\t" + s_Team2.ToString() + "\t" + Clean(PlaceName()));
+		// Built in short steps: the script compiler refuses one long chain
+		// of "+" ("Formula too complex").
+		string el = "round_end\t" + s_Round.ToString() + "\t" + s_Cfg.mode;
+		el = el + "\t" + Clean(winId) + "\t" + Clean(winName);
+		el = el + "\t" + winScore.ToString() + "\t" + winTeam.ToString();
+		el = el + "\t" + s_Team1.ToString() + "\t" + s_Team2.ToString();
+		el = el + "\t" + Clean(PlaceName());
+		Log(el);
 		// After its rounds on this arena, the next one: said now, used when
 		// the next round starts.
 		s_PlaceRounds++;
@@ -1541,7 +1569,8 @@ class DZM_Arena
 		int ss;
 		GetYearMonthDay(yy, mm, dd);
 		GetHourMinuteSecond(hh, mi, ss);
-		return yy.ToString() + "-" + Two(mm) + "-" + Two(dd) + " " + Two(hh) + ":" + Two(mi) + ":" + Two(ss);
+		string date = yy.ToString() + "-" + Two(mm) + "-" + Two(dd);
+		return date + " " + Two(hh) + ":" + Two(mi) + ":" + Two(ss);
 	}
 }
 

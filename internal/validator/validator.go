@@ -200,8 +200,9 @@ func ValidateWith(o Options) ([]Issue, error) {
 
 		// Every types file the economy loads, in load order (types.xml, then
 		// cfgeconomycore.xml's entries), then moded_types files nobody
-		// registered: duplicates inside a file, an item in two files (the
-		// file loaded first keeps it), whole files that copy another.
+		// registered: duplicates inside a file, an item in two files (a
+		// repeat or an override — the file loaded later is the one DayZ
+		// uses), whole files that copy another.
 		issues = append(issues, checkCEDuplicates(missionDir)...)
 		typesFiles := economyFiles(missionDir, "types")
 		copies := typesCopies(typesFiles)
@@ -237,17 +238,15 @@ func ValidateWith(o Options) ([]Issue, error) {
 			for i := range doc.Types {
 				t := &doc.Types[i]
 				key := strings.ToLower(t.Name)
-				switch prev, dup := seen[key]; {
-				case here[key]:
-					// Duplicates inside one file: DayZ keeps only one of
-					// them, and which one is not defined.
-					issues = append(issues, Issue{File: f.path, Severity: SevError, Code: "types.duplicate", Fix: "types.duplicate",
-						Message: fmt.Sprintf("duplicate type %q in the same file — DayZ keeps only one of them", t.Name), Args: A("name", t.Name)})
-				case dup:
-					issues = append(issues, Issue{File: f.path, Severity: SevWarning, Code: "types.crossdup", Fix: "types.crossdup",
-						Message: fmt.Sprintf("duplicate type %q (also in %s) — the file loaded first keeps it", t.Name, filepath.Base(prev)),
-						Args:    A("name", t.Name, "other", filepath.Base(prev))})
-				default:
+				// An item twice in one file: the later entry overrides the
+				// earlier one; Auto-fix merges them into the entry DayZ uses.
+				// The same item in two files is checkTypesAcross' business.
+				if here[key] {
+					issues = append(issues, Issue{File: f.path, Severity: SevWarning, Code: "types.duplicate", Fix: "types.duplicate", Key: "types.dupMerge",
+						Message: fmt.Sprintf("type %q is in this file more than once — the later entry overrides the earlier one; Auto-fix merges them into the one DayZ uses", t.Name),
+						Args:    A("name", t.Name)})
+				}
+				if _, dup := seen[key]; !dup {
 					seen[key] = f.path
 				}
 				here[key] = true
@@ -256,10 +255,11 @@ func ValidateWith(o Options) ([]Issue, error) {
 			}
 		}
 		issues = append(issues, unknown.issues()...)
+		issues = append(issues, checkTypesAcross(typesFiles, copies)...)
 
 		// events.xml + the spawn positions that reference it.
 		issues = append(issues, checkEventsWith(o, missionDir)...)
-		issues = append(issues, checkEventsCrossdup(missionDir)...)
+		issues = append(issues, checkEventsDupes(missionDir)...)
 		issues = append(issues, checkEventSpawnDupes(missionDir)...)
 		issues = append(issues, checkPresetDupes(missionDir)...)
 		// Spawn coordinates that fall off the map (typos).
@@ -612,61 +612,24 @@ func AutoFixWith(o Options, only []string) ([]Fixed, error) {
 		}
 	}
 
-	// ---- 3. remove duplicate <type> entries (keep the first) ----
-	// A repeated name in one file makes DayZ pick one at random; collapsing to
-	// the first makes the loot deterministic. Only files that actually have a
-	// duplicate are backed up and rewritten; comments survive untouched.
-	dedupOne := func(p string) error {
-		doc, err := dztypes.Load(p)
-		if err != nil {
-			return nil // parse failures are reported by ValidateAll, not fixed here
-		}
-		seen := map[string]bool{}
-		hasDup := false
-		for i := range doc.Types {
-			k := strings.ToLower(doc.Types[i].Name)
-			if seen[k] {
-				hasDup = true
-				break
-			}
-			seen[k] = true
-		}
-		if !hasDup {
-			return nil
-		}
-		if err := util.BackupBeforeWrite(p); err != nil {
-			return err
-		}
-		removed, err := dztypes.DedupTypesFile(p)
-		if err != nil {
-			return err
-		}
-		counts := map[string]int{}
-		for _, n := range removed {
-			counts[n]++
-		}
-		names := make([]string, 0, len(counts))
-		for n := range counts {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		out = append(out, F("typesDedup", fmt.Sprintf("removed %d duplicate <type> %s in %s (%s)",
-			len(removed), plural(len(removed), "entry", "entries"), filepath.Base(p), strings.Join(names, ", ")),
-			"n", len(removed), "file", filepath.Base(p), "names", strings.Join(names, ", ")))
-		return nil
-	}
+	// ---- 3. an item twice in one types file ----
+	// An identical repeat goes; differing entries become the one entry DayZ
+	// ends up with (the later elements laid over the earlier). Comments and
+	// the rest of the file stay as they are.
 	if do("types.duplicate") {
 		for _, f := range economyFiles(missionDir, "types") {
-			if err := dedupOne(f.path); err != nil {
-				return nil, err
+			done, err := fixTypesInFile(f.path)
+			out = append(out, done...)
+			if err != nil {
+				return out, err
 			}
 		}
 	}
 
-	// ---- 4. an item in two types files: the file loaded first keeps it ----
-	// types.xml loads first, so it is never touched; a custom file loses the
-	// items types.xml (or an earlier custom file) already defines. Comments
-	// are preserved.
+	// ---- 4. an item a later file repeats unchanged ----
+	// It overrides nothing, and it makes later edits of the earlier file have
+	// no effect: it goes. An item the later file changes is an override and
+	// stays.
 	if do("types.crossdup") {
 		done, err := fixTypesCrossdup(o)
 		out = append(out, done...)
@@ -742,7 +705,9 @@ func AutoFixWith(o Options, only []string) ([]Fixed, error) {
 		{[]string{"events.duplicate", "events.crossdup"}, func() ([]Fixed, error) {
 			return fixEventsDup(o, do("events.duplicate"), do("events.crossdup"))
 		}},
-		{[]string{"eventspawns.duplicate", "eventspawns.samePos"}, func() ([]Fixed, error) { return fixEventSpawnDupes(o) }},
+		{[]string{"eventspawns.duplicate", "eventspawns.samePos"}, func() ([]Fixed, error) {
+			return fixEventSpawnDupes(o, do("eventspawns.duplicate"), do("eventspawns.samePos"))
+		}},
 		{[]string{"presets.duplicate"}, func() ([]Fixed, error) { return fixPresetDupes(o) }},
 		{[]string{"cfg.duplicateKey"}, func() ([]Fixed, error) { return fixCfgDuplicateKeys(o) }},
 		{[]string{"eventspawns.bounds"}, func() ([]Fixed, error) { return fixSpawnBounds(o) }},

@@ -38,11 +38,11 @@ func helper(mode string) *exec.Cmd {
 // (before, any quick exit counted as success and the user saw no window and
 // no explanation); a clean quick exit is a hand-off; a running one is a window.
 func TestLaunchTellsFailureHandOffAndWindowApart(t *testing.T) {
-	if _, err := Launch(helper("fail"), 2*time.Second); err == nil || !strings.Contains(err.Error(), "--no-sandbox") {
+	// Launch returns as soon as the helper exits; the long waits only cover a
+	// slow start (the race detector's instrumented binary takes seconds).
+	if _, err := Launch(helper("fail"), 15*time.Second); err == nil || !strings.Contains(err.Error(), "--no-sandbox") {
 		t.Fatalf("a failing browser must be an error carrying its message, got %v", err)
 	}
-	// Launch returns as soon as the helper exits; the long wait only covers a
-	// slow start (the race detector's instrumented binary takes seconds).
 	l, err := Launch(helper("handoff"), 15*time.Second)
 	if err != nil || !l.HandedOff {
 		t.Fatalf("a clean quick exit is a hand-off: %+v %v", l, err)

@@ -350,16 +350,10 @@ func checkEventsFile(eventsPath string) []Issue {
 			Message: fmt.Sprintf("cannot parse %s: %v", filepath.Base(eventsPath), err), Args: A("file", filepath.Base(eventsPath), "err", err)}}
 	}
 
+	// Repeated events are checkEventsDupes' (dupes.go).
 	var out []Issue
-	seen := map[string]bool{}
 	for i := range doc.Events {
 		e := &doc.Events[i]
-		key := strings.ToLower(e.Name)
-		if seen[key] {
-			out = append(out, Issue{File: eventsPath, Severity: SevError, Code: "events.duplicate", Fix: "events.duplicate",
-				Message: fmt.Sprintf("duplicate event %q — DayZ keeps only one of them", e.Name), Args: A("event", e.Name)})
-		}
-		seen[key] = true
 
 		// max="0" means unlimited, which is why vanilla ambient events read
 		// min="100" max="0" — comparing without this guard is all noise.
@@ -474,17 +468,10 @@ func checkSpawnable(missionDir string) []Issue {
 	}
 
 	presets := presetNames(filepath.Join(missionDir, "cfgrandompresets.xml"))
-	var out []Issue
-	seen := map[string]bool{}
+	// Repeated entries: identical ones go, differing ones are the admin's.
+	out := spawnableDupIssues(path)
 	for i := range sts {
 		st := &sts[i]
-		key := strings.ToLower(st.Name)
-		if seen[key] {
-			out = append(out, Issue{File: path, Severity: SevWarning, Code: "spawnable.duplicate", Fix: "spawnable.duplicate",
-				Message: fmt.Sprintf("duplicate entry for %q — DayZ keeps only one of them", st.Name), Args: A("name", st.Name)})
-		}
-		seen[key] = true
-
 		if len(presets) == 0 {
 			continue // no presets file: nothing to check against
 		}

@@ -463,8 +463,9 @@ func patchTypeBlock(block string, t *Type) (string, bool) {
 var dedupBlockRe = regexp.MustCompile(`(?s)[ \t]*<type\s+name="([^"]+)"\s*(?:/>|>.*?</type>)[ \t]*\r?\n?`)
 
 // DedupTypesFile removes <type> entries that repeat a name within one file,
-// keeping the first occurrence. DayZ keeps only one of a duplicate pair and
-// which one is undefined, so collapsing them makes the loot deterministic.
+// keeping the first occurrence. DayZ lays a later entry over an earlier one,
+// so this suits repeats that say the same; the Validator's repair
+// (validator.MergeTypesRepeats) merges differing ones the way DayZ does.
 // Comments — including commented-out <type> blocks — are ignored and preserved
 // byte-for-byte. Returns the removed names (one entry per removed block).
 func DedupTypesFile(path string) ([]string, error) {

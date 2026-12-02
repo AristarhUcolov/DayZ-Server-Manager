@@ -136,9 +136,10 @@ func TestAutoFixRegistersUnregisteredModedFile(t *testing.T) {
 	}
 }
 
-// AutoFix must also strip moded_types entries that duplicate a base types.xml
-// name (keeping types.xml untouched) and drop cfgeventspawns positions for
-// events that events.xml no longer defines.
+// AutoFix strips moded_types entries that repeat a types.xml item unchanged
+// (types.xml untouched), keeps the ones that change it (an override is how
+// a mod changes loot) and drops cfgeventspawns positions for events that
+// events.xml no longer defines.
 func TestAutoFixRemovesCrossFileDupesAndOrphanSpawns(t *testing.T) {
 	dir := t.TempDir()
 	mission := "dayzOffline.test"
@@ -153,10 +154,12 @@ func TestAutoFixRemovesCrossFileDupesAndOrphanSpawns(t *testing.T) {
 	os.WriteFile(filepath.Join(missionDir, "cfgeconomycore.xml"), []byte(`<?xml version="1.0"?>
 <economycore><ce folder="moded_types"><file name="mod.xml" type="types" /></ce></economycore>`), 0o644)
 	os.WriteFile(filepath.Join(db, "types.xml"), []byte(
-		`<?xml version="1.0"?><types><type name="carp"><nominal>3</nominal></type></types>`), 0o644)
-	// The mod redefines vanilla "carp" (cross-file dup) plus its own "ModItem".
+		`<?xml version="1.0"?><types><type name="carp"><nominal>3</nominal></type><type name="pike"><nominal>3</nominal></type></types>`), 0o644)
+	// The mod repeats vanilla "carp" unchanged, changes "pike" and adds "ModItem".
 	os.WriteFile(filepath.Join(moded, "mod.xml"), []byte(
-		`<?xml version="1.0"?><types><type name="carp"><nominal>9</nominal></type><type name="ModItem"><nominal>1</nominal></type></types>`), 0o644)
+		`<?xml version="1.0"?><types><type name="carp">
+	<nominal>3</nominal>
+</type><type name="pike"><nominal>9</nominal></type><type name="ModItem"><nominal>1</nominal></type></types>`), 0o644)
 	os.WriteFile(filepath.Join(db, "events.xml"), []byte(
 		`<events><event name="Good"><nominal>1</nominal></event></events>`), 0o644)
 	os.WriteFile(filepath.Join(missionDir, "cfgeventspawns.xml"), []byte(
@@ -171,7 +174,10 @@ func TestAutoFixRemovesCrossFileDupesAndOrphanSpawns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if modDoc.Find("carp") != nil {
-		t.Error("cross-file duplicate \"carp\" was not removed from the moded file")
+		t.Error("the unchanged repeat of \"carp\" was not removed from the moded file")
+	}
+	if p := modDoc.Find("pike"); p == nil || *p.Nominal != 9 {
+		t.Error("the mod's override of \"pike\" was removed — it is how the mod changes loot")
 	}
 	if modDoc.Find("ModItem") == nil {
 		t.Error("the mod's own \"ModItem\" was wrongly removed")
@@ -320,13 +326,13 @@ func TestCheckEvents(t *testing.T) {
   <event name="Ghost"><pos x="1" z="2"/></event>
 </eventposdef>`), 0o644)
 
-	got := checkEvents(dir)
+	got := append(checkEvents(dir), checkEventsDupes(dir)...)
 	joined := ""
 	for _, i := range got {
 		joined += i.Message + "\n"
 	}
 	for _, want := range []string{
-		`duplicate event "Good"`,
+		`event "Good" is in this file twice with different settings`,
 		`event "Bad": min (10) is greater than max (5)`,
 		`spawn positions are defined for event "Ghost"`,
 	} {

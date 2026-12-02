@@ -2808,7 +2808,9 @@ Views.validator = async (root) => {
       h('div', { class: 'actions' }, [
         h('button', { class: 'secondary', i18n: 'validator.recheck', onclick: (e) => withBusy(e.currentTarget, run) }),
         issues.length ? h('button', { class: 'secondary', i18n: 'validator.copy', onclick: copyAll }) : null,
-        fixable.length ? h('button', { class: 'primary', disabled: running, text: t('validator.fixAll').replace('{n}', fixable.reduce((s, g) => s + g.items.length, 0)),
+        // Counts the findings Auto-fix acts on: a group can also hold repeats
+        // that differ, which stay for the admin to choose between.
+        fixable.length ? h('button', { class: 'primary', disabled: running, text: t('validator.fixAll').replace('{n}', issues.filter(i => i.fix).length),
           'data-help': 'validator.autofix', onclick: (e) => fix(null, e.currentTarget) }) : null,
       ].filter(Boolean)),
       h('p', { class: 'hint', i18n: 'validator.fix.hint2' }),

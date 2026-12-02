@@ -1,33 +1,36 @@
 // Copyright (c) 2026 Aristarh Ucolov.
 //
 // Everything that gets into the server twice — and the repair for each kind.
+// Auto-fix never changes what the game ends up using: it removes what is
+// exactly the same twice and merges what the game itself merges; a later file
+// that redefines an item or an event is an override (Bohemia's way to change
+// loot) and is only reported.
 //
-//   - ce.duplicate        the same file registered twice in cfgeconomycore.xml:
-//     DayZ loads it twice, so every item in it is doubled.
-//   - types.copy          a types file that is a copy of another one ("X - Copy.xml",
-//     a copied types.xml in moded_types): every item doubled.
-//   - types.crossdup      one item in two types files: the file the economy loads
-//     first keeps it (types.xml before any custom file).
-//   - events.duplicate /  one event twice in a file, or in two events files: the
-//     events.crossdup     first stays.
-//   - eventspawns.duplicate / .samePos  one event listed twice in cfgeventspawns.xml
-//     (its points are merged into the first), the same point
-//     twice in one event (the copy is dropped).
-//   - presets.duplicate   one cargo/attachments preset twice in cfgrandompresets.xml.
-//   - cfg.duplicateKey    one setting twice in serverDZ.cfg: the last value is
+//   - ce.duplicate        the same file registered twice in cfgeconomycore.xml.
+//   - types.copy          a types file that copies another one ("X - Copy.xml").
+//   - types.duplicate     an item twice in one types file: merged into the one
+//     entry DayZ uses (later elements override earlier ones).
+//   - types.crossdup      an item a later file repeats unchanged: removed.
+//   - types.override      an item a later file changes: reported (information).
+//   - events.*            the same for events; differing repeats in one file
+//     are left to the admin.
+//   - eventspawns.*       an event entry repeated word for word, a point twice.
+//   - presets.duplicate   a preset repeated word for word.
+//   - spawnable.duplicate an entry of cfgspawnabletypes.xml repeated word for word.
+//   - cfg.duplicateKey    a serverDZ.cfg setting set twice: the last value is
 //     the one the game uses, so the earlier lines go.
 //
-// "First loaded wins" is the same rule the older repairs follow (types.xml over
-// a custom copy, the first of two entries in one file): the loot never depends
-// on which copy DayZ happens to pick. Every repaired file is backed up first.
+// Every repaired file is backed up first.
 package validator
 
 import (
 	"crypto/sha256"
+	"encoding/xml"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -100,11 +103,6 @@ func blockRe(tag string) *regexp.Regexp {
 	return regexp.MustCompile(`(?s)[ \t]*<` + tag + attr + `*?\s+name\s*=\s*"([^"]*)"` + attr + `*\s*(?:/>|>.*?</` + tag + `\s*>)[ \t]*\r?\n?`)
 }
 
-var (
-	reEventBlock = blockRe("event")
-	rePresetRe   = map[string]*regexp.Regexp{"cargo": blockRe("cargo"), "attachments": blockRe("attachments")}
-)
-
 // dropBlocks removes the entries drop says go (it sees each name in file
 // order) and returns the new text and the names removed.
 func dropBlocks(src string, re *regexp.Regexp, drop func(name string) bool) (string, []string) {
@@ -157,42 +155,129 @@ func joinFew(names []string, n int) string {
 // ---------------------------------------------------------------------------
 // ce.duplicate — one file registered twice.
 
-// ceRepeats lists the <file> tags of cfgeconomycore.xml that repeat an earlier
-// one (same folder and name): their byte spans and folder/name.
-func ceRepeats(src string) (spans [][2]int, files []string) {
+// ceRepeat is a <file> tag of cfgeconomycore.xml that repeats an earlier one
+// (same folder and name). conflict names a file registered between the two
+// that defines some of the same entries: then which registration stays
+// decides which of the two wins, and that is the admin's call. Without one,
+// dropping the repeat changes nothing the game uses.
+type ceRepeat struct {
+	span     [2]int
+	file     string // folder/name as written
+	conflict string
+}
+
+// multiEntry stands for a name a file has several times with different
+// contents: it never counts as "the same" as anything.
+const multiEntry = "\x00"
+
+// ceEntries are the entries a registered file defines, by the kind it is
+// registered as: name -> what it says; false when that cannot be read (then
+// any file of the same kind in between counts as a conflict).
+func ceEntries(p, kind string) (map[string]string, bool) {
+	var res []*regexp.Regexp
+	switch strings.ToLower(kind) {
+	case "types", "spawnabletypes":
+		res = []*regexp.Regexp{reTypeBlock}
+	case "events":
+		res = []*regexp.Regexp{reEventBlock}
+	case "randompresets":
+		res = []*regexp.Regexp{rePresetRe["cargo"], rePresetRe["attachments"]}
+	default:
+		return nil, false
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil, false
+	}
+	entries := map[string]string{}
+	for i, re := range res {
+		for _, b := range xmlBlocks(string(data), re) {
+			k := fmt.Sprint(i, "/", strings.ToLower(b.name))
+			if prev, ok := entries[k]; ok && prev != b.norm {
+				entries[k] = multiEntry
+				continue
+			}
+			entries[k] = b.norm
+		}
+	}
+	return entries, true
+}
+
+func ceRepeats(missionDir, src string) []ceRepeat {
+	type reg struct {
+		key, rel, file, kind string
+		s, e                 int
+	}
+	var regs []reg
 	masked := maskXMLComments(src)
-	seen := map[string]bool{}
 	for _, blk := range reCEBlock.FindAllStringSubmatchIndex(masked, -1) {
 		folder := masked[blk[4]:blk[5]]
 		innerStart, innerEnd := blk[6], blk[7]
 		for _, fl := range reCEFile.FindAllStringIndex(masked[innerStart:innerEnd], -1) {
 			s, e := innerStart+fl[0], innerStart+fl[1]
-			name, _ := ceFileAttrs(src[s:e])
+			name, kind := ceFileAttrs(src[s:e])
 			if name == "" {
 				continue
 			}
-			key := strings.ToLower(path.Clean(strings.ReplaceAll(folder+"/"+name, `\`, "/")))
-			if seen[key] {
-				// The whole line when the tag is alone on it.
-				ls := strings.LastIndex(src[:s], "\n") + 1
-				le := e
-				if strings.TrimSpace(src[ls:s]) == "" {
-					s = ls
-					for le < len(src) && (src[le] == ' ' || src[le] == '\t' || src[le] == '\r') {
-						le++
-					}
-					if le < len(src) && src[le] == '\n' {
-						le++
-					}
-				}
-				spans = append(spans, [2]int{s, le})
-				files = append(files, folder+"/"+name)
-				continue
-			}
-			seen[key] = true
+			rel := path.Clean(strings.ReplaceAll(folder+"/"+name, `\`, "/"))
+			regs = append(regs, reg{key: strings.ToLower(rel), rel: rel, file: folder + "/" + name, kind: strings.ToLower(kind), s: s, e: e})
 		}
 	}
-	return spans, files
+	read := map[string]map[string]string{} // per kind and file
+	readable := map[string]bool{}
+	entries := func(r reg) (map[string]string, bool) {
+		k := r.kind + "|" + r.key
+		if _, done := readable[k]; !done {
+			read[k], readable[k] = ceEntries(filepath.Join(missionDir, filepath.FromSlash(r.rel)), r.kind)
+		}
+		return read[k], readable[k]
+	}
+	// The same file under the same type= (one under two types is not a
+	// repeat: one of the two types is wrong, and that is another check).
+	first := map[string]int{}
+	var out []ceRepeat
+	for j, r := range regs {
+		i, seen := first[r.kind+"|"+r.key]
+		if !seen {
+			first[r.kind+"|"+r.key] = j
+			continue
+		}
+		rp := ceRepeat{file: r.file}
+		mine, ok := entries(r)
+		for _, m := range regs[i+1 : j] {
+			if m.key == r.key || m.kind != r.kind || rp.conflict != "" {
+				continue
+			}
+			theirs, ok2 := entries(m)
+			if !ok || !ok2 {
+				rp.conflict = m.file
+				continue
+			}
+			// An entry both define the same way is no conflict: whichever
+			// comes last, it says the same.
+			for n, t := range theirs {
+				if o, both := mine[n]; both && (o != t || o == multiEntry) {
+					rp.conflict = m.file
+					break
+				}
+			}
+		}
+		// The whole line when the tag is alone on it.
+		s, le := r.s, r.e
+		ls := strings.LastIndex(src[:s], "\n") + 1
+		if strings.TrimSpace(src[ls:s]) == "" {
+			s = ls
+			for le < len(src) && (src[le] == ' ' || src[le] == '\t' || src[le] == '\r') {
+				le++
+			}
+			if le < len(src) && src[le] == '\n' {
+				le++
+			}
+		}
+		rp.span = [2]int{s, le}
+		out = append(out, rp)
+	}
+	return out
 }
 
 func checkCEDuplicates(missionDir string) []Issue {
@@ -201,13 +286,25 @@ func checkCEDuplicates(missionDir string) []Issue {
 	if err != nil {
 		return nil
 	}
-	_, files := ceRepeats(string(data))
 	var out []Issue
-	for _, f := range uniqSorted(files) {
+	reported := map[string]bool{}
+	for _, r := range ceRepeats(missionDir, string(data)) {
+		k := strings.ToLower(r.file)
+		if reported[k] {
+			continue
+		}
+		reported[k] = true
+		if r.conflict != "" {
+			out = append(out, Issue{File: eco, Severity: SevError, Code: "ce.duplicate", Key: "ce.dupConflict",
+				Message: fmt.Sprintf("%s is registered more than once, and %s, registered between the two, changes some of the same entries — the registration you keep decides which file wins; remove the other one by hand", r.file, r.conflict),
+				Args:    A("file", r.file, "other", r.conflict)})
+			continue
+		}
 		out = append(out, Issue{File: eco, Severity: SevError, Code: "ce.duplicate", Fix: "ce.duplicate",
-			Message: fmt.Sprintf("%s is registered more than once — DayZ loads it again and every entry in it is doubled", f),
-			Args:    A("file", f)})
+			Message: fmt.Sprintf("%s is registered more than once — DayZ loads it again and every entry in it is doubled", r.file),
+			Args:    A("file", r.file)})
 	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].Args["file"] < out[b].Args["file"] })
 	return out
 }
 
@@ -222,12 +319,19 @@ func fixCEDuplicates(o Options) ([]Fixed, error) {
 		return nil, nil
 	}
 	src := string(data)
-	spans, files := ceRepeats(src)
-	if len(spans) == 0 {
+	var drop []ceRepeat
+	for _, r := range ceRepeats(md, src) {
+		if r.conflict == "" {
+			drop = append(drop, r)
+		}
+	}
+	if len(drop) == 0 {
 		return nil, nil
 	}
-	for i := len(spans) - 1; i >= 0; i-- {
-		src = src[:spans[i][0]] + src[spans[i][1]:]
+	var files []string
+	for i := len(drop) - 1; i >= 0; i-- {
+		src = src[:drop[i].span[0]] + src[drop[i].span[1]:]
+		files = append(files, drop[i].file)
 	}
 	if err := rewrite(eco, src); err != nil {
 		return nil, err
@@ -388,140 +492,518 @@ func unregisterCE(eco, rel string) error {
 }
 
 // ---------------------------------------------------------------------------
-// types.crossdup — one item in two loaded types files.
+// Repeated entries: what DayZ uses, and what can go without changing it.
+//
+// Bohemia's economy reads the files in order and a later definition of a
+// type overrides the earlier one (partially: the elements it gives replace
+// the earlier ones, "defining any usage, tag or value overrides all of
+// them"). So a later file that defines an item again is an OVERRIDE — the
+// way admins and mods change loot — and is reported, never removed; only a
+// repeat that is word for word the definition it overrides can go, since
+// removing it changes nothing. Inside one types file the repeats are merged
+// into the single entry DayZ ends up with. For events, presets and the
+// spawnable types, whose merge rules are not documented, only identical
+// repeats are removed; differing ones are left to the admin.
 
-// fixTypesCrossdup removes from every types file the items an earlier loaded
-// file already defines (types.xml is first, so it is never touched). Files
-// that are whole copies are left to types.copy.
+// xmlBlock is one <tag name="…">…</tag> entry of a file: where it is and
+// what it says with the whitespace folded (comments in it ignored).
+type xmlBlock struct {
+	name string
+	s, e int
+	norm string
+}
+
+// foldXML is an entry's text as it matters to a reader of the XML: every run
+// of whitespace one space, none between tags, before "/>" or ">" or around
+// "=" — `<var a="1"/>` and `<var  a = "1" />` are the same entry.
+var xmlFolder = strings.NewReplacer(" />", "/>", " >", ">", "> ", ">", " <", "<", " = ", "=", " =", "=", "= ", "=")
+
+func foldXML(s string) string {
+	return xmlFolder.Replace(strings.Join(strings.Fields(s), " "))
+}
+
+func xmlBlocks(src string, re *regexp.Regexp) []xmlBlock {
+	masked := maskXMLComments(src)
+	var out []xmlBlock
+	for _, m := range re.FindAllStringSubmatchIndex(masked, -1) {
+		out = append(out, xmlBlock{name: src[m[2]:m[3]], s: m[0], e: m[1], norm: foldXML(masked[m[0]:m[1]])})
+	}
+	return out
+}
+
+// sameRepeats are the blocks that repeat the block of the same name just
+// before them word for word — removing one changes nothing, whichever of the
+// entries the game reads (A, B, A: the last A is not removable, it brings A
+// back over B). differ are the names repeated with different contents.
+func sameRepeats(blocks []xmlBlock) (same []xmlBlock, differ []string) {
+	last := map[string]string{}
+	differs := map[string]bool{}
+	for _, b := range blocks {
+		k := strings.ToLower(b.name)
+		prev, seen := last[k]
+		switch {
+		case !seen:
+		case prev == b.norm:
+			same = append(same, b)
+		case !differs[k]:
+			differs[k] = true
+			differ = append(differ, b.name)
+		}
+		last[k] = b.norm
+	}
+	return same, differ
+}
+
+// cutBlocks removes the blocks from src (they come from that text).
+func cutBlocks(src string, blocks []xmlBlock) string {
+	sort.Slice(blocks, func(i, j int) bool { return blocks[i].s > blocks[j].s })
+	for _, b := range blocks {
+		src = src[:b.s] + src[b.e:]
+	}
+	return src
+}
+
+func blockNames(blocks []xmlBlock) []string {
+	var n []string
+	for _, b := range blocks {
+		n = append(n, b.name)
+	}
+	return uniqSorted(n)
+}
+
+var reTypeBlock = blockRe("type")
+
+// typeKey is a parsed <type> as it matters to the game: its name in lower
+// case and nothing of its formatting.
+func typeKey(t dztypes.Type) dztypes.Type {
+	t.XMLName = xml.Name{}
+	t.Name = strings.ToLower(strings.TrimSpace(t.Name))
+	return t
+}
+
+func sameType(a, b dztypes.Type) bool { return reflect.DeepEqual(typeKey(a), typeKey(b)) }
+
+// mergeType lays a later definition over an earlier one the way the economy
+// does: every element the later one gives replaces the earlier's; any usage,
+// value or tag replaces all of them.
+func mergeType(into *dztypes.Type, t dztypes.Type) {
+	for _, p := range []struct {
+		dst **int
+		src *int
+	}{
+		{&into.Nominal, t.Nominal}, {&into.Lifetime, t.Lifetime}, {&into.Restock, t.Restock}, {&into.Min, t.Min},
+		{&into.QuantMin, t.QuantMin}, {&into.QuantMax, t.QuantMax}, {&into.Cost, t.Cost},
+	} {
+		if p.src != nil {
+			v := *p.src
+			*p.dst = &v
+		}
+	}
+	if t.Flags != nil {
+		f := *t.Flags
+		into.Flags = &f
+	}
+	if t.Category != nil {
+		c := *t.Category
+		into.Category = &c
+	}
+	if len(t.Usages) > 0 {
+		into.Usages = append([]dztypes.NamedRef(nil), t.Usages...)
+	}
+	if len(t.Values) > 0 {
+		into.Values = append([]dztypes.NamedRef(nil), t.Values...)
+	}
+	if len(t.Tags) > 0 {
+		into.Tags = append([]dztypes.NamedRef(nil), t.Tags...)
+	}
+}
+
+// parseTypeBlock reads one <type> block.
+func parseTypeBlock(text string) (dztypes.Type, bool) {
+	var t dztypes.Type
+	dec := xml.NewDecoder(strings.NewReader(text))
+	dec.Strict = false
+	if err := dec.Decode(&t); err != nil || strings.TrimSpace(t.Name) == "" {
+		return t, false
+	}
+	return t, true
+}
+
+// fixTypesInFile puts each types file's repeated items right. An item whose
+// entries are all the same keeps one; an item whose entries differ becomes
+// the one entry DayZ ends up with — every entry laid over the one before, in
+// file order — where the first was. An entry that does not read leaves its
+// item as it is.
+func fixTypesInFile(p string) ([]Fixed, error) {
+	done, _, err := mergeTypesFile(p)
+	return done, err
+}
+
+// MergeTypesRepeats puts one types file's repeated items right the way
+// Auto-fix does and returns how many entries are gone (Mods -> Add mod loot
+// installs a mod's file this way: what it gets is what DayZ would read).
+func MergeTypesRepeats(p string) (int, error) {
+	_, n, err := mergeTypesFile(p)
+	return n, err
+}
+
+func mergeTypesFile(p string) ([]Fixed, int, error) {
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil, 0, nil
+	}
+	if _, err := dztypes.Load(p); err != nil {
+		return nil, 0, nil // a parse failure is reported, not fixed
+	}
+	src := string(data)
+	groups := map[string][]xmlBlock{}
+	var order []string
+	for _, b := range xmlBlocks(src, reTypeBlock) {
+		k := strings.ToLower(b.name)
+		if groups[k] == nil {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], b)
+	}
+	var same, cut []xmlBlock
+	merged := map[string]dztypes.Type{}
+next:
+	for _, k := range order {
+		g := groups[k]
+		if len(g) < 2 {
+			continue
+		}
+		allSame := true
+		for _, b := range g[1:] {
+			allSame = allSame && b.norm == g[0].norm
+		}
+		if allSame {
+			same = append(same, g[1:]...)
+			continue
+		}
+		var m dztypes.Type
+		for i, b := range g {
+			t, ok := parseTypeBlock(src[b.s:b.e])
+			if !ok {
+				continue next
+			}
+			if i == 0 {
+				m = t
+			} else {
+				mergeType(&m, t)
+			}
+		}
+		merged[k] = m
+		cut = append(cut, g[1:]...)
+	}
+	if len(same) == 0 && len(merged) == 0 {
+		return nil, 0, nil
+	}
+	gone := len(same) + len(cut)
+	if err := rewrite(p, cutBlocks(src, append(append([]xmlBlock(nil), same...), cut...))); err != nil {
+		return nil, 0, err
+	}
+	var done []Fixed
+	base := filepath.Base(p)
+	if len(same) > 0 {
+		names := blockNames(same)
+		done = append(done, F("typesDedup", fmt.Sprintf("removed %d duplicate <type> %s in %s (%s)",
+			len(same), plural(len(same), "entry", "entries"), base, joinFew(names, 12)),
+			"n", len(same), "file", base, "names", joinFew(names, 12)))
+	}
+	if len(merged) > 0 {
+		doc, err := dztypes.Load(p)
+		if err != nil {
+			return done, gone, err
+		}
+		var names []string
+		for _, t := range merged {
+			doc.Upsert(t)
+			names = append(names, t.Name)
+		}
+		if err := dztypes.SaveTypes(p, doc); err != nil {
+			return done, gone, err
+		}
+		names = uniqSorted(names)
+		done = append(done, F("typesMerged", fmt.Sprintf("merged %d repeated %s in %s into the entries DayZ uses (%s)",
+			len(names), plural(len(names), "type", "types"), base, joinFew(names, 12)),
+			"n", len(names), "file", base, "names", joinFew(names, 12)))
+	}
+	return done, gone, nil
+}
+
+// typesAcross walks the types files in load order and sorts every item a
+// later file defines again into: repeats of the definition in effect (they
+// change nothing) and overrides — per later file and the file it overrides.
+type crossFinding struct {
+	file, other  string // paths
+	same, differ []string
+}
+
+func typesAcross(files []ecoEntry, copies map[string]string) []crossFinding {
+	type eff struct {
+		t    dztypes.Type
+		file string
+	}
+	have := map[string]eff{}
+	var out []crossFinding
+	idx := map[[2]string]int{}
+	for _, f := range files {
+		if _, isCopy := copies[f.path]; isCopy {
+			continue
+		}
+		doc, err := dztypes.Load(f.path)
+		if err != nil {
+			continue
+		}
+		count := map[string]int{}
+		for _, t := range doc.Types {
+			count[strings.ToLower(t.Name)]++
+		}
+		here := map[string]bool{}
+		for _, t := range doc.Types {
+			k := strings.ToLower(t.Name)
+			prev, ok := have[k]
+			// One finding per item and file; a repeat inside the file is
+			// types.duplicate, but it still counts for what is in effect.
+			if !here[k] && ok && prev.file != f.path {
+				key := [2]string{f.path, prev.file}
+				i, seen := idx[key]
+				if !seen {
+					i = len(out)
+					idx[key] = i
+					out = append(out, crossFinding{file: f.path, other: prev.file})
+				}
+				// Only an item the file has once can be judged by itself.
+				if count[k] == 1 && sameType(t, prev.t) {
+					out[i].same = append(out[i].same, t.Name)
+				} else {
+					out[i].differ = append(out[i].differ, t.Name)
+				}
+			}
+			here[k] = true
+			e := have[k]
+			if !ok {
+				e.t = t
+			} else {
+				mergeType(&e.t, t)
+			}
+			e.file = f.path
+			have[k] = e
+		}
+	}
+	return out
+}
+
+// checkTypesAcross reports, per pair of files, the unchanged repeats (a
+// warning with a fix) and the overrides (information).
+func checkTypesAcross(files []ecoEntry, copies map[string]string) []Issue {
+	var out []Issue
+	for _, c := range typesAcross(files, copies) {
+		fb, ob := filepath.Base(c.file), filepath.Base(c.other)
+		if n := len(c.same); n > 0 {
+			names := joinFew(uniqSorted(c.same), 8)
+			out = append(out, Issue{File: c.file, Severity: SevWarning, Code: "types.crossdup", Fix: "types.crossdup", Key: "types.sameAgain",
+				Message: fmt.Sprintf("%s repeats %d %s of %s unchanged (%s) — they change nothing, and edits to them in %s have no effect",
+					fb, n, plural(n, "item", "items"), ob, names, ob),
+				Args: A("file", fb, "other", ob, "n", n, "names", names)})
+		}
+		if n := len(c.differ); n > 0 {
+			names := joinFew(uniqSorted(c.differ), 8)
+			out = append(out, Issue{File: c.file, Severity: SevInfo, Code: "types.override", Key: "types.override",
+				Message: fmt.Sprintf("%s overrides %d %s of %s (%s) — the file loaded later is the one DayZ uses",
+					fb, n, plural(n, "item", "items"), ob, names),
+				Args: A("file", fb, "other", ob, "n", n, "names", names)})
+		}
+	}
+	return out
+}
+
+// fixTypesCrossdup removes from later files the items that repeat the
+// definition in effect word for word. Overrides stay.
 func fixTypesCrossdup(o Options) ([]Fixed, error) {
 	md := o.missionDir()
 	if md == "" {
 		return nil, nil
 	}
 	files := economyFiles(md, "types")
-	copies := typesCopies(files)
-	defined := map[string]bool{}
 	var done []Fixed
-	for _, f := range files {
-		doc, err := dztypes.Load(f.path)
+	for _, c := range typesAcross(files, typesCopies(files)) {
+		if len(c.same) == 0 {
+			continue
+		}
+		drop := map[string]bool{}
+		for _, n := range c.same {
+			drop[strings.ToLower(n)] = true
+		}
+		if err := util.BackupBeforeWrite(c.file); err != nil {
+			return done, err
+		}
+		removed, err := dztypes.RemoveTypesInSet(c.file, drop)
 		if err != nil {
-			continue
+			return done, err
 		}
-		if _, isCopy := copies[f.path]; isCopy {
-			continue
-		}
-		dup := map[string]bool{}
-		for i := range doc.Types {
-			if k := strings.ToLower(doc.Types[i].Name); defined[k] {
-				dup[k] = true
-			}
-		}
-		if len(dup) > 0 && !f.vanilla {
-			if err := util.BackupBeforeWrite(f.path); err != nil {
-				return done, err
-			}
-			removed, err := dztypes.RemoveTypesInSet(f.path, dup)
-			if err != nil {
-				return done, err
-			}
-			if len(removed) > 0 {
-				removed = uniqSorted(removed)
-				done = append(done, F("typesCrossdupEarlier", fmt.Sprintf("removed %d type %s from %s that an earlier file already defines (%s)",
-					len(removed), plural(len(removed), "entry", "entries"), filepath.Base(f.path), joinFew(removed, 12)),
-					"n", len(removed), "file", filepath.Base(f.path), "names", joinFew(removed, 12)))
-			}
-		}
-		// What this file still defines counts for the files after it.
-		if doc, err := dztypes.Load(f.path); err == nil {
-			for i := range doc.Types {
-				defined[strings.ToLower(doc.Types[i].Name)] = true
-			}
+		if len(removed) > 0 {
+			removed = uniqSorted(removed)
+			fb := filepath.Base(c.file)
+			done = append(done, F("typesCrossdupEarlier", fmt.Sprintf("removed %d type %s from %s that an earlier loaded file already defines (%s)",
+				len(removed), plural(len(removed), "entry", "entries"), fb, joinFew(removed, 12)),
+				"n", len(removed), "file", fb, "names", joinFew(removed, 12)))
 		}
 	}
 	return done, nil
 }
 
 // ---------------------------------------------------------------------------
-// events.duplicate / events.crossdup
+// Events: repeats in one file and in two loaded events files.
 
+var reEventBlock = blockRe("event")
+
+type eventsFinding struct {
+	file, other  string
+	same, differ []string
+}
+
+// eventsAcross compares each event a later events file defines again with
+// the block in effect (the latest earlier one), word for word.
+func eventsAcross(missionDir string) []eventsFinding {
+	type eff struct{ norm, file string }
+	have := map[string]eff{}
+	idx := map[[2]string]int{}
+	var out []eventsFinding
+	for _, f := range economyFiles(missionDir, "events") {
+		data, err := os.ReadFile(f.path)
+		if err != nil {
+			continue
+		}
+		blocks := xmlBlocks(string(data), reEventBlock)
+		count := map[string]int{}
+		for _, b := range blocks {
+			count[strings.ToLower(b.name)]++
+		}
+		here := map[string]bool{}
+		for _, b := range blocks {
+			k := strings.ToLower(b.name)
+			if prev, ok := have[k]; !here[k] && ok && prev.file != f.path {
+				key := [2]string{f.path, prev.file}
+				i, seen := idx[key]
+				if !seen {
+					i = len(out)
+					idx[key] = i
+					out = append(out, eventsFinding{file: f.path, other: prev.file})
+				}
+				// Only an event the file has once can be judged by itself.
+				if count[k] == 1 && prev.norm == b.norm {
+					out[i].same = append(out[i].same, b.name)
+				} else {
+					out[i].differ = append(out[i].differ, b.name)
+				}
+			}
+			here[k] = true
+			// The entry read last is the one in effect.
+			have[k] = eff{norm: b.norm, file: f.path}
+		}
+	}
+	return out
+}
+
+// checkEventsDupes reports events repeated in one file (identical: a fix;
+// different: for the admin) and in two files (unchanged repeats: a fix;
+// overrides: information).
+func checkEventsDupes(missionDir string) []Issue {
+	var out []Issue
+	for _, f := range economyFiles(missionDir, "events") {
+		data, err := os.ReadFile(f.path)
+		if err != nil {
+			continue
+		}
+		same, differ := sameRepeats(xmlBlocks(string(data), reEventBlock))
+		for _, n := range blockNames(same) {
+			out = append(out, Issue{File: f.path, Severity: SevWarning, Code: "events.duplicate", Fix: "events.duplicate",
+				Message: fmt.Sprintf("duplicate event %q — DayZ keeps only one of them", n), Args: A("event", n)})
+		}
+		for _, n := range differ {
+			out = append(out, Issue{File: f.path, Severity: SevWarning, Code: "events.duplicate", Key: "events.dupDiffer",
+				Message: fmt.Sprintf("event %q is in this file twice with different settings — the later one overrides the earlier; delete the one you do not want", n),
+				Args:    A("event", n)})
+		}
+	}
+	for _, c := range eventsAcross(missionDir) {
+		fb, ob := filepath.Base(c.file), filepath.Base(c.other)
+		if n := len(c.same); n > 0 {
+			names := joinFew(uniqSorted(c.same), 8)
+			out = append(out, Issue{File: c.file, Severity: SevWarning, Code: "events.crossdup", Fix: "events.crossdup", Key: "events.sameAgain",
+				Message: fmt.Sprintf("%s repeats %d %s of %s unchanged (%s)", fb, n, plural(n, "event", "events"), ob, names),
+				Args:    A("file", fb, "other", ob, "n", n, "names", names)})
+		}
+		if n := len(c.differ); n > 0 {
+			names := joinFew(uniqSorted(c.differ), 8)
+			out = append(out, Issue{File: c.file, Severity: SevInfo, Code: "events.override", Key: "events.override",
+				Message: fmt.Sprintf("%s overrides %d %s of %s (%s) — the file loaded later is the one DayZ uses", fb, n, plural(n, "event", "events"), ob, names),
+				Args:    A("file", fb, "other", ob, "n", n, "names", names)})
+		}
+	}
+	return out
+}
+
+// fixEventsDup removes identical repeats: in one file (inFile) and those a
+// later file repeats unchanged (across). Differing ones stay.
 func fixEventsDup(o Options, inFile, across bool) ([]Fixed, error) {
 	md := o.missionDir()
 	if md == "" {
 		return nil, nil
 	}
-	earlier := map[string]bool{}
 	var done []Fixed
-	for _, f := range economyFiles(md, "events") {
-		data, err := os.ReadFile(f.path)
-		if err != nil {
-			continue
-		}
-		if _, err := dztypes.LoadEvents(f.path); err != nil {
-			continue // a parse failure is reported, not fixed
-		}
-		here := map[string]bool{}
-		var dupIn, dupAcross []string
-		src, removed := dropBlocks(string(data), reEventBlock, func(name string) bool {
-			k := strings.ToLower(name)
-			switch {
-			case earlier[k] && across:
-				dupAcross = append(dupAcross, name)
-				return true
-			case here[k] && inFile:
-				dupIn = append(dupIn, name)
-				return true
+	if inFile {
+		for _, f := range economyFiles(md, "events") {
+			data, err := os.ReadFile(f.path)
+			if err != nil {
+				continue
 			}
-			here[k] = true
-			return false
-		})
-		if len(removed) > 0 {
-			if err := rewrite(f.path, src); err != nil {
+			if _, err := dztypes.LoadEvents(f.path); err != nil {
+				continue // a parse failure is reported, not fixed
+			}
+			same, _ := sameRepeats(xmlBlocks(string(data), reEventBlock))
+			if len(same) == 0 {
+				continue
+			}
+			names := blockNames(same)
+			if err := rewrite(f.path, cutBlocks(string(data), same)); err != nil {
 				return done, err
 			}
-			if n := len(dupIn); n > 0 {
-				names := joinFew(uniqSorted(dupIn), 12)
-				done = append(done, F("eventsDedup", fmt.Sprintf("removed %d repeated %s from %s, kept the first (%s)",
-					n, plural(n, "event", "events"), filepath.Base(f.path), names), "n", n, "file", filepath.Base(f.path), "names", names))
-			}
-			if n := len(dupAcross); n > 0 {
-				names := joinFew(uniqSorted(dupAcross), 12)
-				done = append(done, F("eventsCrossdup", fmt.Sprintf("removed %d %s from %s that an earlier events file already defines (%s)",
-					n, plural(n, "event", "events"), filepath.Base(f.path), names), "n", n, "file", filepath.Base(f.path), "names", names))
-			}
+			done = append(done, F("eventsDedup", fmt.Sprintf("removed %d repeated %s from %s, kept the first (%s)",
+				len(same), plural(len(same), "event", "events"), filepath.Base(f.path), joinFew(names, 12)),
+				"n", len(same), "file", filepath.Base(f.path), "names", joinFew(names, 12)))
 		}
-		for k := range here {
-			earlier[k] = true
+	}
+	if across {
+		for _, c := range eventsAcross(md) {
+			if len(c.same) == 0 {
+				continue
+			}
+			data, err := os.ReadFile(c.file)
+			if err != nil {
+				continue
+			}
+			drop := map[string]bool{}
+			for _, n := range c.same {
+				drop[strings.ToLower(n)] = true
+			}
+			src, removed := dropBlocks(string(data), reEventBlock, func(name string) bool { return drop[strings.ToLower(name)] })
+			if len(removed) == 0 {
+				continue
+			}
+			if err := rewrite(c.file, src); err != nil {
+				return done, err
+			}
+			removed = uniqSorted(removed)
+			fb := filepath.Base(c.file)
+			done = append(done, F("eventsCrossdup", fmt.Sprintf("removed %d %s from %s that an earlier events file already defines (%s)",
+				len(removed), plural(len(removed), "event", "events"), fb, joinFew(removed, 12)),
+				"n", len(removed), "file", fb, "names", joinFew(removed, 12)))
 		}
 	}
 	return done, nil
-}
-
-// checkEventsCrossdup flags an event defined in two loaded events files.
-func checkEventsCrossdup(missionDir string) []Issue {
-	first := map[string]string{}
-	var out []Issue
-	for _, f := range economyFiles(missionDir, "events") {
-		doc, err := dztypes.LoadEvents(f.path)
-		if err != nil {
-			continue
-		}
-		here := map[string]bool{}
-		for _, e := range doc.Events {
-			k := strings.ToLower(e.Name)
-			if here[k] {
-				continue // a repeat in one file is events.duplicate
-			}
-			here[k] = true
-			if prev, ok := first[k]; ok {
-				out = append(out, Issue{File: f.path, Severity: SevWarning, Code: "events.crossdup", Fix: "events.crossdup",
-					Message: fmt.Sprintf("event %q is also defined in %s — the file loaded first keeps it", e.Name, prev),
-					Args:    A("event", e.Name, "other", prev)})
-				continue
-			}
-			first[k] = f.rel
-		}
-	}
-	return out
 }
 
 // ---------------------------------------------------------------------------
@@ -542,101 +1024,108 @@ func posKey(p dztypes.SpawnPos) spawnKey {
 
 func checkEventSpawnDupes(missionDir string) []Issue {
 	p := filepath.Join(missionDir, "cfgeventspawns.xml")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil
+	}
 	doc, err := dztypes.LoadEventSpawns(p)
 	if err != nil {
 		return nil
 	}
 	var out []Issue
-	seen := map[string]bool{}
+	same, differ := sameRepeats(xmlBlocks(string(data), reEventBlock))
+	for _, n := range blockNames(same) {
+		out = append(out, Issue{File: p, Severity: SevWarning, Code: "eventspawns.duplicate", Fix: "eventspawns.duplicate", Key: "eventspawns.sameTwice",
+			Message: fmt.Sprintf("event %q is listed twice with the same points — the copy adds nothing", n), Args: A("event", n)})
+	}
+	for _, n := range differ {
+		out = append(out, Issue{File: p, Severity: SevWarning, Code: "eventspawns.duplicate", Key: "eventspawns.dupDiffer",
+			Message: fmt.Sprintf("event %q is listed twice with different points — DayZ may read only one of the lists; put them together by hand", n),
+			Args:    A("event", n)})
+	}
 	for _, ev := range doc.Events {
-		k := strings.ToLower(ev.Name)
-		if seen[k] {
-			out = append(out, Issue{File: p, Severity: SevWarning, Code: "eventspawns.duplicate", Fix: "eventspawns.duplicate",
-				Message: fmt.Sprintf("event %q is listed twice — its points are split between two entries", ev.Name), Args: A("event", ev.Name)})
-		}
-		seen[k] = true
 		pts := map[spawnKey]bool{}
-		same := 0
+		dup := 0
 		for _, ps := range ev.Pos {
 			if pts[posKey(ps)] {
-				same++
+				dup++
 			}
 			pts[posKey(ps)] = true
 		}
-		if same > 0 {
+		if dup > 0 {
 			out = append(out, Issue{File: p, Severity: SevInfo, Code: "eventspawns.samePos", Fix: "eventspawns.samePos",
-				Message: fmt.Sprintf("event %q has %d repeated %s — the same spot counts twice", ev.Name, same, plural(same, "point", "points")),
-				Args:    A("event", ev.Name, "n", same)})
+				Message: fmt.Sprintf("event %q has %d repeated %s — the same spot counts twice", ev.Name, dup, plural(dup, "point", "points")),
+				Args:    A("event", ev.Name, "n", dup)})
 		}
 	}
 	return out
 }
 
-func fixEventSpawnDupes(o Options) ([]Fixed, error) {
+// fixEventSpawnDupes drops a word-for-word repeated event entry, and a point
+// listed twice in one entry. Entries of one event with different points are
+// left to the admin.
+func fixEventSpawnDupes(o Options, blocks, points bool) ([]Fixed, error) {
 	md := o.missionDir()
 	if md == "" {
 		return nil, nil
 	}
 	p := filepath.Join(md, "cfgeventspawns.xml")
-	doc, err := dztypes.LoadEventSpawns(p)
+	data, err := os.ReadFile(p)
 	if err != nil {
 		return nil, nil
 	}
-	idx := map[string]int{}
-	var kept []dztypes.SpawnEvent
-	var merged []string
-	samePts := 0
-	for _, ev := range doc.Events {
-		k := strings.ToLower(ev.Name)
-		if i, ok := idx[k]; ok {
-			kept[i].Pos = append(kept[i].Pos, ev.Pos...)
-			if kept[i].Zone == nil {
-				kept[i].Zone = ev.Zone
-			}
-			merged = append(merged, ev.Name)
-			continue
-		}
-		idx[k] = len(kept)
-		kept = append(kept, ev)
-	}
-	for i := range kept {
-		pts := map[spawnKey]bool{}
-		out := kept[i].Pos[:0]
-		for _, ps := range kept[i].Pos {
-			if pts[posKey(ps)] {
-				samePts++
-				continue
-			}
-			pts[posKey(ps)] = true
-			out = append(out, ps)
-		}
-		kept[i].Pos = out
-	}
-	if len(merged) == 0 && samePts == 0 {
+	if _, err := dztypes.LoadEventSpawns(p); err != nil {
 		return nil, nil
 	}
-	doc.Events = kept
-	if err := util.BackupBeforeWrite(p); err != nil {
-		return nil, err
-	}
-	if err := dztypes.SaveEventSpawns(p, doc); err != nil {
-		return nil, err
-	}
 	var done []Fixed
-	if len(merged) > 0 {
-		names := joinFew(uniqSorted(merged), 12)
-		done = append(done, F("spawnsMerged", fmt.Sprintf("merged the points of %d %s listed twice in cfgeventspawns.xml (%s)",
-			len(merged), plural(len(merged), "event", "events"), names), "n", len(merged), "names", names))
+	if blocks {
+		if same, _ := sameRepeats(xmlBlocks(string(data), reEventBlock)); len(same) > 0 {
+			names := blockNames(same)
+			if err := rewrite(p, cutBlocks(string(data), same)); err != nil {
+				return done, err
+			}
+			done = append(done, F("eventsDedup", fmt.Sprintf("removed %d repeated %s from %s, kept the first (%s)",
+				len(same), plural(len(same), "event", "events"), filepath.Base(p), joinFew(names, 12)),
+				"n", len(same), "file", filepath.Base(p), "names", joinFew(names, 12)))
+		}
 	}
-	if samePts > 0 {
-		done = append(done, F("spawnsSamePos", fmt.Sprintf("removed %d repeated %s from cfgeventspawns.xml",
-			samePts, plural(samePts, "point", "points")), "n", samePts))
+	if points {
+		doc, err := dztypes.LoadEventSpawns(p)
+		if err != nil {
+			return done, nil
+		}
+		samePts := 0
+		for i := range doc.Events {
+			seen := map[spawnKey]bool{}
+			kept := doc.Events[i].Pos[:0]
+			for _, ps := range doc.Events[i].Pos {
+				if seen[posKey(ps)] {
+					samePts++
+					continue
+				}
+				seen[posKey(ps)] = true
+				kept = append(kept, ps)
+			}
+			doc.Events[i].Pos = kept
+		}
+		if samePts > 0 {
+			if err := util.BackupBeforeWrite(p); err != nil {
+				return done, err
+			}
+			if err := dztypes.SaveEventSpawns(p, doc); err != nil {
+				return done, err
+			}
+			done = append(done, F("spawnsSamePos", fmt.Sprintf("removed %d repeated %s from cfgeventspawns.xml",
+				samePts, plural(samePts, "point", "points")), "n", samePts))
+		}
 	}
 	return done, nil
 }
 
 // ---------------------------------------------------------------------------
 // presets.duplicate — cfgrandompresets.xml
+
+var rePresetRe = map[string]*regexp.Regexp{"cargo": blockRe("cargo"), "attachments": blockRe("attachments")}
 
 func checkPresetDupes(missionDir string) []Issue {
 	p := filepath.Join(missionDir, "cfgrandompresets.xml")
@@ -646,16 +1135,16 @@ func checkPresetDupes(missionDir string) []Issue {
 	}
 	var out []Issue
 	for _, kind := range []string{"cargo", "attachments"} {
-		seen := map[string]bool{}
-		_, _ = dropBlocks(string(data), rePresetRe[kind], func(name string) bool {
-			k := strings.ToLower(name)
-			if seen[k] {
-				out = append(out, Issue{File: p, Severity: SevWarning, Code: "presets.duplicate", Fix: "presets.duplicate",
-					Message: fmt.Sprintf("%s preset %q is defined twice — only one of them is used", kind, name), Args: A("kind", kind, "name", name)})
-			}
-			seen[k] = true
-			return false
-		})
+		same, differ := sameRepeats(xmlBlocks(string(data), rePresetRe[kind]))
+		for _, n := range blockNames(same) {
+			out = append(out, Issue{File: p, Severity: SevWarning, Code: "presets.duplicate", Fix: "presets.duplicate",
+				Message: fmt.Sprintf("%s preset %q is defined twice — only one of them is used", kind, n), Args: A("kind", kind, "name", n)})
+		}
+		for _, n := range differ {
+			out = append(out, Issue{File: p, Severity: SevWarning, Code: "presets.duplicate", Key: "presets.dupDiffer",
+				Message: fmt.Sprintf("%s preset %q is defined twice with different contents — delete the one you do not want", kind, n),
+				Args:    A("kind", kind, "name", n)})
+		}
 	}
 	return out
 }
@@ -673,17 +1162,12 @@ func fixPresetDupes(o Options) ([]Fixed, error) {
 	src := string(data)
 	var all []string
 	for _, kind := range []string{"cargo", "attachments"} {
-		seen := map[string]bool{}
-		var removed []string
-		src, removed = dropBlocks(src, rePresetRe[kind], func(name string) bool {
-			k := strings.ToLower(name)
-			if seen[k] {
-				return true
-			}
-			seen[k] = true
-			return false
-		})
-		all = append(all, removed...)
+		same, _ := sameRepeats(xmlBlocks(src, rePresetRe[kind]))
+		if len(same) == 0 {
+			continue
+		}
+		all = append(all, blockNames(same)...)
+		src = cutBlocks(src, same)
 	}
 	if len(all) == 0 {
 		return nil, nil
@@ -694,6 +1178,55 @@ func fixPresetDupes(o Options) ([]Fixed, error) {
 	names := joinFew(uniqSorted(all), 12)
 	return []Fixed{F("presetsDedup", fmt.Sprintf("removed %d repeated %s from cfgrandompresets.xml, kept the first (%s)",
 		len(all), plural(len(all), "preset", "presets"), names), "n", len(all), "names", names)}, nil
+}
+
+// ---------------------------------------------------------------------------
+// spawnable.duplicate — cfgspawnabletypes.xml
+
+func spawnableDupIssues(path string) []Issue {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []Issue
+	same, differ := sameRepeats(xmlBlocks(string(data), reTypeBlock))
+	for _, n := range blockNames(same) {
+		out = append(out, Issue{File: path, Severity: SevWarning, Code: "spawnable.duplicate", Fix: "spawnable.duplicate",
+			Message: fmt.Sprintf("duplicate entry for %q — DayZ keeps only one of them", n), Args: A("name", n)})
+	}
+	for _, n := range differ {
+		out = append(out, Issue{File: path, Severity: SevWarning, Code: "spawnable.duplicate", Key: "spawnable.dupDiffer",
+			Message: fmt.Sprintf("%q is in cfgspawnabletypes.xml twice with different contents — delete the one you do not want", n),
+			Args:    A("name", n)})
+	}
+	return out
+}
+
+// fixSpawnableDup removes word-for-word repeated entries of
+// cfgspawnabletypes.xml; differing ones are left to the admin.
+func fixSpawnableDup(o Options) ([]Fixed, error) {
+	md := o.missionDir()
+	if md == "" {
+		return nil, nil
+	}
+	path := filepath.Join(md, "cfgspawnabletypes.xml")
+	if _, err := dztypes.LoadSpawnable(path); err != nil {
+		return nil, nil // a parse failure is reported, not fixed
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil
+	}
+	same, _ := sameRepeats(xmlBlocks(string(data), reTypeBlock))
+	if len(same) == 0 {
+		return nil, nil
+	}
+	if err := rewrite(path, cutBlocks(string(data), same)); err != nil {
+		return nil, err
+	}
+	names := joinFew(blockNames(same), 12)
+	return []Fixed{F("spawnableDedup", fmt.Sprintf("removed %d duplicate %s from cfgspawnabletypes.xml, kept the first (%s)",
+		len(same), plural(len(same), "entry", "entries"), names), "n", len(same), "names", names)}, nil
 }
 
 // ---------------------------------------------------------------------------

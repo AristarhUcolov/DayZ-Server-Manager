@@ -81,22 +81,58 @@ func TestSetStringAlwaysQuotes(t *testing.T) {
 	}
 }
 
-// Enfusion escapes an embedded quote by doubling it, not with a backslash.
+// Enfusion escapes an embedded quote by doubling it, not with a backslash;
+// reading gives the text back.
 func TestSetStringDoublesEmbeddedQuotes(t *testing.T) {
 	cfg := &ServerCfg{}
 	cfg.SetString("hostname", `My "Best" Server`)
-	v, _ := cfg.Get("hostname")
-	if v != `My ""Best"" Server` {
-		// Get only strips the outer quotes; what matters is the escaping form.
-		raw := ""
-		for _, e := range cfg.Entries {
-			if e.Key == "hostname" {
-				raw = e.Value
-			}
+	raw := ""
+	for _, e := range cfg.Entries {
+		if e.Key == "hostname" {
+			raw = e.Value
 		}
-		if !strings.Contains(raw, `""Best""`) {
-			t.Errorf("embedded quotes were not doubled: %s", raw)
+	}
+	if raw != `"My ""Best"" Server"` {
+		t.Errorf("embedded quotes were not doubled: %s", raw)
+	}
+	if v, _ := cfg.Get("hostname"); v != `My "Best" Server` {
+		t.Errorf("read back as %s", v)
+	}
+	// A line break would cut the setting's line: a value is one line.
+	cfg.SetString("hostname", "A\r\nB\nC")
+	if v, _ := cfg.Get("hostname"); v != "A B C" {
+		t.Errorf("line breaks kept: %q", v)
+	}
+}
+
+// What the panel shows is what it writes back: saving the settings page
+// without a change leaves a quote in a name or a password as it was (it
+// used to double on every save — the password changed under the players).
+func TestQuotedValuesSurviveSaves(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "serverDZ.cfg")
+	orig := "hostname = \"My \"\"Best\"\" Server\";\npassword = \"a\"\"b\";\nmotd[] = {\"Say \"\"hi\"\"\"};\n"
+	if err := os.WriteFile(p, []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		cfg, err := LoadServerCfg(p)
+		if err != nil {
+			t.Fatal(err)
 		}
+		vals := cfg.AsMap()
+		if vals["hostname"] != `My "Best" Server` || vals["password"] != `a"b` {
+			t.Fatalf("save %d: the panel would show %q / %q", i, vals["hostname"], vals["password"])
+		}
+		cfg.SetString("hostname", vals["hostname"])
+		cfg.SetString("password", vals["password"])
+		motd, _ := cfg.GetArray("motd")
+		cfg.SetArray("motd", motd)
+		if err := cfg.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := os.ReadFile(p); string(got) != orig {
+		t.Fatalf("the file changed by saving it as it was:\n%s", got)
 	}
 }
 

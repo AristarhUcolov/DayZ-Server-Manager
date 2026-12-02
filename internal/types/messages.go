@@ -217,13 +217,28 @@ func (d *MessagesDoc) Validate() error {
 }
 
 // msgComment is one kept comment, on its own line (comments the form adds
-// have no "<!--" yet and no indentation).
+// have no "<!--" yet and no indentation). Whatever comes in, what goes out
+// is one comment XML can read: no "--" inside and no "-" before the "-->" —
+// otherwise the file would no longer load, in the panel or in the game.
 func msgComment(b *bytes.Buffer, c, indent string) {
 	c = strings.ReplaceAll(strings.ReplaceAll(c, "\r\n", "\n"), "\r", "\n")
-	if !strings.Contains(c, "<!--") {
-		c = indent + "<!--" + strings.ReplaceAll(c, "--", "- -") + "-->"
+	body := c
+	trimmed := strings.TrimRight(c, " \t\n")
+	if i := strings.Index(c, "<!--"); i >= 0 && strings.TrimSpace(c[:i]) == "" && strings.HasSuffix(trimmed, "-->") && len(trimmed) >= i+7 {
+		inner := trimmed[i+4 : len(trimmed)-3]
+		if !strings.Contains(inner, "--") && !strings.HasSuffix(inner, "-") {
+			b.WriteString(trimmed + "\n") // a comment as the file had it
+			return
+		}
+		body, indent = inner, c[:i]
 	}
-	b.WriteString(c + "\n")
+	for strings.Contains(body, "--") {
+		body = strings.ReplaceAll(body, "--", "- -")
+	}
+	if strings.HasSuffix(body, "-") {
+		body += " "
+	}
+	b.WriteString(indent + "<!--" + body + "-->\n")
 }
 
 // msgText escapes a message for element text: &, < and > only — DayZ reads

@@ -278,6 +278,21 @@ func TestArenaInTheTweaksMod(t *testing.T) {
 	if !names["Scripts/4_World/DZM_Arena.c"] || !names["Scripts/5_Mission/DZM_ArenaMission.c"] {
 		t.Fatalf("the arena scripts are not in the mod: %v", names)
 	}
+	// What the archive holds — the scripts the server compiles — passes the
+	// compiler's limits (the safe zones alone brought this file to a server
+	// that then stopped with "Formula too complex").
+	for _, e := range p.Entries {
+		if !strings.HasSuffix(e.Name, ".c") {
+			continue
+		}
+		data, err := p.Read(e)
+		if err != nil || len(data) == 0 {
+			t.Fatalf("%s: %v", e.Name, err)
+		}
+		for _, prob := range enforceProblems(string(data)) {
+			t.Errorf("%s:%s", e.Name, prob)
+		}
+	}
 	var got modArena
 	data, err := os.ReadFile(filepath.Join(dir, "profiles", ArenaDir, "arena.json"))
 	if err != nil || json.Unmarshal(data, &got) != nil || !got.Enabled || got.Cx != 7000 || got.RoundSec != 600 || got.Texts.Title == "" {
@@ -311,5 +326,18 @@ func TestArenaInTheTweaksMod(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, TweaksMod, "addons", "dzm_servertweaks.pbo")); err != nil {
 		t.Error("spawn protection did not bring the scripts")
+	}
+}
+
+// The mod's settings keep "&", "<" and ">" as they are (a zone named
+// "Trader & Spawn"); quotes are escaped the plain JSON way.
+func TestModJSONKeepsSigns(t *testing.T) {
+	b, err := modJSON(modZone{Name: `Trader & <Spawn> "A"`})
+	if err != nil || !strings.Contains(string(b), `"name": "Trader & <Spawn> \"A\""`) {
+		t.Fatalf("%s %v", b, err)
+	}
+	var back modZone
+	if json.Unmarshal(b, &back) != nil || back.Name != `Trader & <Spawn> "A"` {
+		t.Fatalf("does not read back: %s", b)
 	}
 }

@@ -33,7 +33,8 @@ const msgFirstLine = (s) => String(s || '').split('\n')[0].trim().slice(0, 70);
 function msgToXML(list) {
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // A comment as the file has it ("    <!-- … -->"), or one without its marks.
-  const com = (c, ind) => (String(c).includes('<!--') ? String(c).replace(/\r/g, '') : ind + '<!--' + String(c).replace(/--/g, '- -') + '-->');
+  // (No "--" inside and no "-" before the "-->", or XML cannot read it.)
+  const com = (c, ind) => (String(c).includes('<!--') ? String(c).replace(/\r/g, '') : ind + '<!--' + String(c).replace(/-(?=-)/g, '- ').replace(/-$/, '- ') + '-->');
   const out = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', '<messages>'];
   for (const m of list) {
     for (const c of m.lead || []) out.push(com(c, '    '));

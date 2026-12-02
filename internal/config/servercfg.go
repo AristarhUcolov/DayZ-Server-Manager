@@ -359,7 +359,7 @@ func arrayItems(raw string) []string {
 func (c *ServerCfg) SetArray(key string, vals []string) {
 	parts := make([]string, len(vals))
 	for i, v := range vals {
-		parts[i] = `"` + strings.ReplaceAll(v, `"`, `""`) + `"`
+		parts[i] = quoteCfg(v)
 	}
 	line := key + "[] = {" + strings.Join(parts, ", ") + "};"
 	out := c.Entries[:0]
@@ -515,10 +515,14 @@ func (c *ServerCfg) AsMap() map[string]string {
 
 // ---------------------------------------------------------------------------
 
+// unquote is a value's text: a quoted one loses its outer quotes and every
+// doubled quote ("" — Enfusion's escape) is one again. Without that the
+// panel showed "" and, saving, doubled it once more: a password or a server
+// name with a quote in it changed with every save.
 func unquote(v string) string {
 	v = strings.TrimSpace(v)
 	if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
-		return v[1 : len(v)-1]
+		return strings.ReplaceAll(v[1:len(v)-1], `""`, `"`)
 	}
 	return v
 }
@@ -526,9 +530,13 @@ func unquote(v string) string {
 // quoteCfg wraps a value in quotes for server.cfg. Enfusion escapes an
 // embedded quote by DOUBLING it, not with a backslash — a backslash-escaped
 // quote is parsed as a literal backslash followed by the end of the string.
+// A line break would end the setting's line in the middle of the string: a
+// value is one line.
 func quoteCfg(v string) string {
-	return `"` + strings.ReplaceAll(v, `"`, `""`) + `"`
+	return `"` + strings.ReplaceAll(cfgOneLine.Replace(v), `"`, `""`) + `"`
 }
+
+var cfgOneLine = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
 
 // SetString writes a value that must stay a quoted string no matter what it
 // looks like. renderValue un-quotes anything that parses as a number, which

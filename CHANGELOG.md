@@ -14,6 +14,26 @@ list under **What's new**; older versions are on the
 
 ## 1.3.0 — the New Year Update (2026-11-29)
 
+**Files updated on 2026-12-03** — the same version; download it again if you
+took 1.3.0 earlier:
+
+- **A server with a safe zone or an arena starts again.** DayZ refused the
+  panel's server mod with "Formula too complex" (dzm_arena.c) as soon as a
+  safe zone or an arena was on. Every script the panel writes is now checked
+  against DayZ's compiler limits (operators in one expression, no ternary, no
+  variable declared twice in a method); starting the server once from the
+  panel rewrites the mod.
+- A server name or password with a quote in it no longer gains a quote at
+  every save of serverDZ.cfg.
+- A messages.xml comment always stays valid XML (no `--` inside).
+- Arena and safe-zone names are written to the mod's files with `&`, `<` and
+  `>` as typed, not as `\u0026`-style escapes.
+- A custom types file with `&` in its name is registered in
+  cfgeconomycore.xml escaped, and names the panel makes up never need it.
+- The Validator's "Fix everything possible" counts only what it fixes.
+
+**What 1.3.0 brings:**
+
 - **Arena: several arenas in a rotation.** When a round ends the next one is
   played on the next arena of the list — or on another one at random, never
   the same twice in a row; a number sets how many rounds each arena gets.
@@ -39,12 +59,15 @@ list under **What's new**; older versions are on the
 - **Validator: everything that got in twice is repaired.** New checks with
   Auto-fix: a file registered twice in cfgeconomycore.xml; a types file that
   is a copy of another ("X - Copy.xml", a copied types.xml — set aside, not
-  deleted); an item in two types files, now also between two custom files and
-  in files of any folder (the file loaded first keeps it); an event twice in a
-  file or in two events files; an event listed twice in cfgeventspawns.xml
-  (its points merged) and the same point twice; a preset twice in
-  cfgrandompresets.xml; a serverDZ.cfg setting set twice (the last value,
-  the one the game uses, stays). Every repaired file is backed up first.
+  deleted); an item, an event, a preset or a cfgspawnabletypes.xml entry
+  repeated word for word — in one file, or in a later file of any folder; an
+  item twice in one types file, merged into the entry DayZ uses; an event
+  listed twice in cfgeventspawns.xml and the same point twice; a serverDZ.cfg
+  setting set twice (the last value, the one the game uses, stays). Auto-fix
+  never changes what the game ends up using: a later file that changes an
+  item or an event is an override — the way mods change loot — and is only
+  reported, and so are repeats with different contents. Every repaired file
+  is backed up first.
 - **Mods → Add mod loot takes only loot tables.** Files are judged by what
   they contain, whatever they are called: a .xml, .txt or .json holding a
   `<types>` list — or bare `<type>` entries meant for pasting, or several
@@ -554,6 +577,26 @@ list under **What's new**; older versions are on the
 
 ## 1.3.0 — Новогоднее обновление (29.11.2026)
 
+**Файлы обновлены 03.12.2026** — версия та же; скачайте заново, если брали
+1.3.0 раньше:
+
+- **Сервер с безопасной зоной или ареной снова запускается.** DayZ отклонял
+  серверный мод панели с ошибкой «Formula too complex» (dzm_arena.c), как
+  только включалась безопасная зона или арена. Теперь каждый скрипт, который
+  пишет панель, проверяется на ограничения компилятора DayZ (число операторов
+  в одном выражении, без тернарного оператора, без повторного объявления
+  переменной в методе); один запуск сервера из панели переписывает мод.
+- Имя сервера или пароль с кавычкой больше не получают лишнюю кавычку при
+  каждом сохранении serverDZ.cfg.
+- Комментарий в messages.xml всегда остаётся правильным XML (без `--`).
+- Названия арен и безопасных зон записываются в файлы мода с `&`, `<` и `>`
+  как набраны, а не escape-последовательностями вида `\u0026`.
+- Свой файл types с `&` в имени регистрируется в cfgeconomycore.xml
+  экранированным, а имена, которые придумывает панель, в этом не нуждаются.
+- «Исправить всё возможное» в Валидаторе считает только то, что исправит.
+
+**Что принёс 1.3.0:**
+
 - **Арена: несколько арен в ротации.** Когда раунд заканчивается, следующий
   играется на следующей арене списка — или на случайной другой, не два раза
   подряд; число задаёт, сколько раундов идёт на каждой арене. У каждой арены
@@ -578,13 +621,16 @@ list under **What's new**; older versions are on the
 - **Валидатор: исправляет всё, что попало дважды.** Новые проверки с
   автоисправлением: файл, дважды зарегистрированный в cfgeconomycore.xml;
   файл types — копия другого («X - Copy.xml», скопированный types.xml —
-  откладывается, не удаляется); предмет в двух файлах types, теперь и между
-  двумя своими файлами, и в файлах любой папки (остаётся в файле, загруженном
-  первым); событие дважды в файле или в двух файлах событий; событие дважды в
-  cfgeventspawns.xml (его точки объединяются) и одна точка дважды; пресет
-  дважды в cfgrandompresets.xml; параметр serverDZ.cfg, заданный дважды
-  (остаётся последнее значение — то, что читает игра). Перед исправлением
-  каждый файл копируется в резерв.
+  откладывается, не удаляется); предмет, событие, пресет или запись
+  cfgspawnabletypes.xml, повторённые слово в слово, — в одном файле или в более
+  позднем файле любой папки; предмет дважды в одном файле types — сводится в
+  запись, которую использует DayZ; событие дважды в cfgeventspawns.xml и одна
+  точка дважды; параметр serverDZ.cfg, заданный дважды (остаётся последнее
+  значение — то, что читает игра). Автоисправление никогда не меняет того, что
+  в итоге использует игра: более поздний файл, который меняет предмет или
+  событие, — это переопределение (так моды меняют лут), оно только
+  показывается, как и повторы с разным содержимым. Перед исправлением каждый
+  файл копируется в резерв.
 - **«Моды → Добавить лут мода» принимает только таблицы лута.** Файл
   проверяется по содержимому, как бы он ни назывался: .xml, .txt или .json со
   списком `<types>` — или «голыми» записями `<type>` для вставки, или

@@ -567,7 +567,7 @@
   "types.tag": "縮小物品在建築物內出現的位置：floor、shelves、ground。沒有 tag 的物品可以使用 usage 允許的任何表面。",
   "types.usage": "物品可以生成在哪些建築類型中（Military、Police、Farm…）。沒有 usage 就不會出現在建築裡，但仍可能來自感染者、作為貨物或透過事件出現。",
   "types.value": "戰利品等級：Tier1 是沿海，Tier4 是內陸深處和軍事區。決定物品出現在距離出生點多遠的地方。",
-  "validator.autofix": "修復所有可安全修復的問題，並備份每個改動的檔案：登錄 DayZ 未載入的 types 檔案，把未知的 usage/value/tag/category 名稱加入 cfglimitsdefinition.xml，並移除所有重複進入的內容——登錄了兩次的檔案、複製的 types 檔案、定義了兩次的物品、事件或預設（由先載入的檔案保留）、重複的生成點和設定。需要你決定的問題只會列出。",
+  "validator.autofix": "修復所有可以安全修復的問題，並為每個動到的檔案做備份：登錄 DayZ 沒有載入的 types 檔案，把未知的 usage/value/tag/category 名稱加入 cfglimitsdefinition.xml，並在不改變遊戲實際使用內容的前提下移除重複進入的內容——登錄兩次的檔案、types 檔案的副本、逐字重複的物品、事件或預設、重複的生成點和設定；同一個 types 檔案中出現兩次的物品會合併成 DayZ 使用的那一筆。較晚載入的檔案變更某個物品或事件屬於覆蓋（模組就是這樣變更戰利品的），會被保留。需要你決定的問題只會顯示出來。",
   "validator.severity": "錯誤表示現在就會造成問題。警告是 DayZ 可以容忍、但通常代表設定沒有達到你預期效果的情況。",
   "vehicles.lifetime": "中央經濟系統為此事件使用的 lifetime（原版載具：300）。它不會讓完好的車輛消失——原版載具會一直存在，直到被摧毀或世界被清檔為止。除非模組的說明另有指示，否則請保留原版數值。",
   "vehicles.loot": "events.xml 中此變體的 lootmin / lootmax，原樣保留（原版載具使用 0）。載具的零件——輪胎、車門、電池、火星塞——來自 cfgspawnabletypes：請使用下方的「生成時的零件」按鈕，或到「配件」頁面設定各零件的機率。",

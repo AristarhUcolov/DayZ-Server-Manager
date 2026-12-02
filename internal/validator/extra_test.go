@@ -164,10 +164,18 @@ func TestSpawnableAndGlobalsFixes(t *testing.T) {
     <var name="A" type="0" value="1"/>
     <var name="B" type="0" value="2"/>
     <var name="A" type="0" value="3"/>
+    <var name="C" type="0" value="5"/>
+    <var  name="C" type="0" value="5" />
 </variables>
 `)
 	o := Options{ServerDir: dir, Mission: "m.world"}
-	if codes(checkSpawnableChances(md))["spawnable.chance"] != 1 || codes(checkGlobals(md))["globals.duplicate"] != 1 {
+	fixableGlobals := 0
+	for _, i := range checkGlobals(md) {
+		if i.Fix != "" {
+			fixableGlobals++
+		}
+	}
+	if codes(checkSpawnableChances(md))["spawnable.chance"] != 1 || codes(checkGlobals(md))["globals.duplicate"] != 2 || fixableGlobals != 1 {
 		t.Fatalf("checks did not fire")
 	}
 	if _, err := fixSpawnable(o, true, true); err != nil {
@@ -187,13 +195,16 @@ func TestSpawnableAndGlobalsFixes(t *testing.T) {
 		t.Fatal(err)
 	}
 	g, _ := os.ReadFile(filepath.Join(md, "db", "globals.xml"))
-	if strings.Count(string(g), `name="A"`) != 1 || !strings.Contains(string(g), `value="1"`) {
-		t.Fatalf("globals not deduped (first kept):\n%s", g)
+	// C repeated word for word: one goes. A with two values: which one the
+	// game reads is the admin's call — both stay.
+	if strings.Count(string(g), `name="C"`) != 1 || strings.Count(string(g), `name="A"`) != 2 {
+		t.Fatalf("globals:\n%s", g)
 	}
 }
 
-// A repeated cfgspawnabletypes.xml entry is reported with a fix, and the fix
-// keeps the first entry, the comments and the other entries.
+// A cfgspawnabletypes.xml entry repeated word for word is reported with a
+// fix that keeps the first entry, the comments and the other entries; one
+// repeated with other contents is the admin's call and is only reported.
 func TestSpawnableDuplicateFix(t *testing.T) {
 	dir := t.TempDir()
 	md := filepath.Join(dir, "mpmissions", "m.world")
@@ -202,17 +213,35 @@ func TestSpawnableDuplicateFix(t *testing.T) {
 	<type name="HuntingVest">
 		<cargo chance="0.30"><item name="Apple" chance="1"/></cargo>
 	</type>
+	<type name="HuntingVest">
+		<cargo chance="0.30"><item name="Apple" chance="1"/></cargo>
+	</type>
 	<type name="AKM">
 		<attachments chance="1.00"><item name="Mag_AKM_30Rnd" chance="1.00"/></attachments>
 	</type>
-	<type name="huntingvest">
-		<cargo chance="0.90"><item name="Pear" chance="1"/></cargo>
+	<type name="Mosin9130">
+		<attachments chance="1.00"><item name="PUScopeOptic" chance="0.50"/></attachments>
+	</type>
+	<type name="Mosin9130">
+		<attachments chance="1.00"><item name="PUScopeOptic" chance="1.00"/></attachments>
 	</type>
 </spawnabletypes>
 `)
 	is := checkSpawnable(md)
-	if codes(is)["spawnable.duplicate"] != 1 || is[0].Fix != "spawnable.duplicate" {
-		t.Fatalf("duplicate not reported with a fix: %+v", is)
+	fixable, other := 0, 0
+	for _, i := range is {
+		if i.Code != "spawnable.duplicate" {
+			continue
+		}
+		switch {
+		case i.Fix == "spawnable.duplicate" && i.Args["name"] == "HuntingVest":
+			fixable++
+		case i.Fix == "" && i.Key == "spawnable.dupDiffer" && i.Args["name"] == "Mosin9130":
+			other++
+		}
+	}
+	if fixable != 1 || other != 1 {
+		t.Fatalf("repeats not told apart: %+v", is)
 	}
 	done, err := AutoFixWith(Options{ServerDir: dir, Mission: "m.world"}, []string{"spawnable.duplicate"})
 	if err != nil || len(done) != 1 || done[0].Key != "spawnableDedup" || done[0].Args["n"] != "1" {
@@ -220,11 +249,14 @@ func TestSpawnableDuplicateFix(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(filepath.Join(md, "cfgspawnabletypes.xml"))
 	s := string(raw)
-	if strings.Contains(s, "Pear") || !strings.Contains(s, "Apple") || !strings.Contains(s, "AKM") || !strings.Contains(s, "<!-- hunting gear -->") {
-		t.Fatalf("wrong entry removed:\n%s", s)
+	if strings.Count(s, `name="HuntingVest"`) != 1 || !strings.Contains(s, "AKM") || !strings.Contains(s, "<!-- hunting gear -->") ||
+		strings.Count(s, `name="Mosin9130"`) != 2 {
+		t.Fatalf("wrong entries removed:\n%s", s)
 	}
-	if n := codes(checkSpawnable(md))["spawnable.duplicate"]; n != 0 {
-		t.Errorf("still %d duplicate(s) after the fix", n)
+	for _, i := range checkSpawnable(md) {
+		if i.Code == "spawnable.duplicate" && i.Fix != "" {
+			t.Errorf("still fixable after the fix: %+v", i)
+		}
 	}
 }
 

@@ -188,9 +188,12 @@ Gun Game, Царь горы) с мгновенным респавном без �
   вылетающие за карту. **Авто-исправление** вносит неизвестные
   `usage/value/tag/category` в `cfglimitsdefinition.xml`, регистрирует
   незарегистрированные файлы moded_types в `cfgeconomycore.xml`, убирает
-  дубликаты `<type>` — и внутри файла, и копии базовых имён из `types.xml`
-  (оставляя первый, комментарии сохраняются) — и удаляет осиротевшие
-  спавн-позиции для событий, которых больше нет в `events.xml`. Всё с бэкапом.
+  дубликаты, не меняя того, что использует игра: повтор слово в слово (в одном
+  файле или в более позднем) удаляется, разные записи одного предмета в одном
+  файле сводятся в ту, что использует DayZ, а изменение предмета более поздним
+  файлом (так моды меняют лут) остаётся; комментарии сохраняются. Удаляет
+  осиротевшие спавн-позиции для событий, которых больше нет в `events.xml`.
+  Всё с бэкапом.
 - **RCon.** Список игроков, kick/ban, broadcast в чат, произвольная команда.
   Пароль RCon задаётся прямо в панели — манагер пишет его в
   `battleye/beserver_x64.cfg` (создаёт файл при необходимости).
@@ -781,10 +784,12 @@ The full list of changes, version by version, is in [CHANGELOG.md](CHANGELOG.md#
   `cfgeconomycore.xml` exist, flags duplicate types and event spawn positions
   that fall off the map. **Auto-fix** whitelists unknown
   `usage/value/tag/category` into `cfglimitsdefinition.xml`, registers
-  unregistered moded_types files in `cfgeconomycore.xml`, removes duplicate
-  `<type>` entries — both inside one file and moded copies of a base
-  `types.xml` name (keeping the first, comments preserved) — and deletes orphan
-  spawn positions for events no longer in `events.xml`. All with a `.bak`.
+  unregistered moded_types files in `cfgeconomycore.xml`, removes duplicates
+  without changing what the game uses: a word-for-word repeat (in one file or
+  in a later one) goes, differing entries of one item in one file are merged
+  into the one DayZ uses, and a later file that changes an item (how mods
+  change loot) stays; comments are preserved. Deletes orphan spawn positions
+  for events no longer in `events.xml`. All with a `.bak`.
 - **RCon.** Player list, kick/ban, chat broadcast, raw command. Set the
   RCon password right in the panel — the manager writes it into
   `battleye/beserver_x64.cfg` (creating the file if needed).

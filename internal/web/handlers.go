@@ -1644,7 +1644,7 @@ func (h *handlers) modedCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	clean := filepath.Base(req.FileName)
+	clean := dztypes.SafeModedName(req.FileName)
 	fp := filepath.Join(dir, clean)
 	if _, err := os.Stat(fp); err == nil {
 		http.Error(w, "file already exists", http.StatusConflict)
@@ -2743,9 +2743,9 @@ func (h *handlers) modLootDir(name string) (string, error) {
 // modLootTarget is the moded_types file name for an install: the admin's
 // choice cleaned, any extension made .xml.
 func modLootTarget(mod, name string) string {
-	target := filepath.Base(strings.TrimSpace(name))
-	if target == "." || target == "" || target == string(filepath.Separator) {
-		target = strings.ReplaceAll(strings.TrimPrefix(mod, "@"), " ", "_") + "_types.xml"
+	target := dztypes.SafeModedName(name)
+	if target == "." || target == "" || target == "/" || target == string(filepath.Separator) {
+		target = dztypes.SafeModedName(strings.ReplaceAll(strings.TrimPrefix(mod, "@"), " ", "_") + "_types.xml")
 	}
 	switch strings.ToLower(filepath.Ext(target)) {
 	case ".xml":
@@ -2939,15 +2939,16 @@ func (h *handlers) modsInstallTypes(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// The same item twice in one file: DayZ keeps one of them, which one is
-	// undefined — the first stays.
-	removed, _ := dztypes.DedupTypesFile(dst)
+	// The same item twice in one file: the entries become the one DayZ would
+	// read (a repeat word for word goes; differing ones are laid over each
+	// other in file order) — the Validator's own repair.
+	removed, _ := validator.MergeTypesRepeats(dst)
 	ecoPath := filepath.Join(dztypes.MissionDir(h.app.ServerDir, mission), "cfgeconomycore.xml")
 	if err := dztypes.RegisterModedFile(ecoPath, target, "types"); err != nil {
 		http.Error(w, "installed as "+target+", but not registered in cfgeconomycore.xml: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]interface{}{"status": "installed", "file": target, "types": d.Types - len(removed), "dupes": len(removed)})
+	writeJSON(w, map[string]interface{}{"status": "installed", "file": target, "types": d.Types - removed, "dupes": removed})
 }
 
 // ---------------------------------------------------------------------------

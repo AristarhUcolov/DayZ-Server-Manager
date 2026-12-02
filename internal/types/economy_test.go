@@ -101,3 +101,34 @@ func TestRegisterCEFilesIgnoresCommentedEntries(t *testing.T) {
 		t.Fatalf("registrations = %v", refs)
 	}
 }
+
+// A file name with "&" is written escaped (a raw "&" makes the whole file
+// unreadable to a strict XML reader), read back as the file it names, not
+// registered twice, and can be unregistered.
+func TestRegisterModedFileEscapesTheName(t *testing.T) {
+	eco := filepath.Join(t.TempDir(), "cfgeconomycore.xml")
+	if err := os.WriteFile(eco, []byte("<economycore>\n</economycore>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := RegisterModedFile(eco, "Guns & Ammo.xml", "types"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, _ := os.ReadFile(eco)
+	if !strings.Contains(string(data), `name="Guns &amp; Ammo.xml"`) || strings.Count(string(data), "<file ") != 1 {
+		t.Fatalf("cfgeconomycore.xml:\n%s", data)
+	}
+	if reg, err := RegisteredInModed(eco); err != nil || !reg["guns & ammo.xml"] {
+		t.Fatalf("read back as %v %v", reg, err)
+	}
+	if done, err := UnregisterModedFile(eco, "Guns & Ammo.xml"); err != nil || !done {
+		t.Fatalf("unregister: %v %v", done, err)
+	}
+	if got := SafeModedName(`C:\mods\@Weapons & "Gear"\types<1>.xml`); got != "types_1_.xml" {
+		t.Fatalf("SafeModedName: %q", got)
+	}
+	if got := SafeModedName("Weapons_&_Gear_types.xml"); got != "Weapons___Gear_types.xml" {
+		t.Fatalf("SafeModedName: %q", got)
+	}
+}

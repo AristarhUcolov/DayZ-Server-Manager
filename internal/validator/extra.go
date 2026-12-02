@@ -844,9 +844,9 @@ func ceFileAttrs(tag string) (name, typ string) {
 	for _, a := range regexp.MustCompile(`([A-Za-z_][\w.-]*)\s*=\s*"([^"]*)"`).FindAllStringSubmatch(tag, -1) {
 		switch strings.ToLower(a[1]) {
 		case "name":
-			name = a[2]
+			name = dztypes.XMLUnescape(a[2])
 		case "type":
-			typ = a[2]
+			typ = dztypes.XMLUnescape(a[2])
 		}
 	}
 	return
@@ -1063,19 +1063,34 @@ func checkGlobals(missionDir string) []Issue {
 	if err != nil {
 		return nil
 	}
-	seen := map[string]bool{}
+	// A variable repeated word for word: the copy goes. Repeated with another
+	// value: which one the game reads is not documented, so that is the
+	// admin's call.
+	prevOf := map[string]string{}
+	differs := map[string]bool{}
 	var out []Issue
 	for _, m := range reGlobalVar.FindAllStringSubmatch(maskXMLComments(string(data)), -1) {
 		k := strings.ToLower(m[1])
-		if seen[k] {
+		norm := foldXML(m[0])
+		prev, seen := prevOf[k]
+		switch {
+		case !seen:
+		case prev == norm:
 			out = append(out, Issue{File: path, Severity: SevWarning, Code: "globals.duplicate", Fix: "globals.duplicate",
 				Message: fmt.Sprintf("variable %q is defined twice — only one value is used", m[1]), Args: A("name", m[1])})
+		case !differs[k]:
+			differs[k] = true
+			out = append(out, Issue{File: path, Severity: SevWarning, Code: "globals.duplicate", Key: "globals.dupDiffer",
+				Message: fmt.Sprintf("variable %q is defined twice with different values — delete the one you do not want", m[1]),
+				Args:    A("name", m[1])})
 		}
-		seen[k] = true
+		prevOf[k] = norm
 	}
 	return out
 }
 
+// fixGlobals removes the variables that repeat the entry of the same name
+// just before them word for word; differing ones stay.
 func fixGlobals(o Options) ([]Fixed, error) {
 	md := o.missionDir()
 	if md == "" {
@@ -1088,18 +1103,19 @@ func fixGlobals(o Options) ([]Fixed, error) {
 	}
 	src := string(data)
 	masked := maskXMLComments(src)
-	seen := map[string]bool{}
+	prevOf := map[string]string{}
 	var b strings.Builder
 	last, removed := 0, 0
 	for _, m := range reGlobalVar.FindAllStringSubmatchIndex(masked, -1) {
 		k := strings.ToLower(masked[m[2]:m[3]])
-		if seen[k] {
+		norm := foldXML(masked[m[0]:m[1]])
+		if prev, seen := prevOf[k]; seen && prev == norm {
 			b.WriteString(src[last:m[0]])
 			last = m[1]
 			removed++
 			continue
 		}
-		seen[k] = true
+		prevOf[k] = norm
 	}
 	if removed == 0 {
 		return nil, nil
@@ -1269,45 +1285,4 @@ func writeAtomic(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmp, path)
-}
-
-// ---------------------------------------------------------------------------
-// cfgspawnabletypes.xml duplicates
-
-// fixSpawnableDup removes repeated <type> entries from cfgspawnabletypes.xml,
-// keeping the first of each name (DayZ keeps only one, and which is
-// undefined). Comments and everything else stay as they are.
-func fixSpawnableDup(o Options) ([]Fixed, error) {
-	md := o.missionDir()
-	if md == "" {
-		return nil, nil
-	}
-	path := filepath.Join(md, "cfgspawnabletypes.xml")
-	sts, err := dztypes.LoadSpawnable(path)
-	if err != nil {
-		return nil, nil // a parse failure is reported, not fixed
-	}
-	seen, dup := map[string]bool{}, false
-	for _, st := range sts {
-		k := strings.ToLower(st.Name)
-		if seen[k] {
-			dup = true
-			break
-		}
-		seen[k] = true
-	}
-	if !dup {
-		return nil, nil
-	}
-	if err := util.BackupBeforeWrite(path); err != nil {
-		return nil, err
-	}
-	removed, err := dztypes.DedupTypesFile(path)
-	if err != nil || len(removed) == 0 {
-		return nil, err
-	}
-	sort.Strings(removed)
-	names := strings.Join(removed, ", ")
-	return []Fixed{F("spawnableDedup", fmt.Sprintf("removed %d duplicate %s from cfgspawnabletypes.xml, kept the first (%s)",
-		len(removed), plural(len(removed), "entry", "entries"), names), "n", len(removed), "names", names)}, nil
 }

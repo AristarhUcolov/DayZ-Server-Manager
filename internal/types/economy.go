@@ -52,17 +52,42 @@ var (
 	reAttr    = regexp.MustCompile(`([A-Za-z_][\w.-]*)\s*=\s*"([^"]*)"`)
 )
 
-// fileAttrs pulls name and type out of a <file …> tag whatever their order.
+// fileAttrs pulls name and type out of a <file …> tag whatever their order,
+// as XML reads them ("a&amp;b.xml" is the file a&b.xml).
 func fileAttrs(tag string) (name, typ string) {
 	for _, a := range reAttr.FindAllStringSubmatch(tag, -1) {
 		switch strings.ToLower(a[1]) {
 		case "name":
-			name = a[2]
+			name = XMLUnescape(a[2])
 		case "type":
-			typ = a[2]
+			typ = XMLUnescape(a[2])
 		}
 	}
 	return name, typ
+}
+
+// XMLUnescape decodes the five entities of an XML attribute value.
+func XMLUnescape(s string) string {
+	if !strings.Contains(s, "&") {
+		return s
+	}
+	return xmlEntities.Replace(s)
+}
+
+var xmlEntities = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&quot;", `"`, "&apos;", "'", "&amp;", "&")
+
+// SafeModedName is a file name for moded_types the panel makes up or is
+// given: the base name only, and none of the characters cfgeconomycore.xml
+// would have to escape (& < > " ') or a control character — a mod called
+// "Weapons & Gear" gives Weapons_Gear-like names that every reader agrees on.
+func SafeModedName(name string) string {
+	name = filepath.Base(strings.TrimSpace(strings.ReplaceAll(name, `\`, "/")))
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || strings.ContainsRune(`&<>"'`, r) {
+			return '_'
+		}
+		return r
+	}, name)
 }
 
 // MissionDir returns the mission directory given a server dir and mission template
@@ -121,11 +146,14 @@ func RegisterModedFile(ecoPath, fileName, fileType string) error {
 		return err
 	}
 	s := string(data)
-	entry := fmt.Sprintf(`<file name="%s" type="%s" />`, fileName, fileType)
+	// Escaped: a name with "&" written raw makes the whole file unreadable
+	// to a strict XML reader.
+	esc := xmlAttr(fileName)
+	entry := fmt.Sprintf(`<file name="%s" type="%s" />`, esc, xmlAttr(fileType))
 
 	if m := reModedCE.FindStringSubmatchIndex(s); m != nil {
 		inner := s[m[2]:m[3]]
-		if strings.Contains(inner, fmt.Sprintf(`name="%s"`, fileName)) {
+		if strings.Contains(inner, `name="`+fileName+`"`) || strings.Contains(inner, `name="`+esc+`"`) {
 			return nil // already registered
 		}
 		newInner := strings.TrimRight(inner, " \t\n") + "\n        " + entry + "\n    "
@@ -161,7 +189,8 @@ func UnregisterModedFile(ecoPath, fileName string) (bool, error) {
 	// and against the non-self-closing `<file …></file>` form it matched only
 	// the opening tag and left an orphan `</file>` behind, which makes
 	// cfgeconomycore.xml malformed and the server refuse the mission.
-	lineRe := regexp.MustCompile(`[^\S\n]*<file\b[^>]*\bname="` + regexp.QuoteMeta(fileName) + `"[^>]*(?:/>|>\s*</file>)[^\S\n]*\n?`)
+	lineRe := regexp.MustCompile(`[^\S\n]*<file\b[^>]*\bname="(?:` + regexp.QuoteMeta(fileName) + `|` + regexp.QuoteMeta(xmlAttr(fileName)) +
+		`)"[^>]*(?:/>|>\s*</file>)[^\S\n]*\n?`)
 	if !lineRe.MatchString(inner) {
 		return false, nil
 	}

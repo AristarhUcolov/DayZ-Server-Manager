@@ -85,3 +85,25 @@ func TestMessagesRefusesWhatDayZCannotUse(t *testing.T) {
 		t.Fatal("a missing file is an empty document")
 	}
 }
+
+// A comment from the form, or one that came in broken, is written so the
+// file still reads: no "--" inside, no "-" before the "-->".
+func TestMessagesCommentsAlwaysRead(t *testing.T) {
+	d := &MessagesDoc{Messages: []ServerMessage{{Text: "Hi", Repeat: 5,
+		Lead:  []string{"--- Rules ---", "ends with a dash -", "    <!-- broken -- inside -->"},
+		Inner: []string{"        <!--<repeat>15</repeat>-->"}}}}
+	out := d.Marshal()
+	back, err := ParseMessages(out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	// (Comments before the first message are the file's own.)
+	if len(back.Messages) != 1 || len(back.Comments) != 3 || len(back.Messages[0].Inner) != 1 ||
+		!strings.Contains(string(out), "<!--<repeat>15</repeat>-->") || !strings.Contains(string(out), "Rules") {
+		t.Fatalf("comments lost:\n%s", out)
+	}
+	// And a file read back is written back the same.
+	if again := back.Marshal(); string(again) != string(out) {
+		t.Fatalf("second save differs:\n%s\n---\n%s", out, again)
+	}
+}
