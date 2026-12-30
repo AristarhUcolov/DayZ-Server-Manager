@@ -90,23 +90,26 @@ const LO_QTY = [
 ];
 const loNear = (a, b) => Math.abs((a ?? -1) - b) < 0.001;
 
-// The item catalog, fetched once per language.
+// The item catalog, fetched once per language. An answer that never came (the
+// panel was just starting, the connection dropped) is not kept: the next page
+// asks again instead of showing bare class names until the tab is reloaded.
 let _loCatalog = null;
 // The kit to reopen after the page reloads itself (a save, an import).
 let _loPrefer = '';
 async function loCatalog() {
   const lang = State.lang || 'en';
   if (_loCatalog && _loCatalog.lang === lang) return _loCatalog;
-  let d;
+  let d, came = true;
   try { d = await api.get('/api/items/catalog?lang=' + encodeURIComponent(lang)); }
-  catch (e) { d = { items: [], survivors: [], error: e.message }; }
+  catch (e) { d = { items: [], survivors: [], error: e.message }; came = false; }
   const byClass = new Map();
   for (const it of d.items || []) byClass.set(it.c.toLowerCase(), it);
   // Vehicles are named too (the Vehicles and Attachments pages), but never
   // offered by a picker: they are not in items.
   for (const v of d.vehicles || []) if (!byClass.has(v.c.toLowerCase())) byClass.set(v.c.toLowerCase(), v);
-  _loCatalog = { lang, items: d.items || [], survivors: d.survivors || [], vehicles: d.vehicles || [], byClass, error: d.error || '', mods: d.mods || [] };
-  return _loCatalog;
+  const cat = { lang, items: d.items || [], survivors: d.survivors || [], vehicles: d.vehicles || [], byClass, error: d.error || '', mods: d.mods || [] };
+  if (came) _loCatalog = cat;
+  return cat;
 }
 
 function loItemInfo(cat, cls) {
@@ -225,42 +228,6 @@ const loNewItem = (cls, withAttrs) => {
   if (withAttrs) it.attributes = loFullAttrs();
   return it;
 };
-
-// ------------------------------------------------------------- the figure
-
-// loDollSVG draws the survivor. Every slot has its own layer; a filled slot
-// lights its part of the figure up (the CSS turns on .has-<slot> layers).
-function loDollSVG() {
-  return `<svg class="lo-doll-svg" viewBox="0 0 200 380" role="img" aria-hidden="true">
-  <defs>
-    <linearGradient id="loBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--lo-on-1)"/><stop offset="1" stop-color="var(--lo-on-2)"/></linearGradient>
-  </defs>
-  <ellipse class="lo-shadow" cx="100" cy="364" rx="58" ry="8"/>
-  <g class="lay lay-shoulder"><path d="M48 52 L126 214" class="gun"/><path d="M44 44 L56 66" class="gun-tip"/></g>
-  <g class="lay lay-melee"><path d="M154 54 L80 214" class="gun"/><path d="M146 40 Q164 40 166 58 L154 60 Z" class="axe"/></g>
-  <g class="lay lay-back"><rect x="58" y="86" width="84" height="104" rx="14" class="pack"/></g>
-  <g class="part part-body">
-    <path d="M64 80 Q100 70 136 80 L141 98 L133 192 L67 192 L59 98 Z"/>
-    <path d="M62 84 L44 102 L37 192 L49 196 L58 124 L66 104 Z"/>
-    <path d="M138 84 L156 102 L163 192 L151 196 L142 124 L134 104 Z"/>
-  </g>
-  <rect class="part part-neck" x="92" y="62" width="16" height="14" rx="4"/>
-  <circle class="part part-head" cx="100" cy="44" r="20"/>
-  <g class="lay lay-body-detail"><path d="M90 80 L100 96 L110 80" class="line"/><path d="M100 96 V186" class="line"/><rect x="84" y="140" width="32" height="20" rx="3" class="line"/></g>
-  <g class="lay lay-vest"><path d="M70 86 L130 86 L127 172 L73 172 Z" class="vest"/><path d="M80 86 L84 172 M120 86 L116 172 M74 128 H126" class="line"/></g>
-  <g class="lay lay-back-straps"><path d="M78 80 L82 150 M122 80 L118 150" class="strap"/></g>
-  <g class="part part-legs"><path d="M70 190 L99 190 L97 332 L76 332 Z"/><path d="M101 190 L130 190 L124 332 L103 332 Z"/></g>
-  <g class="lay lay-legs-detail"><path d="M84 250 h10 M110 250 h10" class="line"/></g>
-  <g class="lay lay-hips"><rect x="66" y="182" width="68" height="11" rx="3" class="belt"/><rect x="93" y="181" width="14" height="13" rx="2" class="buckle"/></g>
-  <g class="part part-feet"><path d="M74 328 L98 328 L100 348 L64 348 Q64 336 74 328 Z"/><path d="M102 328 L126 328 Q136 336 136 348 L100 348 Z"/></g>
-  <g class="part part-hands"><circle cx="43" cy="203" r="8"/><circle cx="157" cy="203" r="8"/></g>
-  <g class="lay lay-armband"><path d="M47 118 L61 122 L59 134 L45 130 Z" class="band"/></g>
-  <g class="lay lay-headgear"><path d="M78 44 Q78 18 100 18 Q122 18 122 44 Z" class="hat"/><path d="M70 45 H130" class="brim"/></g>
-  <g class="lay lay-mask"><rect x="86" y="49" width="28" height="13" rx="6" class="mask"/></g>
-  <g class="lay lay-eyewear"><rect x="83" y="37" width="34" height="9" rx="4.5" class="glasses"/></g>
-  <g class="lay lay-inhands"><rect x="158" y="190" width="22" height="9" rx="2" class="held"/><path d="M162 199 l-2 9 h5 l2 -9" class="held"/></g>
-</svg>`;
-}
 
 // ------------------------------------------------------------ item picker
 
@@ -526,7 +493,7 @@ Views.loadout = async (root) => {
   catch (e) { handleErr(e); return; }
   const cat = await loCatalog();
   if (myNav !== _navSeq) return;
-  const locked = !!State.serverStatus.running;
+  const locked = editLocked();
 
   // ---- status ----------------------------------------------------------
   const statusCard = h('div', { class: 'card lo-status' });
@@ -658,6 +625,9 @@ Views.loadout = async (root) => {
     legacyFixed = 0;
     renderTabs();
     renderEditor();
+    // A new one is given its name first.
+    const name = fresh && !coarsePointer() && editor.querySelector('.lo-who input[type=text]');
+    if (name) { name.focus({ preventScroll: true }); name.select(); }
   }
   let legacyFixed = 0, legacyFound = 0;
 
@@ -750,7 +720,7 @@ Views.loadout = async (root) => {
           changed();
         };
         pickBox.append(h('label', { class: 'lo-char' + (s && s.f ? ' f' : ''), title: c }, [cb, h('span', { text: s ? s.n : c }),
-          s ? h('span', { class: 'lo-char-sex', 'aria-label': t(s.f ? 'lo.char.f' : 'lo.char.m'), text: s.f ? '♀' : '♂' }) : null]));
+          s ? h('span', { class: 'lo-char-sex', 'aria-label': t(s.f ? 'lo.char.f' : 'lo.char.m'), text: s.f ? '♀\uFE0E' : '♂\uFE0E' }) : null]));
       }
     }
     sel.onchange = () => {

@@ -14,11 +14,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +28,7 @@ import (
 	"time"
 
 	"dayzmanager/internal/rcon"
+	"dayzmanager/internal/util"
 )
 
 var reChatDay = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -43,7 +46,14 @@ type chatArchive struct {
 	// listing must not re-read months of chat every time the tab opens.
 	countMu sync.Mutex
 	counts  map[string]chatCount
+
+	// The newest messages, at hand for recent. nil: to be read from the files.
+	newestMu sync.Mutex
+	newest   []rcon.ChatMsg
 }
+
+// chatAtHand is how many of the newest messages are kept in memory.
+const chatAtHand = 200
 
 type chatCount struct {
 	size  int64
@@ -110,12 +120,21 @@ func (a *chatArchive) run(ctx context.Context) {
 				return
 			}
 			f, bw, open = nf, bufio.NewWriter(nf), day
+			// A crash may have cut the last line short: the next message must
+			// not end up in it.
+			if !endsLine(nf.Name()) {
+				_ = bw.WriteByte('\n')
+			}
 		}
 		data, err := json.Marshal(m)
 		if err != nil {
 			return
 		}
 		_, _ = bw.Write(append(data, '\n'))
+	}
+	put := func(m rcon.ChatMsg) {
+		write(m)
+		a.remember(m)
 	}
 	flush := func() {
 		a.mu.Lock()
@@ -137,20 +156,20 @@ func (a *chatArchive) run(ctx context.Context) {
 			for {
 				select {
 				case m := <-a.ch:
-					write(m)
+					put(m)
 				default:
 					flush()
 					return
 				}
 			}
 		case m := <-a.ch:
-			write(m)
+			put(m)
 			// Batch whatever else is already waiting, then flush once.
 		batch:
 			for {
 				select {
 				case m2 := <-a.ch:
-					write(m2)
+					put(m2)
 				default:
 					break batch
 				}
@@ -189,8 +208,27 @@ func (a *chatArchive) prune() {
 		}
 		if day < cutoff {
 			_ = os.Remove(filepath.Join(a.dir, e.Name()))
+			a.newestMu.Lock()
+			a.newest = nil
+			a.newestMu.Unlock()
 		}
 	}
+}
+
+// endsLine reports whether a file is empty or ends with a line break.
+func endsLine(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+	end, err := f.Seek(0, io.SeekEnd)
+	if err != nil || end == 0 {
+		return true
+	}
+	b := make([]byte, 1)
+	_, err = f.ReadAt(b, end-1)
+	return err != nil || b[0] == '\n'
 }
 
 type chatDay struct {
@@ -233,7 +271,7 @@ func (a *chatArchive) days() []chatDay {
 		c, ok := a.counts[day]
 		if !ok || c.size != info.Size() || !c.mod.Equal(info.ModTime()) {
 			a.mu.Lock()
-			data, err := os.ReadFile(path)
+			data, err := util.ReadFile(path)
 			a.mu.Unlock()
 			if err != nil {
 				continue
@@ -252,7 +290,7 @@ func (a *chatArchive) readDay(day string) ([]rcon.ChatMsg, error) {
 		return nil, fmt.Errorf("bad date %q", day)
 	}
 	a.mu.Lock()
-	data, err := os.ReadFile(filepath.Join(a.dir, day+".jsonl"))
+	data, err := util.ReadFile(filepath.Join(a.dir, day+".jsonl"))
 	a.mu.Unlock()
 	if os.IsNotExist(err) {
 		return []rcon.ChatMsg{}, nil
@@ -275,24 +313,43 @@ func (a *chatArchive) readDay(day string) ([]rcon.ChatMsg, error) {
 	return out, nil
 }
 
-// recent returns up to n of the newest archived messages, oldest first —
-// used to refill the live feed after a manager restart.
+// recent returns up to n (at most chatAtHand) of the newest messages, oldest
+// first: the live feed after a restart of the manager begins with them, and an
+// open Dashboard asks every few seconds. So the files are read once, and what
+// comes after that is added by the writer (remember).
 func (a *chatArchive) recent(n int) []rcon.ChatMsg {
-	var out []rcon.ChatMsg
-	for _, day := range a.dayFiles() {
-		msgs, err := a.readDay(day)
-		if err != nil {
-			continue
+	a.newestMu.Lock()
+	defer a.newestMu.Unlock()
+	list := a.newest
+	if list == nil {
+		whole := true
+		list = []rcon.ChatMsg{}
+		for _, day := range a.dayFiles() {
+			msgs, err := a.readDay(day)
+			whole = whole && err == nil
+			list = append(msgs, list...)
+			if len(list) >= chatAtHand {
+				list = list[len(list)-chatAtHand:]
+				break
+			}
 		}
-		out = append(msgs, out...)
-		if len(out) >= n {
-			break
+		if whole { // else a file that could not be read is tried again
+			a.newest = list
 		}
 	}
-	if len(out) > n {
-		out = out[len(out)-n:]
+	return slices.Clone(list[max(len(list)-n, 0):])
+}
+
+// remember adds a message to the newest ones.
+func (a *chatArchive) remember(m rcon.ChatMsg) {
+	a.newestMu.Lock()
+	defer a.newestMu.Unlock()
+	if a.newest == nil || slices.Contains(a.newest, m) { // recent found it in the file already
+		return
 	}
-	return out
+	list := append(a.newest, m)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].At < list[j].At })
+	a.newest = list[max(len(list)-chatAtHand, 0):]
 }
 
 func chatMatches(m rcon.ChatMsg, q string) bool {

@@ -28,10 +28,11 @@ import (
 	"encoding/xml"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 type Flags struct {
@@ -97,7 +98,7 @@ func Load(path string) (*TypesDoc, error) {
 
 // loadTypes parses path (Load keeps the result until the file changes).
 func loadTypes(path string) (*TypesDoc, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

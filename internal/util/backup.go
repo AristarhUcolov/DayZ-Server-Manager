@@ -36,8 +36,18 @@ func BackupBeforeWrite(path string) error {
 			return nil // no-change save → no new backup
 		}
 	}
-	ts := time.Now().Format("20060102-150405")
-	bak := path + ".bak." + ts
+	// Two writes within one second: the first copy is the file as it was
+	// before both and must not be overwritten, so the second gets the next
+	// free second.
+	at := time.Now()
+	bak := path + ".bak." + at.Format("20060102-150405")
+	for i := 0; i < 60; i++ {
+		if _, err := os.Lstat(bak); err != nil {
+			break
+		}
+		at = at.Add(time.Second)
+		bak = path + ".bak." + at.Format("20060102-150405")
+	}
 	if err := copyFile(path, bak); err != nil {
 		return err
 	}
@@ -89,11 +99,11 @@ func filesEqual(a, b string) (bool, error) {
 	if sa.Size() != sb.Size() {
 		return false, nil
 	}
-	da, err := os.ReadFile(a)
+	da, err := ReadFile(a)
 	if err != nil {
 		return false, err
 	}
-	db, err := os.ReadFile(b)
+	db, err := ReadFile(b)
 	if err != nil {
 		return false, err
 	}
@@ -109,7 +119,7 @@ func filesEqual(a, b string) (bool, error) {
 }
 
 func copyFile(src, dst string) error {
-	in, err := os.Open(src)
+	in, err := Open(src)
 	if err != nil {
 		return err
 	}

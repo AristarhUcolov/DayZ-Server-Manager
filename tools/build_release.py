@@ -25,6 +25,19 @@ BUILDS = [
 
 MAGIC = {"windows": b"MZ", "linux": b"\x7fELF"}
 
+# Built with these, the Windows panel crashes at random while RCon is connected
+# (their UDP reads write into foreign memory). go.mod names a good version; only
+# GOTOOLCHAIN=local on an old installation gets past it.
+BAD_GO = ("go1.26", "go1.26.0", "go1.26.1", "go1.26rc")
+
+
+def check_go(path):
+    said = subprocess.run(["go", "version", path], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    version = said.strip().rsplit(" ", 1)[-1]
+    if version in BAD_GO[:3] or version.startswith(BAD_GO[3]):
+        sys.exit("ERROR: %s was built with %s, which crashes on Windows. Update Go or unset GOTOOLCHAIN." % (path, version))
+    return version
+
 
 def build(out, pkg, goos, ldextra):
     env = dict(os.environ, GOOS=goos, GOARCH="amd64", CGO_ENABLED="0")
@@ -36,8 +49,9 @@ def build(out, pkg, goos, ldextra):
         head = f.read(4)
     if not head.startswith(MAGIC[goos]):
         sys.exit("ERROR: %s is not a %s program (starts with %r) — the build target was not applied" % (out, goos, head))
+    version = check_go(out)
     size = os.path.getsize(os.path.join(ROOT, out))
-    print("      ok: %s binary, %.1f MB" % (goos, size / 1048576))
+    print("      ok: %s binary, %.1f MB, %s" % (goos, size / 1048576, version))
 
 
 def main():

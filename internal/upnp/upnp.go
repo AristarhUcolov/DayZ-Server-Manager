@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"dayzmanager/internal/util"
 )
 
 // Gateway is a discovered router service.
@@ -49,14 +51,14 @@ func Discover(ctx context.Context, wait time.Duration) (*Gateway, error) {
 	ssdp := &net.UDPAddr{IP: net.IPv4(239, 255, 255, 250), Port: 1900}
 	// Send from every IPv4 interface address: with VPN or Hyper-V adapters a
 	// single unbound socket may multicast on the wrong interface.
-	var conns []net.PacketConn
+	var conns []*net.UDPConn
 	for _, ip := range localIPv4s() {
-		if c, err := net.ListenPacket("udp4", ip+":0"); err == nil {
+		if c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP(ip)}); err == nil {
 			conns = append(conns, c)
 		}
 	}
 	if len(conns) == 0 {
-		if c, err := net.ListenPacket("udp4", ":0"); err == nil {
+		if c, err := net.ListenUDP("udp4", nil); err == nil {
 			conns = append(conns, c)
 		}
 	}
@@ -79,13 +81,13 @@ func Discover(ctx context.Context, wait time.Duration) (*Gateway, error) {
 		for _, st := range searchTargets {
 			msg := "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nST: " + st +
 				"\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n\r\n"
-			_, _ = c.WriteTo([]byte(msg), ssdp)
+			_, _ = c.WriteToUDP([]byte(msg), ssdp)
 		}
 		_ = c.SetReadDeadline(deadline)
-		go func(c net.PacketConn) {
+		go func(c *net.UDPConn) {
 			buf := make([]byte, 2048)
 			for {
-				n, _, err := c.ReadFrom(buf)
+				n, err := util.ReadUDP(c, buf)
 				if err != nil {
 					return
 				}

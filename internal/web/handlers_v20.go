@@ -22,6 +22,7 @@ import (
 	"dayzmanager/internal/config"
 	"dayzmanager/internal/guide"
 	dztypes "dayzmanager/internal/types"
+	"dayzmanager/internal/util"
 )
 
 var errBadGearPath = errors.New("invalid loadout path — must be a .json inside the mission")
@@ -182,7 +183,7 @@ func (h *handlers) spawnGearGet(w http.ResponseWriter, r *http.Request) {
 // on first save, and enableCfgGameplayFile is set, so a saved loadout can never
 // sit inert because a second switch was left off.
 func (h *handlers) spawnGearSave(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -240,7 +241,7 @@ func (h *handlers) spawnGearSave(w http.ResponseWriter, r *http.Request) {
 
 // spawnGearDelete removes a preset file and unregisters it.
 func (h *handlers) spawnGearDelete(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -279,7 +280,7 @@ func (h *handlers) spawnGearDelete(w http.ResponseWriter, r *http.Request) {
 // the starter loadout only when there is nothing to reuse, and turns on
 // enableCfgGameplayFile. Running it twice changes nothing.
 func (h *handlers) spawnGearEnable(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -352,7 +353,7 @@ func (h *handlers) spawnGearEnable(w http.ResponseWriter, r *http.Request) {
 // spawnGearRegister links a preset file that is in the mission folder but
 // missing from cfggameplay.json.
 func (h *handlers) spawnGearRegister(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -400,7 +401,7 @@ func ensureGameplayFile(gameplayPath string) error {
 	if _, err := os.Stat(gameplayPath); !os.IsNotExist(err) {
 		return nil
 	}
-	return os.WriteFile(gameplayPath, []byte(guide.GameplayDefaults), 0o644)
+	return util.WriteFile(gameplayPath, []byte(guide.GameplayDefaults), 0o644)
 }
 
 func isRegisteredGear(registered []string, rel string) bool {

@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"dayzmanager/internal/config"
+	"dayzmanager/internal/types"
 	"dayzmanager/internal/util"
 )
 
@@ -43,8 +45,12 @@ type Controller struct {
 	cfg       *config.Manager
 	log       *log.Logger
 
-	mu   sync.Mutex
-	proc *runningProc
+	// mu is held during a start too, and Windows may take seconds to check the
+	// server's program before it runs. Whoever only wants to know the process
+	// (every status poll) reads proc without it.
+	mu       sync.Mutex
+	proc     atomic.Pointer[runningProc] // changed under mu
+	exitedAt time.Time                   // when the last one ended, zero: none did yet
 
 	running  atomic.Bool
 	stopping atomic.Bool
@@ -62,6 +68,17 @@ type Controller struct {
 	// scheduled/auto restarts with a countdown.
 	Broadcast Broadcaster
 
+	// Optional — messages to the players (announce.go), set by the web wiring.
+	// PlayersInGame lists who is in the world (RCon), Tell sends one of them a
+	// message. FillMessage puts the values of the variables ({restartIn},
+	// {online}, …) into a message, false: one of them has no value now.
+	// MissionMessages are the messages of the mission's messages.xml when the
+	// panel has to show them itself, nil when DayZ does.
+	PlayersInGame   func() ([]OnlinePlayer, error)
+	Tell            func(no int, msg string) error
+	FillMessage     func(msg, player string) (string, bool)
+	MissionMessages func() []types.ServerMessage
+
 	// Optional RCon hooks — set by app wiring. GracefulShutdown asks the server
 	// to save and exit (#shutdown); LockServer locks/unlocks joining (#lock);
 	// KickAll disconnects everyone online and returns how many were kicked.
@@ -69,12 +86,33 @@ type Controller struct {
 	LockServer       func(lock bool) error
 	KickAll          func(reason string) (int, error)
 
-	// Optional config-profile apply hook — set by web wiring. Restores a saved
-	// profile's files; called during the restart down-window (server stopped) so
-	// the config write is safe. Nil = scheduled profile swaps are unavailable.
-	ApplyProfile func(slug string) error
-	pendingMu    sync.Mutex
-	pendingProf  string // profile to apply on the next restart, set by the schedule
+	// Optional — set by the web wiring. ApplyStaged puts in place what the
+	// admin chose while the server was running (another config profile,
+	// another mission, a wipe) and profile, the one the schedule brings now
+	// ("" none). It runs with the server down and the write lock held: in the
+	// restart's down-window, and before a plain start. crashed: the server
+	// went down by itself — a wipe chosen for the next restart keeps waiting,
+	// no player was warned of it. Nil = scheduled profiles are unavailable.
+	ApplyStaged func(crashed bool, profile string)
+
+	pendingMu   sync.Mutex
+	pendingProf string   // profile to apply on the next restart, set by the schedule
+	profSeen    profSeen // which times of the profile schedule are dealt with (profiles.go)
+
+	// Optional — set by the web wiring. StageWipe keeps a wipe for the next
+	// ApplyStaged (the schedule's time has come), StagedWipe tells which one
+	// waits ("" none).
+	StageWipe  func(mode string) error
+	StagedWipe func() string
+	wipeMu     sync.Mutex
+	wipeSeen   wipeSeen // which times of the wipe schedule are dealt with (wipe.go)
+	wipeLoaded bool
+
+	// Optional — set by the web wiring. BeforeLaunch runs right before the
+	// server process is created (every file is in its final state) and
+	// Launched right after, with the process, its start time and arguments.
+	BeforeLaunch func()
+	Launched     func(pid int, at time.Time, args []string)
 
 	// Optional write lock — set by app wiring to app.WriteMu. Held around every
 	// start the manager makes on its own (watchdog, restart, retry) together with
@@ -111,6 +149,14 @@ type Controller struct {
 	// Guards against overlapping restart flows: a countdown (or a deferred
 	// wait-for-empty) must not run alongside a second trigger.
 	restarting atomic.Bool
+	// flowSince is when the restart under way began — its countdown, a wait
+	// for an empty server, a postponement — and flowEnd when it ended (Unix
+	// nanoseconds; end 0: it is still under way). See lateFrom.
+	flowSince, flowEnd atomic.Int64
+	// dontWait: the admin asked for a restart with a countdown now, so it does
+	// not wait for an empty server ("restart only when empty" is for the
+	// automatic ones), nor does one that is waiting already.
+	dontWait atomic.Bool
 	// restartMu serializes Restart() itself. A manual restart can arrive while
 	// a scheduled one is already cycling the server (two tabs, a double click);
 	// without it both reached Start() and the loser reported a false
@@ -121,6 +167,12 @@ type Controller struct {
 	// moment the dashboard shows, so it can never disagree with what players
 	// were told.
 	plan atomic.Pointer[RestartPlan]
+	// order is what the admin asked of that countdown: to postpone it or to
+	// call it off. calledOff remembers the latter, by reason, so the same
+	// restart does not count down again a minute later.
+	order       atomic.Pointer[countdownOrder]
+	calledOffMu sync.Mutex
+	calledOff   map[string]time.Time
 
 	// Optional lifecycle-event sink — set by app wiring (Discord webhooks).
 	// Called with a short event key ("started", "stopped", "restart",
@@ -141,17 +193,33 @@ type Controller struct {
 	plannedPending atomic.Bool // a start after the messages.xml countdown is due
 
 	// Mod auto-update hooks — set by app wiring so the server package doesn't
-	// import mods. Both take the resolved mod source directory. Nil = the
-	// feature is unavailable (no-op). UpdateMods copies newer mod files into the
-	// server dir (must run while stopped — file locks); ModUpdatesAvailable
-	// reports whether any active mod is newer in the source than on the server.
-	UpdateMods          func(sourceDir string) ([]string, error)
-	ModUpdatesAvailable func(sourceDir string) (bool, error)
+	// import mods. All take the resolved mod source directory. Nil = the
+	// feature is unavailable (no-op). ModUpdatesAvailable compares the enabled
+	// mods with the source. PrepareModUpdate fetches newer versions while the
+	// server runs (SteamCMD downloads into a folder of its own; nil: the source
+	// has the files already) and returns the mods ready to be copied, with
+	// what went wrong for the rest. UpdateMods copies newer mod files into the
+	// server dir (must run while stopped — file locks); download: it may fetch
+	// them first, otherwise only what is there already is copied.
+	ModUpdatesAvailable func(ctx context.Context, sourceDir string, enabled []string) (ModScan, error)
+	PrepareModUpdate    func(ctx context.Context, sourceDir string, list []ModUpdate) ([]ModUpdate, error)
+	UpdateMods          func(sourceDir string, download bool) ([]string, error)
 
 	// One-shot: forces a mod update on the next restart even when
 	// AutoUpdateModsOnRestart is off (set by the update-check loop, which
 	// restarts precisely because it found a pending update).
 	forceModUpdate atomic.Bool
+
+	// The automatic mod check (modcheck.go), under modMu.
+	modMu         sync.Mutex
+	modStatus     ModCheck
+	modNext       time.Time       // no check before this
+	modCheckKick  chan struct{}   // "check now" from the panel
+	modWaitLogged string          // the reason to wait that was logged last
+	modPending    []ModUpdate     // versions the next restart copies
+	modTried      map[string]bool // versions a restart was already made for
+	modTold       bool            // the admin was told about the current failure
+	modPrep       chan struct{}   // closed when the running fetch ends, nil: none
 
 	// DayZ server updates through SteamCMD (set by the web layer through the
 	// app wiring; nil: unavailable). UpdateServer runs in the restart
@@ -193,9 +261,14 @@ type scheduleConfig struct {
 	restartWarnMinutes []int
 	restartWarnMessage string
 	scheduledRestarts  []string
-	announcements      []config.ScheduledAnnouncement
-	intervalAnnounces  []config.IntervalAnnouncement
-	scheduledProfiles  []config.ScheduledProfile
+	// scheduledRestartDays limits a time of scheduledRestarts to weekdays.
+	scheduledRestartDays map[string][]int
+	announcements        []config.ScheduledAnnouncement
+	intervalAnnounces    []config.IntervalAnnouncement
+	joinAnnounces        []config.JoinAnnouncement
+	scheduledProfiles    []config.ScheduledProfile
+	scheduledWipes       []config.ScheduledWipe
+	wipeWarnMessage      string
 
 	// Kick-before-restart window.
 	restartKickSeconds int
@@ -249,7 +322,7 @@ type scheduleConfig struct {
 }
 
 func NewController(serverDir string, cfg *config.Manager, logger *log.Logger) *Controller {
-	c := &Controller{serverDir: serverDir, cfg: cfg, log: logger}
+	c := &Controller{serverDir: serverDir, cfg: cfg, log: logger, modCheckKick: make(chan struct{}, 1)}
 	c.SetScheduleConfig(cfg)
 	return c
 }
@@ -259,6 +332,21 @@ func NewController(serverDir string, cfg *config.Manager, logger *log.Logger) *C
 // announcements POST, ReloadConfig) so scheduled restarts/announcements pick up
 // changes without a restart — and without racing the loops.
 func (c *Controller) SetScheduleConfig(cfg *config.Manager) {
+	c.setSchedule(cfg)
+	// Noted now, not when it is read next: an entry that was added or changed
+	// is about the future.
+	s := c.schedSnapshot()
+	c.wipeMu.Lock()
+	c.wipesSeen(s.scheduledWipes)
+	c.wipeMu.Unlock()
+	c.profilesSeen(s.scheduledProfiles)
+}
+
+func (c *Controller) setSchedule(cfg *config.Manager) {
+	days := map[string][]int{}
+	for hhmm, d := range cfg.ScheduledRestartDays {
+		days[strings.TrimSpace(hhmm)] = append([]int(nil), d...)
+	}
 	c.schedMu.Lock()
 	defer c.schedMu.Unlock()
 	c.sched = scheduleConfig{
@@ -267,9 +355,13 @@ func (c *Controller) SetScheduleConfig(cfg *config.Manager) {
 		restartWarnMinutes:     append([]int(nil), cfg.RestartWarnMinutes...),
 		restartWarnMessage:     cfg.RestartWarnMessage,
 		scheduledRestarts:      append([]string(nil), cfg.ScheduledRestarts...),
+		scheduledRestartDays:   days,
 		announcements:          append([]config.ScheduledAnnouncement(nil), cfg.ScheduledAnnouncements...),
 		intervalAnnounces:      append([]config.IntervalAnnouncement(nil), cfg.IntervalAnnouncements...),
+		joinAnnounces:          append([]config.JoinAnnouncement(nil), cfg.JoinAnnouncements...),
 		scheduledProfiles:      append([]config.ScheduledProfile(nil), cfg.ScheduledProfiles...),
+		scheduledWipes:         append([]config.ScheduledWipe(nil), cfg.ScheduledWipes...),
+		wipeWarnMessage:        cfg.WipeWarnMessage,
 		restartKickSeconds:     cfg.RestartKickSeconds,
 		restartLock:            cfg.RestartLock,
 		restartKickMessage:     cfg.RestartKickMessage,
@@ -317,11 +409,7 @@ func (c *Controller) IsRunning() bool { return c.running.Load() }
 // IsStopping reports whether a stop is in progress (graceful shutdown pending).
 func (c *Controller) IsStopping() bool { return c.stopping.Load() }
 
-func (c *Controller) current() *runningProc {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.proc
-}
+func (c *Controller) current() *runningProc { return c.proc.Load() }
 
 // StartedAt reports when the current server process started, or the zero time
 // when it is not running. The auto-restart interval is measured from here so
@@ -377,18 +465,42 @@ func FindServerExe(dir string) (string, bool) {
 }
 
 // Start launches the DayZ dedicated server with the current manager config.
-func (c *Controller) Start() error {
+func (c *Controller) Start() error { return c.start(false) }
+
+// start is Start; crashed: the watchdog brings the server back after a crash.
+func (c *Controller) start(crashed bool) error {
 	// Before c.mu: the check reads other servers' settings, and nothing may
 	// wait on another lock while holding this one.
-	if c.PreStart != nil && !c.running.Load() {
-		if err := c.PreStart(); err != nil {
-			return err
+	if !c.running.Load() {
+		if (c.ApplyStaged != nil || c.forceModUpdate.Load()) && !c.serverFound() {
+			if !crashed {
+				c.takeWipe(time.Now())
+			}
+			if c.ApplyStaged != nil {
+				// (A profile of the schedule whose time went by just now, with
+				// the server down for a moment, or for a long update in the
+				// middle of a restart.)
+				c.ApplyStaged(crashed, c.takeProfile(time.Now()))
+			}
+			// Mod versions the automatic check has fetched go in with whatever
+			// start comes next: the players would be thrown out for them soon.
+			if c.forceModUpdate.Swap(false) {
+				c.refreshMods(c.schedSnapshot(), false)
+			}
+		}
+		if c.PreStart != nil {
+			if err := c.PreStart(); err != nil {
+				return err
+			}
+		}
+		if c.BeforeLaunch != nil {
+			c.BeforeLaunch()
 		}
 	}
 	countdown := c.countdown()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.proc != nil {
+	if c.proc.Load() != nil {
 		return errors.New("server already running")
 	}
 
@@ -428,14 +540,26 @@ func (c *Controller) Start() error {
 		return fmt.Errorf("start DayZServer: %w", err)
 	}
 	p := &runningProc{pid: cmd.Process.Pid, cmd: cmd, startedAt: time.Now(), countdown: countdown}
-	c.proc = p
+	c.stopRequested.Store(false) // nobody asked this run to stop (see adoptLocked)
+	c.proc.Store(p)
 	c.runGen.Add(1)
 	c.running.Store(true)
 
 	go util.SafeGo(c.log, "process watcher", func() { c.waitCmd(p, out) })
 	go util.SafeGo(c.log, "process tuning", func() { _ = c.applyTuning(p.pid) })
+	if c.Launched != nil {
+		c.Launched(p.pid, p.startedAt, args)
+	}
 	c.notify("started", "")
 	return nil
+}
+
+// serverFound reports a DayZ server process of this folder that the panel does
+// not supervise yet (started by hand): Start picks it up, and its files must
+// not be swapped under it.
+func (c *Controller) serverFound() bool {
+	exe, ok := FindServerExe(c.serverDir)
+	return ok && len(util.FindProcessesByExe(exe)) > 0
 }
 
 // AdoptRunning looks for a DayZ server already running from this server
@@ -454,7 +578,7 @@ func (c *Controller) AdoptRunning() bool {
 	countdown := c.countdown()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.proc != nil {
+	if c.proc.Load() != nil {
 		return false
 	}
 	c.adoptLocked(procs[0], countdown)
@@ -475,7 +599,10 @@ func (c *Controller) adoptLocked(pi util.ProcInfo, countdown int) {
 		started = time.Now()
 	}
 	p := &runningProc{pid: pi.PID, startedAt: started, adopted: true, countdown: countdown}
-	c.proc = p
+	// A Stop that met a server which was going down by itself leaves its mark
+	// behind: the next crash would pass for a stop, without the watchdog.
+	c.stopRequested.Store(false)
+	c.proc.Store(p)
 	c.runGen.Add(1)
 	c.running.Store(true)
 	c.log.Printf("adopted running DayZ server (pid %d, started %s)", pi.PID, started.Format(time.RFC3339))
@@ -509,11 +636,12 @@ func (c *Controller) waitAdopted(p *runningProc) {
 // was our child or adopted: crash-loop accounting, notifications, watchdog.
 func (c *Controller) onExit(p *runningProc, err error) {
 	c.mu.Lock()
-	if c.proc != p {
+	if c.proc.Load() != p {
 		c.mu.Unlock()
 		return // a stale watcher for a process we already let go of
 	}
-	c.proc = nil
+	c.proc.Store(nil)
+	c.exitedAt = time.Now()
 	c.running.Store(false)
 	requested := c.stopRequested.Swap(false)
 	// The countdown of messages.xml ended: the server shut itself down to be
@@ -558,7 +686,7 @@ func (c *Controller) onExit(p *runningProc, err error) {
 			if !c.plannedPending.CompareAndSwap(true, false) || c.IsRunning() || c.loopPaused.Load() {
 				return
 			}
-			c.beforeRestart()
+			c.beforeRestart(false)
 			if err := c.Start(); err != nil {
 				c.log.Printf("restart after the messages.xml countdown failed: %v", err)
 				c.notify("restartfailed", err.Error())
@@ -602,8 +730,8 @@ func (c *Controller) onExit(p *runningProc, err error) {
 			if c.IsRunning() || c.loopPaused.Load() || !c.schedSnapshot().restartOnCrash {
 				return
 			}
-			c.beforeRestart()
-			if err := c.Start(); err != nil {
+			c.beforeRestart(true)
+			if err := c.start(true); err != nil {
 				c.log.Printf("watchdog restart failed: %v", err)
 			}
 		})
@@ -696,6 +824,31 @@ func (c *Controller) RestartForServerUpdate() error {
 	return nil
 }
 
+// RestartWithCountdown starts a restart with the usual warnings to the players
+// now (the admin asked for it). A countdown that runs already is left to
+// finish; a restart that waits for an empty server stops waiting.
+func (c *Controller) RestartWithCountdown(reason string) error {
+	if !c.IsRunning() {
+		return errors.New("the server is not running")
+	}
+	if p := c.plan.Load(); c.restarting.Load() && p != nil {
+		if p.Active {
+			return nil
+		}
+		if p.Postponed && !p.WaitingEmpty {
+			c.dontWait.Store(true)
+			c.order.Store(&countdownOrder{now: true})
+			return nil
+		}
+	}
+	c.dontWait.Store(true)
+	if c.restarting.Load() {
+		return nil
+	}
+	go util.SafeGo(c.log, "restart with a countdown", func() { c.restartSoon(reason) })
+	return nil
+}
+
 func (c *Controller) Restart() error {
 	if !c.restartMu.TryLock() {
 		// Another restart is already cycling the server: wait for it and share
@@ -743,7 +896,7 @@ func (c *Controller) restart() error {
 	// config files under a live DayZServer is exactly what it must never do
 	// (Start below then reports the failure).
 	if !c.IsRunning() {
-		c.beforeRestart()
+		c.beforeRestart(false)
 	}
 
 	if err := c.Start(); err != nil {
@@ -783,23 +936,31 @@ func (c *Controller) retryStart() {
 // beforeRestart updates mods during the restart down-window when the user opted
 // in (AutoUpdateModsOnRestart) or the update-check loop forced it once. Safe to
 // call on every restart — it no-ops without the hook, a mod source, or a
-// reason to update.
-func (c *Controller) beforeRestart() {
+// reason to update. crashed: the server went down by itself and should be back
+// soon — with the automatic check on, new versions are not downloaded now (it
+// fetches them while the server runs); what is downloaded already is copied.
+func (c *Controller) beforeRestart(crashed bool) {
 	if c.BeforeStart != nil {
 		c.BeforeStart()
 	}
-	// Apply a scheduled config-profile swap while the server is down (the only
-	// safe time to overwrite mission/config files).
+	// What the admin chose while the server was running goes in first, with the
+	// config profile and the wipe the schedule brings (the server is down: the
+	// only safe time to overwrite mission and config files). Also what is due
+	// in a few minutes: the server would go down twice in a row otherwise.
 	c.pendingMu.Lock()
 	prof := c.pendingProf
 	c.pendingProf = ""
 	c.pendingMu.Unlock()
-	if prof != "" && c.ApplyProfile != nil {
-		if err := c.ApplyProfile(prof); err != nil {
-			c.log.Printf("scheduled profile %q: %v", prof, err)
-		} else {
-			c.log.Printf("scheduled profile applied: %s", prof)
-		}
+	until := time.Now()
+	if !crashed {
+		until = until.Add(wipeNear)
+		c.takeWipe(until)
+	}
+	if due := c.takeProfile(until); due != "" {
+		prof = due
+	}
+	if c.ApplyStaged != nil {
+		c.ApplyStaged(crashed, prof)
 	}
 
 	// The DayZ server first: the mods are updated for the build it brings.
@@ -815,13 +976,24 @@ func (c *Controller) beforeRestart() {
 	if !forced && !s.autoUpdateOnRestart {
 		return
 	}
+	c.refreshMods(s, !(crashed && s.autoUpdateCheckMinutes > 0))
+}
+
+// refreshMods copies new mod versions into the server's folder, the server
+// being down; with download set it fetches them first.
+func (c *Controller) refreshMods(s scheduleConfig, download bool) {
 	if c.UpdateMods == nil || s.modSourceDir == "" {
 		return
 	}
-	updated, err := c.UpdateMods(s.modSourceDir)
+	if download {
+		// Versions being fetched right now go in with this restart.
+		c.waitModPrep(30 * time.Minute)
+	}
+	updated, err := c.UpdateMods(s.modSourceDir, download)
+	c.modUpdateRan(updated, err)
 	if err != nil {
+		// What did go in still counts: one broken mod does not hide the rest.
 		c.log.Printf("auto-update mods: %v", err)
-		return
 	}
 	if len(updated) > 0 {
 		c.log.Printf("auto-update: refreshed %d mod(s): %s", len(updated), strings.Join(updated, ", "))

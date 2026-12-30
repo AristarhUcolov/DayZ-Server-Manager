@@ -74,7 +74,14 @@ func (h *handlers) eventSpawnsList(w http.ResponseWriter, r *http.Request) {
 			if !definedSet[strings.ToLower(e.Name)] {
 				defined = append(defined, e.Name)
 				definedSet[strings.ToLower(e.Name)] = true
-				info[e.Name] = eventMetaOf(e, territories)
+				m := eventMetaOf(e, territories)
+				// The Christmas trees: "uniform", and yet they have points.
+				if m.Mode == "uniform" {
+					if sp := doc.Find(e.Name); sp != nil && len(sp.Pos) > 0 {
+						m.Mode = "points"
+					}
+				}
+				info[e.Name] = m
 			}
 		}
 	}
@@ -114,7 +121,8 @@ func (h *handlers) eventSpawnsList(w http.ResponseWriter, r *http.Request) {
 // from events.xml: whether it spawns at cfgeventspawns.xml points at all.
 type eventSpawnMeta struct {
 	// Mode: "points" (fixed — the points on this page), "player" (around
-	// players), "uniform" (anywhere) or "territory" (animals: env/ files).
+	// players), "uniform" (anywhere; with points of its own it is "points") or
+	// "territory" (animals: env/ files).
 	Mode    string `json:"mode"`
 	Active  bool   `json:"active"`
 	Nominal *int   `json:"nominal,omitempty"`
@@ -161,7 +169,7 @@ func isTerritoryEvent(name string, territories map[string]bool) bool {
 // lowercased. A missing or unreadable file gives an empty set.
 func envTerritoryNames(missionDir string) map[string]bool {
 	out := map[string]bool{}
-	data, err := os.ReadFile(filepath.Join(missionDir, "cfgenvironment.xml"))
+	data, err := util.ReadFile(filepath.Join(missionDir, "cfgenvironment.xml"))
 	if err != nil {
 		return out
 	}
@@ -186,7 +194,7 @@ func envTerritoryNames(missionDir string) map[string]bool {
 // eventSpawnsSave replaces one event's position list and writes the file.
 // Requires the server stopped, and backs up the current file first.
 func (h *handlers) eventSpawnsSave(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

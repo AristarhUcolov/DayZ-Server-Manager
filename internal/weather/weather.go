@@ -20,7 +20,6 @@ package weather
 import (
 	"fmt"
 	"math"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -140,7 +139,7 @@ func MatchPreset(p Params) string {
 // Missing channels default to 0; a missing file is reported as the caller's
 // error to handle.
 func Parse(path string) (Params, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return Params{}, err
 	}
@@ -208,11 +207,7 @@ func Write(path string, p Params) error {
 	if err := util.BackupBeforeWrite(path); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(Render(p)), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return util.WriteFile(path, []byte(Render(p)), 0o644)
 }
 
 // Render produces a complete cfgweather.xml for p.

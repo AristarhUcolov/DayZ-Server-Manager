@@ -2,10 +2,45 @@
 package app
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"dayzmanager/internal/config"
+	"dayzmanager/internal/i18n"
+	"dayzmanager/internal/server"
 )
+
+// The list of events shows the emoji its message starts with; a message
+// without one put a whole word there.
+func TestDiscordEventIcons(t *testing.T) {
+	for _, e := range DiscordCatalog {
+		icon, _ := DiscordStyle(e.Key)
+		if icon == "" || strings.ContainsFunc(icon, func(r rune) bool { return r < 0x2000 }) {
+			t.Errorf("%s: icon %q", e.Key, icon)
+		}
+		for _, l := range i18n.Supported() {
+			if title := i18n.Text(l, "discord."+e.Key); !strings.HasPrefix(title, icon+" ") {
+				t.Errorf("%s in %s: %q does not start with %s", e.Key, l, title, icon)
+			}
+		}
+	}
+}
+
+// A restart that waits for an empty server has no time; the status message said
+// "restart: an hour ago".
+func TestWaitingRestartHasNoTime(t *testing.T) {
+	plan := &server.RestartPlan{At: time.Unix(1798394400, 0)}
+	if s := restartWhen("en", plan); s != "<t:1798394400:R>" {
+		t.Fatalf("a planned one: %q", s)
+	}
+	plan.WaitingEmpty = true
+	for _, l := range i18n.Supported() {
+		if s := restartWhen(l, plan); s != i18n.Text(l, "restart.waitingEmpty") || strings.Contains(s, "<t:") {
+			t.Errorf("%s: %q", l, s)
+		}
+	}
+}
 
 // Each event goes to its own channel when that channel has a webhook, else
 // down the fallbacks (kills and chat → players → main); the admin can send an

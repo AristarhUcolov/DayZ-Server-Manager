@@ -114,46 +114,35 @@ function msgChecks(list, panel) {
   return out;
 }
 
-// panelAnnouncements: the scheduled and the interval RCon announcements
-// (app.js cards) as a block of their own, saved to the panel's config a moment
-// after each change.
-async function panelAnnouncements(myNav) {
-  let c;
-  try { c = await api.get('/api/config'); } catch { c = State.config || {}; }
-  const F = {};
-  const state = h('span', { class: 'hint msgs-ann-state', role: 'status' });
-  let timer = 0;
-  const send = async () => {
-    timer = 0;
-    const body = { scheduledAnnouncements: F.scheduledAnnouncements.value, intervalAnnouncements: F.intervalAnnouncements.value };
-    try {
-      await api.post('/api/config', body);
-      if (State.config) Object.assign(State.config, body);
-      state.textContent = t('msgs.ann.saved');
-    } catch (e) { handleErr(e); }
+// msgDurSel: usual durations in minutes and "Custom…" (a number field); fmt
+// names an option, unitKey follows the number field. show() takes a value that
+// was changed elsewhere, but not under the caret.
+function msgDurSel({ get, options, set, label, fmt = msgDur, unitKey = 'msgs.minShort', disabled = false }) {
+  const sel = h('select', { class: 'msg-sel', disabled, 'aria-label': label });
+  for (const v of options) sel.append(h('option', { value: String(v), text: fmt(v) }));
+  sel.append(h('option', { value: 'custom', text: t('msgs.custom') }));
+  const num = h('input', { type: 'number', min: '0', step: '1', class: 'msg-num', disabled, 'aria-label': label });
+  const unit = h('span', { class: 'msg-unit', text: t(unitKey) });
+  const show = () => {
+    const cur = get();
+    if (document.activeElement === num) return;
+    const std = options.includes(cur);
+    if (!(sel.value === 'custom' && !num.hidden && std && String(cur) === num.value)) {
+      sel.value = std ? String(cur) : 'custom';
+      num.hidden = unit.hidden = std;
+    }
+    num.value = String(cur);
   };
-  const later = () => {
-    if (myNav !== _navSeq) return;
-    state.textContent = '';
-    clearTimeout(timer);
-    timer = setTimeout(send, 700);
+  show();
+  sel.onchange = () => {
+    const custom = sel.value === 'custom';
+    num.hidden = unit.hidden = !custom;
+    if (custom) { num.focus(); return; }
+    num.value = sel.value;
+    set(Number(sel.value));
   };
-  // Without an RCon password nothing goes out: said once for both cards.
-  const noRCon = !(c.rconPassword || '').trim();
-  const quiet = Object.assign({}, c, { rconPassword: 'set' });
-  const cards = [announcementsCard(quiet, F, later), intervalAnnouncementsCard(quiet, F, later)];
-  const el = h('section', { class: 'msgs-ann' }, [
-    h('div', { class: 'msgs-ann-head' }, [
-      h('h3', { class: 'msgs-ann-title' }, [h('span', { html: svgIcon('i-rcon', 16) }), h('span', { i18n: 'msgs.ann.title' })]),
-      h('p', { class: 'hint', i18n: 'msgs.ann.hint' }),
-      noRCon ? h('p', { class: 'warning-bar msgs-ann-rcon', i18n: 'settings.rconNeeded' }) : null,
-      state,
-    ].filter(Boolean)),
-    ...cards,
-  ]);
-  // A time picked, a switch flipped: the cards say nothing, the change does.
-  el.addEventListener('change', later);
-  return { el, flush: () => { if (timer) { clearTimeout(timer); send(); } } };
+  num.addEventListener('input', () => { if (num.value.trim() !== '') set(Math.max(0, Math.round(Number(num.value) || 0))); });
+  return { el: h('span', { class: 'msg-dur' }, [sel, num, unit]), show };
 }
 
 Views.messages = async (root) => {
@@ -163,10 +152,7 @@ Views.messages = async (root) => {
   try { d = await api.get('/api/messages'); }
   catch (e) { handleErr(e); return; }
   if (myNav !== _navSeq) return;
-  const running = !!d.running;
-  if (running) root.append(runningBanner());
-  if (d.invalid) root.append(h('div', { class: 'warning-bar err-bar', text: t('msgs.invalid').replace('{error}', d.invalid) }));
-  else if (!d.exists) root.append(h('p', { class: 'info-bar', i18n: 'msgs.noFile' }));
+  const locked = editLocked();
   const panel = d.panel || {};
   const serverName = d.serverName || 'DayZ';
   let msgs = (d.messages || []).map(m => ({ ...m }));
@@ -182,16 +168,74 @@ Views.messages = async (root) => {
   const rawOrig = d.invalid ? (d.raw || '') : null;
   let rawFirst = rawOrig;
 
-  // The panel's own announcements (RCon, while the server runs): at set
-  // times and every few minutes. Their settings are the panel's (manager.json),
-  // saved as they are typed — editable while the server runs, unlike
-  // messages.xml.
+  // Two tabs: the panel's own messages (announce.js) — saved as they are
+  // typed, in its config — and the mission's messages.xml.
   const ann = await panelAnnouncements(myNav);
   if (myNav !== _navSeq) return;
-  root._teardown = () => ann.flush();
+  root._teardown = () => { closeVarMenu(); ann.flush(); };
 
+  const tabBar = h('div', { class: 'section-tabs btn-tabs msgs-tabs', role: 'tablist' });
+  const fileTab = h('div', { class: 'msgs-file' });
   const host = h('div', { class: 'msgs-page' });
-  const saveBtn = h('button', { type: 'button', class: 'primary small', i18n: 'action.save', disabled: running, onclick: (e) => withBusy(e.currentTarget, save) });
+  const MSG_TABS = { panel: ['i-rcon', 'msgs.tabs.panel', ann.el], file: ['i-messages', 'msgs.tabs.file', fileTab] };
+  let tab = State.msgsTab || localStorage.getItem('dzm-msgs-tab');
+  State.msgsTab = '';
+  // Where the messages are, when it was never chosen.
+  if (!MSG_TABS[tab]) tab = msgs.length && !ann.total() ? 'file' : 'panel';
+  if (d.invalid) tab = 'file';
+  function showTab(id) {
+    tab = id;
+    tabBar.replaceChildren(...Object.entries(MSG_TABS).map(([k, [icon, key]]) => h('button', { type: 'button', role: 'tab', class: 'section-tab' + (k === id ? ' active' : ''),
+      'aria-selected': String(k === id), onclick: () => { try { localStorage.setItem('dzm-msgs-tab', k); } catch { /* private window */ } showTab(k); } },
+      [h('span', { class: 'section-tab-icon', html: svgIcon(icon, 15) }), h('span', { i18n: key })])));
+    for (const [k, [, , el]] of Object.entries(MSG_TABS)) el.hidden = k !== id;
+    applyI18n();
+  }
+  root.append(tabBar, ann.el, fileTab);
+  fileTab.append(deliveryCard());
+  if (State.serverStatus.running && !d.byPanel) fileTab.append(runningBanner());
+  if (d.invalid) fileTab.append(h('div', { class: 'warning-bar err-bar', text: t('msgs.invalid').replace('{error}', d.invalid) }));
+  else if (!d.exists) fileTab.append(h('p', { class: 'info-bar', i18n: 'msgs.noFile' }));
+  showTab(tab);
+
+  // Who shows messages.xml: DayZ, or the panel where the game stays silent.
+  function deliveryCard() {
+    const opt = (v, text) => h('option', { value: v, text });
+    const sel = h('select', { class: 'msgs-by-sel', 'aria-label': t('msgs.by.title') }, [
+      opt('', t('msgs.by.auto') + ' — ' + t(d.linux ? 'msgs.by.panelShort' : 'msgs.by.game')), opt('game', t('msgs.by.game')), opt('panel', t('msgs.by.panel'))]);
+    sel.value = d.by || '';
+    sel.onchange = async () => {
+      try {
+        const cfg = await api.post('/api/config', { messagesBy: sel.value });
+        State.config = cfg;
+        toast(t('msg.saved'), 'ok');
+        refreshStatus();
+      } catch (e) { handleErr(e); sel.value = d.by || ''; return; }
+      if (isDirty()) { d.by = sel.value; return; } // the cards are being edited: they stay
+      State.msgsTab = 'file';
+      navigate('messages');
+    };
+    const link = h('a', { href: 'https://report.bistudio.com/issues/DZG-1382', target: '_blank', rel: 'noopener', text: 'DZG-1382' });
+    const say = (key, cls) => {
+      const [before, after] = t(key).split('{link}');
+      return h('p', { class: cls || 'hint' }, after == null ? before : [before, link, after]);
+    };
+    const notes = [];
+    if (d.byPanel) {
+      notes.push(say(d.linux ? 'msgs.by.linux.hint' : 'msgs.by.panel.hint'));
+      if (!d.linux) notes.push(say('msgs.by.twice', 'warning-bar'));
+      if (!d.rcon) notes.push(say('settings.rconNeeded', 'warning-bar'));
+    } else {
+      notes.push(say('msgs.by.game.hint'));
+      if (d.linux) notes.push(say('msgs.by.linuxGame', 'warning-bar'));
+    }
+    return h('div', { class: 'card msgs-by' }, [
+      h('div', { class: 'msgs-by-row' }, [h('div', { class: 'msgs-by-text' }, [h('b', { i18n: 'msgs.by.title' }), notes[0]]), sel]),
+      ...notes.slice(1),
+    ]);
+  }
+
+  const saveBtn = h('button', { type: 'button', class: 'primary small', i18n: 'action.save', disabled: locked, onclick: (e) => withBusy(e.currentTarget, save) });
   const bar = h('div', { class: 'sticky-save', hidden: true }, [
     h('span', { i18n: 'msgs.unsaved' }), h('span', { class: 'grow' }),
     h('button', { type: 'button', class: 'secondary small', i18n: 'action.discard', onclick: () => {
@@ -199,7 +243,7 @@ Views.messages = async (root) => {
     } }),
     saveBtn,
   ]);
-  root.append(host, bar);
+  fileTab.append(host, bar);
 
   async function save() {
     // Typed in the XML tab and not applied: that text is saved — unless the
@@ -251,7 +295,7 @@ Views.messages = async (root) => {
   }
   function render() {
     liveHooks.length = 0;
-    host.replaceChildren(joinCard(), remindersCard(), countdownCard(), ann.el, advancedCard());
+    host.replaceChildren(joinCard(), remindersCard(), countdownCard(), advancedCard());
     live();
     applyI18n();
   }
@@ -261,16 +305,18 @@ Views.messages = async (root) => {
   // msgText: the message's text with its length, the variables to insert and
   // what players will read.
   function msgText(m, opts = {}) {
-    const ta = h('textarea', { class: 'msg-text', rows: String(opts.rows || 2), disabled: running, 'aria-label': t('msgs.text') });
+    const ta = h('textarea', { class: 'msg-text', rows: String(opts.rows || 2), disabled: locked, 'aria-label': t('msgs.text') });
     ta.value = m.text || '';
     ta._msg = m;
     const count = h('span', { class: 'msg-count mono' });
     const prev = h('div', { class: 'msg-preview' });
     const upd = () => {
       count.textContent = tn('msgs.chars', { n: (m.text || '').length });
+      // #name and #tmin are the game's; the panel puts its own values in too.
+      const text = String(m.text || '').replace(/#name/gi, serverName).replace(/#tmin/gi, '5');
+      if (d.byPanel && text.match(MSG_VAR)) { msgVarPreview(prev, text, msgKind(m) === 'join'); return; }
       prev.hidden = !/#(name|tmin)/i.test(m.text || '');
-      prev.replaceChildren(h('span', { class: 'msg-preview-lbl', text: t('msgs.preview') }),
-        h('span', { text: ' ' + String(m.text || '').replace(/#name/gi, serverName).replace(/#tmin/gi, '5') }));
+      prev.replaceChildren(h('span', { class: 'msg-preview-lbl', text: t('msgs.preview') }), h('span', { text: ' ' + text }));
     };
     ta.addEventListener('input', () => {
       m.text = ta.value;
@@ -280,7 +326,7 @@ Views.messages = async (root) => {
       if (opts.onText) opts.onText();
       live();
     });
-    const vars = (opts.vars || ['name']).map(v => h('button', { type: 'button', class: 'msg-var', disabled: running, title: t('msgs.var.' + v),
+    const vars = (opts.vars || ['name']).map(v => h('button', { type: 'button', class: 'msg-var', disabled: locked, title: t('msgs.var.' + v),
       onclick: () => {
         const s = ta.selectionStart ?? ta.value.length, e2 = ta.selectionEnd ?? s;
         ta.value = ta.value.slice(0, s) + '#' + v + ta.value.slice(e2);
@@ -288,41 +334,16 @@ Views.messages = async (root) => {
         ta.selectionStart = ta.selectionEnd = s + v.length + 1;
         ta.dispatchEvent(new Event('input'));
       } }, [h('code', { text: '#' + v }), h('span', { class: 'msg-var-t', text: t('msgs.var.' + v) })]));
+    if (d.byPanel) vars.push(varButton(ta, { player: msgKind(m) === 'join', disabled: locked }));
     upd();
     return { ta, count, prev, vars };
   }
 
-  // durSel: usual durations in minutes and "Custom…" (a number field);
-  // fmt names an option, unit follows the number field.
-  function durSel(get, options, set, label, fmt = msgDur, unitKey = 'msgs.minShort') {
-    const sel = h('select', { class: 'msg-sel', disabled: running, 'aria-label': label });
-    for (const v of options) sel.append(h('option', { value: String(v), text: fmt(v) }));
-    sel.append(h('option', { value: 'custom', text: t('msgs.custom') }));
-    const num = h('input', { type: 'number', min: '0', step: '1', class: 'msg-num', disabled: running, 'aria-label': label });
-    const unit = h('span', { class: 'msg-unit', text: t(unitKey) });
-    // Shows the message's value — also after it was changed elsewhere on
-    // the page (the advanced list), but not under the caret.
-    const show = () => {
-      const cur = get();
-      if (document.activeElement === num) return;
-      const std = options.includes(cur);
-      if (!(sel.value === 'custom' && !num.hidden && std && String(cur) === num.value)) {
-        sel.value = std ? String(cur) : 'custom';
-        num.hidden = unit.hidden = std;
-      }
-      num.value = String(cur);
-    };
-    show();
-    liveHooks.push(show);
-    sel.onchange = () => {
-      const custom = sel.value === 'custom';
-      num.hidden = unit.hidden = !custom;
-      if (custom) { num.focus(); return; }
-      num.value = sel.value;
-      set(Number(sel.value));
-    };
-    num.addEventListener('input', () => set(Math.max(0, Math.round(Number(num.value) || 0))));
-    return h('span', { class: 'msg-dur' }, [sel, num, unit]);
+  // durSel is msgDurSel following the cards.
+  function durSel(get, options, set, label, fmt, unitKey) {
+    const d = msgDurSel({ get, options, set, label, fmt, unitKey, disabled: locked });
+    liveHooks.push(d.show);
+    return d.el;
   }
 
   function stepCard(icon, titleKey, hintKey, kind, children) {
@@ -332,7 +353,7 @@ Views.messages = async (root) => {
       ...children,
     ]);
   }
-  const addBtn = (key, make) => h('button', { type: 'button', class: 'secondary small msg-add', disabled: running,
+  const addBtn = (key, make) => h('button', { type: 'button', class: 'secondary small msg-add', disabled: locked,
     onclick: () => {
       msgs.push(make());
       render();
@@ -340,7 +361,7 @@ Views.messages = async (root) => {
       const last = [...all].find(x => x._msg === msgs[msgs.length - 1]);
       if (last) { last.focus(); last.select(); }
     } }, [h('span', { html: svgIcon('i-plus', 14) }), h('span', { i18n: key })]);
-  const delBtn = (m) => h('button', { type: 'button', class: 'icon-btn msg-del', disabled: running, title: t('action.delete'), 'aria-label': t('action.delete'),
+  const delBtn = (m) => h('button', { type: 'button', class: 'icon-btn msg-del', disabled: locked, title: t('action.delete'), 'aria-label': t('action.delete'),
     html: svgIcon('i-trash', 15), onclick: () => { msgs.splice(msgs.indexOf(m), 1); render(); } });
 
   function newOf(kind) {
@@ -407,7 +428,7 @@ Views.messages = async (root) => {
   // ---- 3. the restart countdown
   function countdownCard() {
     const cd = msgs.find(m => m.deadline > 0 && m.shutdown);
-    const sw = h('input', { type: 'checkbox', class: 'switch', disabled: running });
+    const sw = h('input', { type: 'checkbox', class: 'switch', disabled: locked });
     sw.checked = !!cd;
     sw.onchange = () => {
       if (sw.checked) msgs.push(newOf('countdown'));
@@ -417,9 +438,9 @@ Views.messages = async (root) => {
     const body = [];
     if (cd) {
       const opts = [120, 180, 240, 360, 480, 720];
-      const custom = h('input', { type: 'number', min: '0.5', step: '0.5', class: 'msg-num', disabled: running, 'aria-label': t('msgs.cd.every') });
+      const custom = h('input', { type: 'number', min: '0.5', step: '0.5', class: 'msg-num', disabled: locked, 'aria-label': t('msgs.cd.every') });
       custom.value = String(+(cd.deadline / 60).toFixed(2));
-      const btns = opts.map(v => h('button', { type: 'button', class: 'msg-chip', disabled: running, text: tn('msgs.h', { n: v / 60 }),
+      const btns = opts.map(v => h('button', { type: 'button', class: 'msg-chip', disabled: locked, text: tn('msgs.h', { n: v / 60 }),
         onclick: () => { cd.deadline = v; custom.value = String(v / 60); mark(); live(); } }));
       const customChip = h('label', { class: 'msg-chip msg-chip-custom' }, [h('span', { i18n: 'msgs.customH' }), custom]);
       const mark = () => {
@@ -441,7 +462,7 @@ Views.messages = async (root) => {
         tx.ta,
         h('div', { class: 'msg-item-foot' }, [...tx.vars, h('span', { class: 'grow' }), tx.count]),
         tx.prev,
-        h('p', { class: 'hint', i18n: 'msgs.cd.how' }),
+        h('p', { class: 'hint', i18n: d.byPanel ? 'msgs.cd.byPanel' : 'msgs.cd.how' }),
       ]));
     }
     // The panel's own restarts: a countdown next to them starts over at
@@ -449,8 +470,8 @@ Views.messages = async (root) => {
     if (msgPanelRestarts(panel)) {
       if (cd) {
         body.push(h('div', { class: 'warning-bar msg-clash' }, [
-          h('span', { class: 'grow', text: t('msgs.cd.panel').replace('{when}', msgPanelWhen(panel)) }),
-          h('button', { type: 'button', class: 'secondary small', i18n: 'msgs.cd.panelOff', disabled: running, onclick: () => { sw.checked = false; sw.onchange(); } }),
+          h('span', { class: 'grow', text: t(d.byPanel ? 'msgs.cd.panelSkips' : 'msgs.cd.panel').replace('{when}', msgPanelWhen(panel)) }),
+          h('button', { type: 'button', class: 'secondary small', i18n: 'msgs.cd.panelOff', disabled: locked, onclick: () => { sw.checked = false; sw.onchange(); } }),
           h('button', { type: 'button', class: 'secondary small', i18n: 'msgs.cd.openPanel', onclick: () => navigate('settings/restarts') }),
         ]));
       } else {
@@ -575,7 +596,7 @@ Views.messages = async (root) => {
             h('div', { class: 'msg-group-title' }, [h('b', { text: t('msgs.group.' + kind) }), h('span', { class: 'badge mute', text: String(list.length) })]),
             h('p', { class: 'hint', text: t('msgs.group.' + kind + '.hint') }),
           ]),
-          h('button', { type: 'button', class: 'secondary small', disabled: running, onclick: () => { msgs.push(newOf(kind)); render(); } },
+          h('button', { type: 'button', class: 'secondary small', disabled: locked, onclick: () => { msgs.push(newOf(kind)); render(); } },
             [h('span', { html: svgIcon('i-plus', 14) }), h('span', { text: t('msgs.add.' + kind) })]),
         ]),
         ...list.map(m => fullItem(m, list)),
@@ -591,10 +612,10 @@ Views.messages = async (root) => {
     const tx = msgText(m, { vars: kind === 'countdown' ? ['tmin', 'name'] : ['name'], rows: 3,
       onText: () => { title.textContent = msgFirstLine(m.text) || t('msgs.untitled'); } });
     const kinds = h('div', { class: 'seg msg-kinds', role: 'group', 'aria-label': t('msgs.kindLbl') }, MSG_KINDS.map(k =>
-      h('button', { type: 'button', class: 'seg-btn' + (k === kind ? ' active' : ''), disabled: running, 'aria-pressed': String(k === kind),
+      h('button', { type: 'button', class: 'seg-btn' + (k === kind ? ' active' : ''), disabled: locked, 'aria-pressed': String(k === kind),
         onclick: () => { if (k !== kind) { setKind(m, k); render(); } } }, [h('span', { html: svgIcon(MSG_KIND_ICON[k], 13) }), h('span', { text: t('msgs.kind.' + k) })])));
     const num = (key, f, min = 0) => {
-      const inp = h('input', { type: 'number', min: String(min), step: '1', class: 'msg-num', disabled: running, 'aria-label': t(key) });
+      const inp = h('input', { type: 'number', min: String(min), step: '1', class: 'msg-num', disabled: locked, 'aria-label': t(key) });
       inp.value = String(m[f] || 0);
       inp.addEventListener('input', () => { m[f] = Math.max(min, Math.round(Number(inp.value) || 0)); live(); });
       // A number that makes it another kind (a reminder's repeat to 0) moves
@@ -607,14 +628,14 @@ Views.messages = async (root) => {
     if (kind === 'join') fields.push(num('msgs.f.delayJoin', 'delay'), num('msgs.f.repeatJoin', 'repeat'));
     if (kind === 'repeat') fields.push(num('msgs.f.delay', 'delay'), num('msgs.f.repeat', 'repeat', 1));
     if (kind === 'countdown') {
-      const sd = h('input', { type: 'checkbox', class: 'switch', disabled: running });
+      const sd = h('input', { type: 'checkbox', class: 'switch', disabled: locked });
       sd.checked = !!m.shutdown;
       sd.onchange = () => { m.shutdown = sd.checked; render(); };
       fields.push(num('msgs.f.deadline', 'deadline', 1), h('label', { class: 'msg-f switch-row' }, [sd, h('span', { text: t('msgs.f.shutdown') })]));
     }
     if (kind === 'once') fields.push(num('msgs.f.delayOnce', 'delay'));
     const swap = (other) => { const a = msgs.indexOf(m), b = msgs.indexOf(other); msgs[a] = other; msgs[b] = m; render(); };
-    const act = (icon, key, fn, off) => h('button', { type: 'button', class: 'icon-btn', disabled: running || off, title: t(key), 'aria-label': t(key), html: svgIcon(icon, 15), onclick: fn });
+    const act = (icon, key, fn, off) => h('button', { type: 'button', class: 'icon-btn', disabled: locked || off, title: t(key), 'aria-label': t(key), html: svgIcon(icon, 15), onclick: fn });
     return h('div', { class: 'msg-full kind-' + kind }, [
       h('div', { class: 'msg-full-head' }, [
         h('span', { class: 'msg-kind-ico', 'aria-hidden': 'true', html: svgIcon(MSG_KIND_ICON[kind], 16) }),
@@ -632,7 +653,7 @@ Views.messages = async (root) => {
   }
 
   function xmlTab() {
-    const ta = h('textarea', { class: 'mono msg-xml', rows: '16', spellcheck: 'false', disabled: running, 'aria-label': 'messages.xml' });
+    const ta = h('textarea', { class: 'mono msg-xml', rows: '16', spellcheck: 'false', disabled: locked, 'aria-label': 'messages.xml' });
     const base = () => (rawFirst != null ? rawFirst : msgToXML(msgs));
     let shown = base();
     ta.value = xmlDraft != null ? xmlDraft : shown;
@@ -652,7 +673,7 @@ Views.messages = async (root) => {
     });
     return h('div', { class: 'msg-xml-wrap' }, [note, ta, err,
       h('div', { class: 'row msg-xml-actions' }, [
-        h('button', { type: 'button', class: 'secondary small', disabled: running, onclick: () => {
+        h('button', { type: 'button', class: 'secondary small', disabled: locked, onclick: () => {
           try {
             const text = ta.value;
             msgs = msgFromXML(text);

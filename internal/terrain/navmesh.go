@@ -25,12 +25,13 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 // LocateNavmesh finds a navigation mesh (navmesh.nm) in a PBO.
@@ -55,7 +56,7 @@ func navAreaKind(area byte) (ground, water, floor bool) {
 // (missionDir may be ""). worldSize is the world's edge in metres (0: from
 // the mesh).
 func ReadNavmesh(src Source, missionDir string, worldSize float64) (*World, error) {
-	f, err := os.Open(src.PBO)
+	f, err := util.Open(src.PBO)
 	if err != nil {
 		return nil, err
 	}
@@ -397,7 +398,7 @@ func fillPyramid(h []float32, n int) {
 // landMask reads areaflags.map (the Central Economy's grid: any flag set
 // means land) at n×n points, row 0 south; nil when it cannot be read.
 func landMask(path string, n int) []bool {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return nil
 	}
@@ -484,12 +485,12 @@ func readClusters(w *World, missionDir string) {
 	if missionDir == "" {
 		return
 	}
-	files, _ := filepath.Glob(filepath.Join(missionDir, "mapgroupcluster*.xml"))
+	files := util.Match(missionDir, "mapgroupcluster*.xml")
 	n := w.GridN
 	counts := make([]float32, n*n)
 	any := false
 	for _, p := range files {
-		data, err := os.ReadFile(p)
+		data, err := util.ReadFile(p)
 		if err != nil {
 			continue
 		}

@@ -27,10 +27,11 @@ package types
 import (
 	"bytes"
 	"encoding/xml"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 // ---- parsing structs ----
@@ -95,7 +96,7 @@ type PlayerSpawnDoc struct {
 }
 
 func LoadPlayerSpawns(path string) (*PlayerSpawnDoc, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

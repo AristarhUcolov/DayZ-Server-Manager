@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"dayzmanager/internal/util"
 )
 
 func write(t *testing.T, p, s string) {
@@ -34,7 +36,7 @@ func TestLenientJSON(t *testing.T) {
   "url": "http://x//y, z", /* block */
   "b": {"c": true,},
 }`
-	fixed := lenientJSON([]byte(src))
+	fixed := util.LenientJSON([]byte(src))
 	var v map[string]interface{}
 	if err := json.Unmarshal(fixed, &v); err != nil {
 		t.Fatalf("still invalid: %v\n%s", err, fixed)

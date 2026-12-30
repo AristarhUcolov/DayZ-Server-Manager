@@ -20,7 +20,7 @@
    ],
    "tips": [
     "Utiliser le panneau uniquement sur ce PC ne demande aucun mot de passe. Pour l'ouvrir depuis un téléphone ou depuis un autre endroit, définissez d'abord une identification du panneau — lors de la configuration initiale ou dans Paramètres → Identification du panneau.",
-    "Presque tous les éditeurs refusent d'enregistrer tant que le serveur tourne — DayZ verrouille ses propres fichiers. Arrêtez le serveur ; le panneau vous dit quand c'est la raison.",
+    "Les réglages peuvent être enregistrés à tout moment. Quand le serveur tourne, une modification est gardée aussitôt et s'applique au prochain redémarrage ; la barre du haut montre ce qui attend et peut redémarrer le serveur en prévenant les joueurs. Pour verrouiller les pages pendant que le serveur tourne, comme dans les versions précédentes, passez par Paramètres → Général.",
     "Quand l'ordinateur se met en veille, le serveur DayZ et le panneau s'arrêtent avec lui — on dirait que le gestionnaire s'est fermé tout seul. Tant qu'un serveur tourne, le gestionnaire garde l'ordinateur éveillé (Paramètres → Général → Garder l'ordinateur éveillé) ; sur un serveur loué, fermez la fenêtre distante au lieu de vous déconnecter."
    ]
   },
@@ -63,7 +63,7 @@
     },
     {
      "title": "Activez-le au lancement",
-     "body": "Installer et charger sont deux choses différentes. L'interrupteur Mods d'une ligne ajoute le mod à -mod. N'utilisez l'interrupteur Côté serveur que pour les mods que les clients NE doivent PAS avoir (outils d'administration)."
+     "body": "Installer n'est pas charger : seuls les mods activés vont dans -mod. L'interrupteur « Activé » de la ligne fait les deux : il installe le mod s'il n'est pas encore là, puis l'active. N'utilisez l'interrupteur « Côté serveur » que pour les mods que les clients ne doivent PAS avoir (outils d'administration)."
     },
     {
      "title": "Surveillez l'ordre de chargement",
@@ -71,7 +71,7 @@
     }
    ],
    "tips": [
-    "Mettre à jour copie les fichiers plus récents de la source des mods vers le serveur. Activez Mettre à jour les mods à chaque redémarrage dans Paramètres pour les garder synchronisés automatiquement.",
+    "Le bandeau en haut de la page montre la vérification automatique : quand elle a cherché de nouvelles versions, ce qu'elle a trouvé et ce qui a échoué. Quand elle est active, le panneau télécharge la nouvelle version pendant que l'on joue, prévient les joueurs et redémarre le serveur. Elle se règle dans Paramètres → Général.",
     "À la désinstallation, le .bikey n'est supprimé que si aucun autre mod installé n'utilise la même clé : les clés partagées (Expansion) restent en place.",
     "Si un mod apporte du butin, cliquez sur Ajouter le butin du mod dans sa ligne : le gestionnaire trouve le types.xml du mod et l'enregistre pour vous.",
     "Sous Linux, le serveur ne charge que les mods dont les dossiers et fichiers sont en minuscules. Le gestionnaire les renomme à l'installation et à la mise à jour, et la page Mods signale ce qui reste dans la mauvaise casse.",
@@ -102,6 +102,7 @@
    ],
    "tips": [
     "Gardez vos objets dans un fichier de types séparé plutôt que de toucher au types.xml d'origine : le gestionnaire l'enregistre dans cfgeconomycore.xml, et une mise à jour du jeu ne peut pas l'écraser.",
+    "Le bouton « Nouveautés de DayZ » montre ce qui est arrivé dans le jeu depuis la création de votre types.xml, ainsi que les objets des autres cartes. Cochez ce que vous voulez : le panneau ajoute chaque objet avec ses accessoires et chaque véhicule avec ses emplacements sur la carte.",
     "Lancez le validateur après toute modification en masse. Sa correction automatique ajoute les noms usage/value/tag inconnus dans cfglimitsdefinition.xml, ce qui est précisément ce qui fait apparaître le butin moddé."
    ]
   },
@@ -149,7 +150,7 @@
    ],
    "tips": [
     "healthMin/healthMax sont des fractions de santé : 1.0 est neuf, 0.0 est détruit. Gardez tout neuf pour que les apparitions n'arrivent pas en vêtements usés.",
-    "L'équipement est enregistré serveur arrêté, comme toute modification de config — redémarrez le serveur ensuite.",
+    "L'équipement peut être changé pendant que le serveur tourne ; les joueurs le reçoivent après le prochain redémarrage.",
     "Une mise à jour du serveur DayZ remplace cfggameplay.json et oublie vos équipements. Le gestionnaire les reliste et réactive l'interrupteur avant le démarrage suivant — et la page montre tout fichier non connecté.",
     "Une arme avec un chargeur apparaît chargée, une balle chambrée — personne n'a à appuyer sur R ; le bouton Charger le fait en un clic. Baïonnette et silencieux s'excluent, et une lampe d'arme demande un garde-main à rail : l'éditeur prévient et propose la correction.",
     "Nouveau personnage, en haut de la page, fixe comment chaque nouveau personnage commence — rassasié, sans soif et réchauffé si vous voulez. Le panneau l'applique avec son propre mod serveur ; les joueurs ne téléchargent rien."
@@ -170,7 +171,7 @@
     },
     {
      "title": "Annonces et planification",
-     "body": "Les annonces planifiées se déclenchent à une heure donnée ; celles par intervalle se répètent toutes les N minutes. Les deux passent par RCon, le mot de passe doit donc fonctionner."
+     "body": "Messages du serveur → Depuis le panneau : un mot d'accueil pour chaque arrivant, des messages à heures fixes et toutes les quelques minutes. Ils passent par RCon, il faut donc que le mot de passe soit pris en compte."
     }
    ],
    "tips": [
@@ -184,25 +185,52 @@
   {
    "id": "messages",
    "title": "Messages du serveur",
-   "intro": "db/messages.xml est le système de messages propre à DayZ : un accueil après la connexion, des rappels minutés et le compte à rebours qui arrête le serveur pour un redémarrage. La page Messages du serveur l'édite sans XML.",
+   "intro": "Ce que les joueurs lisent en jeu : un accueil, des rappels, le compte à rebours d'un redémarrage. La page a deux onglets, car il y a deux voies : le panneau envoie lui-même des messages par RCon, et DayZ affiche ceux de son propre fichier, db/messages.xml.",
    "steps": [
     {
      "title": "Accueillez les joueurs",
-     "body": "Écrivez ce qu'un joueur lit après sa connexion — tout de suite ou quelques minutes plus tard. Plusieurs accueils s'affichent l'un après l'autre."
+     "body": "Depuis le panneau → Quand un joueur arrive : seul ce joueur le voit, une minute ou plus après son apparition dans le monde. Insérez une valeur comme {player}, {online} ou {restartIn} ; l'aperçu montre le texte tel qu'il arriverait maintenant."
     },
     {
      "title": "Rappels minutés",
-     "body": "Règles, lien Discord, événement : un rappel se répète toutes les N minutes tant que le serveur tourne."
+     "body": "« À heures fixes » et « Toutes les quelques minutes » : le règlement, le lien Discord, un événement ce soir. Ils sont enregistrés pendant la saisie et agissent aussitôt, sans redémarrage."
     },
     {
      "title": "Le compte à rebours du redémarrage",
-     "body": "Activez-le et réglez les minutes : DayZ prévient les joueurs et arrête le serveur à la fin. Le panneau sait que cet arrêt est un redémarrage, relance le serveur et ne compte pas de plantage."
+     "body": "Dans l'onglet messages.xml, activez-le et indiquez les minutes : les joueurs sont prévenus, puis le serveur s'arrête. Le panneau sait que cet arrêt est un redémarrage, relance le serveur et ne le compte pas comme un plantage."
     }
    ],
    "tips": [
-    "Ces messages ne demandent pas RCon : DayZ les affiche elle-même.",
+    "Le serveur Linux de DayZ 1.30 lit messages.xml mais ne montre rien aux joueurs : c'est un bug du jeu. Là, le panneau envoie lui-même ces messages par RCon.",
     "Avancé montre un cycle de redémarrage sur une frise, chaque message avec tous ses réglages, et le fichier en XML — commentaires conservés.",
-    "Les annonces du panneau lui-même (RCon), plus bas sur cette page, sont l'autre voie : à une heure donnée ou toutes les quelques minutes, pendant que le serveur tourne."
+    "Un message dont la valeur n'est pas connue sur le moment (aucun wipe n'est prévu, par exemple) est ignoré plutôt qu'envoyé avec un trou."
+   ]
+  },
+  {
+   "id": "restarts",
+   "title": "Redémarrages et wipes",
+   "intro": "DayZ ne lit ses fichiers qu'au démarrage, la plupart des changements attendent donc un redémarrage. Le panneau redémarre le serveur selon un horaire, prévient d'abord les joueurs et met en place ce qui attendait : réglages, mods, autre carte, wipe.",
+   "steps": [
+    {
+     "title": "Préparez l'horaire",
+     "body": "Paramètres → Redémarrages et planification : toutes les quelques heures ou à heures fixes, les jours de la semaine de votre choix. C'est aussi là que se règlent le moment des avertissements et leur texte."
+    },
+    {
+     "title": "Reportez un redémarrage ou annulez-le",
+     "body": "Pendant un compte à rebours, la barre du haut l'affiche. Son bouton décale le redémarrage de 5 minutes à 2 heures ou l'annule, et les joueurs en sont informés."
+    },
+    {
+     "title": "Prévoyez les wipes",
+     "body": "Wipe : au prochain redémarrage, après un compte à rebours ou tout de suite ; ou tout seul, par exemple le premier jeudi de chaque mois. Effacez tout, ou seulement le monde pour que les joueurs gardent leurs personnages. Le compte à rebours annonce le wipe aux joueurs."
+    },
+    {
+     "title": "Changez de configuration complète",
+     "body": "Un profil de configuration est un ensemble complet de réglages portant un nom : plus de butin le week-end, un événement spécial. L'étiquette à côté du nom du serveur montre lequel est utilisé et permet d'en changer, au prochain redémarrage ou tout de suite. Un horaire peut aussi s'en charger."
+    }
+   ],
+   "tips": [
+    "Après un wipe, l'ancien monde est seulement mis de côté : Wipe → Effacements précédents le remet, serveur arrêté. Vous décidez combien d'anciens mondes sont conservés.",
+    "Après un plantage, le panneau relance le serveur, mais un wipe prévu n'a pas lieu à ce moment-là : il attend un vrai redémarrage."
    ]
   },
   {
@@ -229,6 +257,29 @@
    ]
   },
   {
+   "id": "holidays",
+   "title": "Fêtes",
+   "intro": "DayZ garde toute l'année dans ses fichiers les sapins de Noël, les traîneaux du Père Noël, les œufs de Pâques, les feux de joie et les têtes de citrouille ; ils sont simplement désactivés. Le panneau les active pour la fête et remet tout en place ensuite. Aucun mod n'est nécessaire.",
+   "steps": [
+    {
+     "title": "Activez une fête",
+     "body": "Sur la page « Fêtes », appuyez sur « Activée » à côté du Nouvel An, d'Halloween ou d'une autre. « Montrer ce qu'elle apporte » liste tout, avec le nombre d'emplacements sur votre carte."
+    },
+    {
+     "title": "Ou laissez-la revenir chaque année",
+     "body": "Choisissez « Chaque année » et indiquez les jours. La fête commence et finit toute seule, avec un redémarrage du serveur ces jours-là."
+    },
+    {
+     "title": "Choisissez ce qui vient",
+     "body": "Désactivez ce dont vous ne voulez pas et réglez la quantité de choses sur la carte. L'anniversaire du serveur fonctionne de la même façon, le jour de votre choix : cadeaux, articles de fête et feux d'artifice."
+    }
+   ],
+   "tips": [
+    "Le panneau retient chaque nombre qu'il change et remet l'ancien. Un nombre que vous changez vous-même pendant la fête reste tel que vous l'avez mis.",
+    "Sur une carte sans emplacement pour les sapins, le panneau en choisit quelques-uns au centre des villes. « Points d'événements » montre où ils se trouvent."
+   ]
+  },
+  {
    "id": "maps",
    "title": "Cartes, événements et véhicules",
    "intro": "Tout ce qui se passe sur la carte vit dans le dossier de la mission. Ces pages le lisent directement : relief, niveaux de butin, bâtiments et zones contaminées sont dessinés à partir de vos propres fichiers de mission, donc la carte correspond à votre serveur — cartes moddées comprises.",
@@ -248,8 +299,31 @@
    ],
    "tips": [
     "Aucune image de carte n'est fournie : les calques viennent de vos fichiers de mission. Pour une carte façon photo, chargez votre propre image vue du dessus dans les réglages de la carte.",
-    "Comme les autres éditeurs, ces pages n'enregistrent que lorsque le serveur est arrêté.",
+    "Ce que vous changez sur ces pages pendant que le serveur tourne s'applique à son prochain redémarrage.",
     "Chaque carte a une règle (mesurer des distances, copier des coordonnées) et des repères d'admin — des notes comme la base d'un clan ou un marchand, que chaque admin du serveur voit sur toutes les cartes. La Carte de chaleur ajoute constructions, raids et caches d'après le journal admin ; la Carte en direct montre où chaque joueur est allé."
+   ]
+  },
+  {
+   "id": "objects",
+   "title": "Objets personnalisés",
+   "intro": "Un camp de marchands, un pont, une base militaire entière : le jeu peut placer des bâtiments et des objets que la carte d'origine n'a pas. Il les lit dans des fichiers du dossier de la mission, et les joueurs ne téléchargent rien.",
+   "steps": [
+    {
+     "title": "Construisez un lieu ou prenez-en un tout prêt",
+     "body": "DayZ Editor, un mod gratuit du Workshop, permet de construire directement dans le monde du jeu. Le panneau lit ses projets, les cartes d'Expansion, les listes .json du jeu lui-même et les lignes SpawnObject de init.c."
+    },
+    {
+     "title": "Ajoutez-le au serveur",
+     "body": "Objets personnalisés → Ajouter des objets : déposez les fichiers ou collez les lignes. Le panneau les convertit, les inscrit dans la liste du jeu dans cfggameplay.json et indique ce qu'il a fallu laisser de côté."
+    },
+    {
+     "title": "Vérifiez-le sur la carte",
+     "body": "Chaque objet est un point sur la carte. Les rouges ont un problème : classe inconnue, emplacement hors de la carte, doublon. Activez ou désactivez des fichiers entiers ou retirez des objets un par un ; le prochain redémarrage applique le changement."
+    }
+   ],
+   "tips": [
+    "Les bâtiments qui viennent d'un mod n'apparaissent que tant que ce mod est activé.",
+    "La couche « Objets personnalisés » les montre aussi sur les autres cartes : pratique pour placer des points d'événements et des zones autour d'un nouveau lieu."
    ]
   },
   {
@@ -271,7 +345,7 @@
     }
    ],
    "tips": [
-    "L'effacement supprime l'état sauvegardé du monde : joueurs, véhicules, bases. Vos tables de butin et configurations restent intactes. Les dossiers sont d'abord mis de côté, un effacement par erreur peut donc être récupéré à la main.",
+    "Un wipe n'enlève que le monde sauvegardé : joueurs, véhicules, bases ; les tables de butin et les réglages restent. L'ancien monde est mis de côté et peut être remis : voir « Redémarrages et wipes ».",
     "Le chien de garde redémarre le serveur s'il s'arrête tout seul. Après trois plantages en cinq minutes, il s'arrête et affiche une bannière : une boucle de plantages demande un humain, pas un redémarrage de plus.",
     "Paramètres → Général → Démarrage automatique lance le gestionnaire avec l'ordinateur, et chaque serveur peut démarrer avec le gestionnaire — après une coupure de courant, tout revient tout seul.",
     "Si le gestionnaire se ferme de façon inattendue, son gardien le relance dans la zone de notification (au plus trois fois en 15 minutes) et le tableau de bord le signale — avec l'enregistrement du plantage de Windows s'il existe. À désactiver dans Paramètres → Général."
@@ -297,7 +371,7 @@
    ],
    "tips": [
     "La tuile de validité lance le validateur complet, qui prend un instant sur une grosse mission — elle se remplit une ou deux secondes après les autres.",
-    "Restaurer une sauvegarde nécessite le serveur arrêté, comme toute modification de config."
+    "Un fichier seul peut être rétabli à tout moment ; un serveur en marche le prend au prochain redémarrage. Restaurer une sauvegarde complète (.zip) demande d'arrêter le serveur."
    ]
   },
   {
@@ -306,7 +380,7 @@
    "intro": "Chez vous, un téléphone ouvre le panneau via l'adresse locale de l'ordinateur, qui n'existe pas en dehors de votre réseau — c'est pourquoi le panneau passe hors ligne au travail ou en données mobiles. Paramètres → Accès à distance vérifie tout ce qu'il faut pour un accès depuis n'importe où et corrige ce qu'il peut.",
    "steps": [
     {
-     "title": "Définissez une identification du panneau",
+     "title": "Définissez une connexion au panneau",
      "body": "Paramètres → Identification du panneau : choisissez un nom d'utilisateur et un mot de passe d'au moins 8 caractères. Tous les appareils devront ensuite se connecter, sauf la fenêtre ouverte par cet ordinateur. Mot de passe oublié ? Lancez le gestionnaire avec -reset-login."
     },
     {
@@ -329,12 +403,12 @@
   },
   {
    "id": "presets",
-   "title": "Économie de butin & préréglages",
+   "title": "Économie du butin & préréglages",
    "intro": "Au-delà de l'édition item par item, trois outils façonnent le butin en masse : un tableau de bord qui montre ce que génère votre carte, une mise à l'échelle en un clic de tout le fichier, et des préréglages réutilisables que vous liez aux items par nom.",
    "steps": [
     {
      "title": "Voir la forme de votre butin",
-     "body": "Ouvrez Économie de butin pour totaliser le nominal et le min de chaque item et les ventiler par catégorie, palier et usage — le moyen le plus rapide de repérer une carte noyée sous une chose et privée d'une autre."
+     "body": "Ouvrez Économie du butin pour totaliser le nominal et le min de chaque item et les ventiler par catégorie, palier et usage — le moyen le plus rapide de repérer une carte noyée sous une chose et privée d'une autre."
     },
     {
      "title": "Mettre à l'échelle en un clic",
@@ -346,7 +420,7 @@
     }
    ],
    "tips": [
-    "La mise à l'échelle et les préréglages écrivent des fichiers de mission, le serveur doit donc être arrêté pour les enregistrer."
+    "La mise à l'échelle et les préréglages écrivent dans les fichiers de la mission. Un serveur en marche prend les nouveaux nombres au prochain redémarrage."
    ]
   },
   {
@@ -368,7 +442,7 @@
     }
    ],
    "tips": [
-    "L'enregistrement demande le serveur arrêté ; l'ancienne version du fichier va d'abord dans l'Historique.",
+    "Un serveur en marche prend les valeurs enregistrées au prochain redémarrage ; l'ancienne version du fichier va d'abord dans l'Historique.",
     "Une mise à jour de DayZ peut apporter de nouveaux réglages de cfggameplay.json : le panneau ne propose que ceux que lit la build de votre serveur.",
     "La page Serveur montre de la même façon les réglages de serverDZ.cfg en images."
    ]
@@ -416,7 +490,32 @@
    ],
    "tips": [
     "Pas de journal admin, pas de joueurs : l'historique nécessite le paramètre de lancement -adminlog (page Serveur → Paramètres de lancement).",
-    "Bannissements → « Bannir par ID » bannit quelqu'un qui n'est pas sur le serveur : collez l'ID Steam64 tiré du lien de son profil Steam, l'ID du joueur issu du journal admin, un GUID BattlEye ou une adresse IP."
+    "Bannissements → « Bannir par ID » bannit quelqu'un qui n'est pas sur le serveur : collez l'ID Steam64 tiré du lien de son profil Steam, l'ID du joueur issu du journal admin, un GUID BattlEye ou une adresse IP.",
+    "L'onglet « Priorité dans la file » place les joueurs de votre choix en tête de la file d'un serveur plein, pour toujours ou jusqu'à une date. Aucune place ne leur est réservée.",
+    "Les joueurs peuvent vous écrire depuis le jeu : #toadmin suivi du texte, dans le chat. Le message arrive dans l'onglet « Messages », sur le tableau de bord et, si vous l'activez, dans Discord."
+   ]
+  },
+  {
+   "id": "admin",
+   "title": "Panneau d'admin",
+   "intro": "Voyez et gérez la partie en cours : où sont les joueurs, ce qu'ils portent, les véhicules, l'heure et la météo. Le panneau passe par son propre petit mod serveur — les joueurs ne téléchargent rien.",
+   "steps": [
+    {
+     "title": "L'activer",
+     "body": "Ouvrez Panneau d'admin, cliquez sur Activer et redémarrez le serveur. La page se connecte dès que la carte est chargée."
+    },
+    {
+     "title": "Aider ou retenir un joueur",
+     "body": "Cliquez sur un joueur sur la carte ou dans la liste : soigner, téléporter, donner un objet ou un équipement, figer, regarder l'inventaire. Cochez-en plusieurs pour agir sur tous à la fois."
+    },
+    {
+     "title": "Commandes dans le chat du jeu",
+     "body": "Désignez les admins par leur Steam ID. Ils tapent /heal, /tp ou /car dans le chat habituel, et /help liste tout. Personne d'autre ne reçoit de réponse."
+    }
+   ],
+   "tips": [
+    "« Fenêtre séparée » ne laisse que cette page : ouvrez-la dans le navigateur de l'overlay Steam (Shift+Tab) et vous avez le panneau en jeu.",
+    "Tout ce qui a été fait est noté dans le Journal : qui, quand et à qui."
    ]
   },
   {
@@ -450,7 +549,7 @@
    "steps": [
     {
      "title": "Créez un webhook",
-     "body": "Dans Discord : Paramètres du salon → Intégrations → Webhooks → Nouveau webhook → Copier l'URL du webhook. Collez-la dans Paramètres → Discord, activez les notifications et appuyez sur « Envoyer un message de test »."
+     "body": "Dans Discord : Paramètres du salon → Intégrations → Webhooks → Nouveau webhook → Copier l'URL du webhook. Collez-la dans Paramètres → Discord, activez les notifications et appuyez sur « Envoyer un message test »."
     },
     {
      "title": "Choisissez quoi publier",
@@ -528,7 +627,7 @@
   "settings.adminlog": "Active -adminlog, qui écrit le fichier .ADM. La page Joueurs et le journal des éliminations en sont issus et restent vides sans lui.",
   "validator.autofix": "Répare tout ce qui a une réparation sûre, avec une sauvegarde de chaque fichier touché : enregistre les fichiers types que DayZ ne charge pas, ajoute les noms usage/value/tag/category inconnus à cfglimitsdefinition.xml et retire ce qui est entré deux fois sans changer ce qu'utilise le jeu — un fichier enregistré deux fois, une copie d'un fichier types, un objet, un événement ou un preset répété mot pour mot, des points d'apparition et des réglages répétés ; un objet présent deux fois dans un fichier types devient l'unique entrée qu'utilise DayZ. Un fichier ultérieur qui modifie un objet ou un événement est une surcharge (c'est ainsi que les mods changent le butin) et reste. Les problèmes qui demandent votre décision sont seulement signalés.",
   "validator.severity": "Les erreurs cassent quelque chose tout de suite. Les avertissements sont tolérés par DayZ, mais signifient le plus souvent que la configuration ne fait pas ce que vous vouliez.",
-  "wipe": "Supprime l'état sauvegardé du monde : joueurs, véhicules, bases. Les tables de butin et les configurations restent intactes. Les dossiers sont mis de côté plutôt qu'effacés, une erreur peut donc être annulée à la main.",
+  "wipe": "Démarre le serveur avec un monde neuf. « Tout » emporte aussi les personnages ; « Le monde seulement » laisse aux joueurs leurs personnages et ce qu'ils portent. Les tables de butin et les réglages ne changent pas, et l'ancien monde est mis de côté pour pouvoir être remis.",
   "events.nominal": "Combien d'événements de ce type le serveur maintient à la fois. Véhicules, crashs d'hélicoptère, troupeaux d'animaux et groupes d'infectés sont tous des événements.",
   "events.minmax": "min et max bornent la taille du groupe par apparition. max=0 signifie illimité : c'est pourquoi les événements d'ambiance d'origine affichent min=100 max=0.",
   "events.children": "Les classes d'objets que cet événement fait apparaître, avec leurs propres plages de butin. Pour les modifier à la main, c'est l'éditeur Mission DB.",
@@ -553,7 +652,7 @@
   "attach.damage": "État dans lequel l'objet apparaît, de 0.0 (impeccable) à 1.0 (ruiné). Laissez les deux vides pour garder la valeur par défaut de DayZ.",
   "attach.tags": "Restreint où l'entrée s'applique, p. ex. floor ou shelves. Séparés par des virgules. La plupart n'en ont pas besoin.",
   "diag": "Reconnaissance de motifs dans le RPT le plus récent et le journal du gestionnaire. Elle identifie les quelques pannes qui arrêtent vraiment un serveur DayZ ; le reste demande toujours le journal brut, donc un résultat vide n'est pas un certificat de bonne santé.",
-  "wipe.undo": "Un effacement déplace les dossiers du monde vers .dayz-manager/wipes/<horodatage>/ au lieu de les supprimer : il reste réversible — jusqu'à ce que le serveur reconstitue un état, car remettre l'ancien monde enterrerait le nouveau.",
+  "wipe.undo": "Un wipe déplace les dossiers du monde dans .dayz-manager/wipes/<date>/ au lieu de les supprimer. Pour remettre un monde, arrêtez le serveur ; le monde actuel est d'abord mis de côté, donc rien n'est perdu dans un sens ni dans l'autre.",
   "diag.mod_missing.title": "Un mod listé dans -mod est absent du serveur",
   "diag.mod_missing.detail": "DayZ n'a pas pu ouvrir {subject}. Le mod figure dans les paramètres de lancement mais son dossier est absent ou incomplet — installez-le ou resynchronisez-le sur la page Mods, puis relancez.",
   "diag.mod_missing_generic.title": "Un fichier nécessaire au serveur est absent",
@@ -608,7 +707,9 @@
   "server.logFile": "Le fichier du dossier de profil où le serveur écrit la sortie de sa console (par exemple server_console.log). Vide : rien n'est écrit.",
   "server.motd": "Message du jour : ces lignes s'affichent dans le chat l'une après l'autre, à motdInterval secondes d'écart, à l'arrivée d'un joueur. Pour les rappels et le compte à rebours, utilisez la page Messages du serveur (messages.xml).",
   "srvupd": "SteamCMD télécharge le serveur DayZ (app Steam 223350, l'expérimentale 1042420) dans le dossier de ce serveur. Avant une mise à jour, le panneau met vos fichiers de côté — serverDZ.cfg, dayzsetting.xml, les listes de bannis et blanche, les configs battleye et tous les fichiers de mission sauf la sauvegarde du monde — puis remet chacun de ceux que vous aviez modifiés ; la nouvelle version de Bohemia est gardée à côté pour comparer et la reprendre. Les fichiers jamais modifiés reçoivent la nouvelle version. Le serveur doit être arrêté pendant la mise à jour.",
-  "srvupd.mode": "Quand Bohemia sort un gros patch, les fichiers de mission et les mods doivent souvent changer avant que le serveur ne redémarre : choisissez alors « Me prévenir » et mettez à jour à la main quand vous êtes prêt. « Installer automatiquement » convient aux semaines calmes : la vérification trouve la nouvelle build, le serveur redémarre avec le compte à rebours habituel et revient dessus. Une mise à jour ratée n'est pas relancée automatiquement pour la même build."
+  "srvupd.mode": "Quand Bohemia sort un gros patch, les fichiers de mission et les mods doivent souvent changer avant que le serveur ne redémarre : choisissez alors « Me prévenir » et mettez à jour à la main quand vous êtes prêt. « Installer automatiquement » convient aux semaines calmes : la vérification trouve la nouvelle build, le serveur redémarre avec le compte à rebours habituel et revient dessus. Une mise à jour ratée n'est pas relancée automatiquement pour la même build.",
+  "wipe.sched": "Un wipe accompagne toujours un redémarrage. À son heure, le serveur redémarre avec le compte à rebours habituel et votre propre avertissement. Si le serveur est éteint à ce moment-là, le wipe attend son prochain démarrage ; après un plantage, il attend aussi.",
+  "cfgprofiles.now": "Le profil dont le serveur utilise les réglages. Ce que vous changez sur n'importe quelle page lui appartient : enregistrez les modifications dans le profil, ou abandonnez-les pour retrouver ce qui était enregistré."
  },
  "gameplay": {
   "version": "Version du format du fichier. DayZ l'écrit — laissez-la telle quelle.",
@@ -708,7 +809,9 @@
   "protectionTime": "Secondes pendant lesquelles un cadenas refuse la saisie après trop de codes erronés.",
   "protectionResetTime": "Secondes après lesquelles un cadenas oublie les codes erronés et recommence à compter de zéro.",
   "SandstormData": "Tempêtes de sable (Nasdara).",
-  "sandstormFrequency": "Fréquence des tempêtes de sable : 0 = jamais, 1 = comme dans le jeu, 2 = deux fois plus souvent."
+  "sandstormFrequency": "Fréquence des tempêtes de sable : 0 = jamais, 1 = comme dans le jeu, 2 = deux fois plus souvent.",
+  "motorbikeDecayMultiplier": "Vitesse à laquelle les motos se dégradent quand aucun joueur n'est à moins de 300 m. 1 = comme dans le jeu, 0 = pas du tout. Une moto couchée se dégrade 4 fois plus vite, une moto près d'un drapeau de territoire plus lentement.",
+  "carDecayMultiplier": "Vitesse à laquelle les voitures se dégradent quand aucun joueur n'est à moins de 300 m. 0 = pas du tout, comme dans le jeu ; 1 = aussi vite qu'un bateau ou une moto."
  },
  "globals": {
   "AnimalMaxCount": "Nombre maximal d'animaux vivants en même temps sur la carte.",

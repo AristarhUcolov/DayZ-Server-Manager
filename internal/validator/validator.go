@@ -279,6 +279,8 @@ func ValidateWith(o Options) ([]Issue, error) {
 	issues = append(issues, checkMods(o)...)
 	// cfggameplay.json keys the game does not read (gameplay.go).
 	issues = append(issues, checkGameplayKeys(o)...)
+	// Files of custom objects that place nothing (spawners.go).
+	issues = append(issues, checkSpawners(o)...)
 	// What a server update replaced: the panel's mod vehicles, the loadouts.
 	issues = append(issues, checkAfterUpdate(o)...)
 
@@ -326,7 +328,7 @@ func validateXMLCached(path string, info os.FileInfo) *Issue {
 }
 
 func validateXML(path string) *Issue {
-	raw, err := os.ReadFile(path)
+	raw, err := util.ReadFile(path)
 	if err != nil {
 		return &Issue{File: path, Severity: SevError, Message: err.Error()}
 	}
@@ -380,7 +382,7 @@ func newLimits() *limits {
 }
 
 func loadLimits(path string) (*limits, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return newLimits(), err
 	}
@@ -430,7 +432,7 @@ func mergeUserLimits(l *limits, userPath string) {
 	if l == nil || l.usages == nil {
 		return
 	}
-	data, err := os.ReadFile(userPath)
+	data, err := util.ReadFile(userPath)
 	if err != nil {
 		return
 	}
@@ -714,6 +716,9 @@ func AutoFixWith(o Options, only []string) ([]Fixed, error) {
 		{[]string{"mods.keys"}, func() ([]Fixed, error) { return fixModKeys(o) }},
 		{[]string{"mods.linuxcase"}, func() ([]Fixed, error) { return fixLinuxCase(o) }},
 		{[]string{"dzm.unregistered", "gear.broken", "gear.gaps", "gear.cond", "gear.unlinked", "gear.flagOff"}, func() ([]Fixed, error) { return fixAfterUpdate(o, do) }},
+		{[]string{"objects.missing", "objects.twice"}, func() ([]Fixed, error) {
+			return fixSpawners(o, do("objects.missing"), do("objects.twice"))
+		}},
 	}
 	for _, st := range steps {
 		run := false
@@ -762,7 +767,7 @@ func plural(n int, one, many string) string {
 // cfglimitsdefinition.xml, before that section's closing tag. Backs up first.
 func whitelistLimits(path string, miss map[string]map[string]string) (map[string][]string, error) {
 	written := map[string][]string{}
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -803,11 +808,7 @@ func whitelistLimits(path string, miss map[string]map[string]string) (map[string
 	if err := util.BackupBeforeWrite(path); err != nil {
 		return nil, err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(s), 0o644); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := util.WriteFile(path, []byte(s), 0o644); err != nil {
 		return nil, err
 	}
 	return written, nil
@@ -822,7 +823,7 @@ func xmlEscapeAttr(s string) string {
 }
 
 func validateCFG(path string) *Issue {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return &Issue{File: path, Severity: SevError, Message: err.Error()}
 	}

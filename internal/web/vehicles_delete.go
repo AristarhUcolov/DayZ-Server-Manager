@@ -21,7 +21,7 @@ import (
 )
 
 func (h *handlers) vehiclesDelete(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

@@ -107,24 +107,37 @@ func SpawnablePath(serverDir, missionTemplate string) string {
 	return MissionDir(serverDir, missionTemplate) + string(os.PathSeparator) + "cfgspawnabletypes.xml"
 }
 
-// reComment matches a whole <!-- … --> block, newlines included.
-var reComment = regexp.MustCompile(`(?s)<!--.*?-->`)
-
 // maskComments blanks out every comment body while keeping the file's exact
 // length, so an index into the result is a valid index into the original.
 // Everything in this file works on the masked text: a <type> that an admin
 // commented out to disable it is not a live entry, and writing into it (which
 // the v0.15.0 regex did) produces a save that silently does nothing.
 func maskComments(src string) string {
-	return reComment.ReplaceAllStringFunc(src, func(m string) string {
-		b := []byte(m)
-		for i := range b {
-			if b[i] != '\n' && b[i] != '\r' {
-				b[i] = ' '
+	var b []byte
+	for at := 0; ; {
+		i := strings.Index(src[at:], "<!--")
+		if i < 0 {
+			break
+		}
+		i += at
+		j := strings.Index(src[i+4:], "-->")
+		if j < 0 {
+			break // never closed: no comment
+		}
+		at = i + 4 + j + 3
+		if b == nil {
+			b = []byte(src)
+		}
+		for k := i; k < at; k++ {
+			if b[k] != '\n' && b[k] != '\r' {
+				b[k] = ' '
 			}
 		}
-		return string(b)
-	})
+	}
+	if b == nil {
+		return src
+	}
+	return string(b)
 }
 
 // LoadSpawnable parses every live <type> in cfgspawnabletypes.xml.
@@ -135,7 +148,7 @@ func LoadSpawnable(path string) ([]SpawnableType, error) {
 // loadSpawnable parses path (LoadSpawnable keeps the result until the file
 // changes).
 func loadSpawnable(path string) ([]SpawnableType, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +281,7 @@ func typeBlockRe(name string) *regexp.Regexp {
 // replacing the existing entry with the same name or appending a new one just
 // before </spawnabletypes>. Every other byte of the file is untouched.
 func SaveSpawnableType(path string, st *SpawnableType) error {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -331,7 +344,7 @@ func spawnLayout(src string) (outer, inner, eol string) {
 // cargo, attachments, comments and the file's indentation — stays. A type the
 // file does not have yet gets a block of its own, laid out like the others.
 func SetSpawnableDamage(path, name, min, max string) error {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -370,7 +383,7 @@ func SetSpawnableDamage(path, name, min, max string) error {
 // ClearSpawnableDamage removes the <damage .../> of the first live <type> of
 // a name; a block left with nothing else in it goes (only that block).
 func ClearSpawnableDamage(path, name string) error {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -397,7 +410,7 @@ func ClearSpawnableDamage(path, name string) error {
 // returns how many were removed. Commented-out blocks are left alone: an admin
 // who disabled an entry by commenting it out did not ask for it to be erased.
 func DeleteSpawnableType(path, name string) (int, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return 0, err
 	}
@@ -415,10 +428,6 @@ func DeleteSpawnableType(path, name string) (int, error) {
 
 func writeAtomic(path string, data []byte) error {
 	_ = util.BackupBeforeWrite(path)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
 	defer forgetParsed(path)
-	return os.Rename(tmp, path)
+	return util.WriteFile(path, data, 0o644)
 }

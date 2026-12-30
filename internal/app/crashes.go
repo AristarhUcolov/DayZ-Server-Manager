@@ -18,6 +18,7 @@ import (
 
 	"dayzmanager/internal/logs"
 	"dayzmanager/internal/mods"
+	"dayzmanager/internal/util"
 )
 
 // crashRecordMax is how many recorded crashes are kept.
@@ -44,15 +45,14 @@ func (a *App) ModIndex() *logs.ModIndex {
 func (a *App) CrashRecords() []logs.Crash {
 	crashMu.Lock()
 	defer crashMu.Unlock()
-	return a.readCrashes()
+	list, _ := a.readCrashes()
+	return list
 }
 
-func (a *App) readCrashes() []logs.Crash {
+func (a *App) readCrashes() ([]logs.Crash, error) {
 	var out []logs.Crash
-	if b, err := os.ReadFile(a.crashesPath()); err == nil {
-		_ = json.Unmarshal(b, &out)
-	}
-	return out
+	err := util.LoadJSON(a.crashesPath(), &out, a.Log.Printf)
+	return out, err
 }
 
 // RecordCrash analyses the run that just ended (exit: Go's text for how it
@@ -61,14 +61,19 @@ func (a *App) RecordCrash(exit string, at time.Time) logs.Crash {
 	c := logs.AnalyzeExit(a.ServerDir, a.Cfg().ProfilesDir, exit, at, a.ModIndex())
 	crashMu.Lock()
 	defer crashMu.Unlock()
-	list := append([]logs.Crash{c}, a.readCrashes()...)
-	if len(list) > crashRecordMax {
-		list = list[:crashRecordMax]
-	}
-	if b, err := json.MarshalIndent(list, "", " "); err == nil {
-		if err := writeFileAtomic(a.crashesPath(), b); err != nil {
-			a.Log.Printf("crash record: %v", err)
+	list, err := a.readCrashes()
+	if err == nil {
+		list = append([]logs.Crash{c}, list...)
+		if len(list) > crashRecordMax {
+			list = list[:crashRecordMax]
 		}
+		var b []byte
+		if b, err = json.MarshalIndent(list, "", " "); err == nil {
+			err = writeFileAtomic(a.crashesPath(), b)
+		}
+	}
+	if err != nil {
+		a.Log.Printf("crash record: %v", err)
 	}
 	a.Log.Printf("crash: cause %s, mod %q, %s", c.Cause, c.Mod, c.Reason)
 	return c

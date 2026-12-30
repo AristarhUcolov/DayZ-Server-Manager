@@ -412,6 +412,14 @@ func (m *Manager) PlayersFresh(maxAge time.Duration) []Player {
 	return cached
 }
 
+// PlayersKnown reports whether the player list was ever fetched: before that
+// an empty one means "not asked yet", not "nobody is on".
+func (m *Manager) PlayersKnown() bool {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	return m.cache != nil || (!m.cacheAt.IsZero() && m.cacheErr == nil)
+}
+
 // InvalidatePlayers marks the player cache stale so the next read refetches.
 // Called after a kick/ban so the change shows up immediately.
 func (m *Manager) InvalidatePlayers() {
@@ -462,6 +470,17 @@ func (m *Manager) Say(msg string) error {
 // SayTo sends a private message to one player (by RCon player number).
 func (m *Manager) SayTo(playerID int, msg string) error {
 	msg = sanitizeSay(msg)
+	if err := m.Whisper(playerID, msg); err != nil {
+		return err
+	}
+	m.feedSent("Direct", m.playerName(playerID), msg)
+	return nil
+}
+
+// Whisper is SayTo without a line in the chat feed and archive: for the
+// messages every player gets after joining.
+func (m *Manager) Whisper(playerID int, msg string) error {
+	msg = sanitizeSay(msg)
 	if msg == "" {
 		return fmt.Errorf("empty message")
 	}
@@ -470,9 +489,13 @@ func (m *Manager) SayTo(playerID int, msg string) error {
 		m.forgetEcho(msg)
 		return err
 	}
-	m.recordSent("Direct", m.playerName(playerID), msg)
+	m.settleEcho(msg)
 	return nil
 }
+
+// PlayerName is the name of a player number in the last player list ("#5" when
+// it is not there).
+func (m *Manager) PlayerName(id int) string { return m.playerName(id) }
 
 // playerName looks a player number up in the cached player list.
 func (m *Manager) playerName(id int) string {

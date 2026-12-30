@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	dztypes "dayzmanager/internal/types"
+	"dayzmanager/internal/util"
 )
 
 // vehicleSources remembers which mod each imported vehicle event came from,
@@ -42,7 +43,7 @@ func vehicleSourcesPath(missionDir string) string {
 
 func loadVehicleSources(missionDir string) vehicleSources {
 	var v vehicleSources
-	if data, err := os.ReadFile(vehicleSourcesPath(missionDir)); err == nil {
+	if data, err := util.ReadFile(vehicleSourcesPath(missionDir)); err == nil {
 		_ = json.Unmarshal(data, &v)
 	}
 	if v.Events == nil {

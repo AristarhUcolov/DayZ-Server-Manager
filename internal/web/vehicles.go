@@ -285,7 +285,7 @@ func isOne(s string) bool {
 // event children carry lootmin/lootmax 0). chance 1 = cars spawn with every
 // part. Surgical write, backup first; server must be stopped.
 func (h *handlers) vehiclesParts(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -430,7 +430,7 @@ func (h *handlers) vehiclesVariants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

@@ -134,7 +134,7 @@ func Read(beDir, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(filepath.Join(beDir, base))
+	data, err := util.ReadFile(filepath.Join(beDir, base))
 	if os.IsNotExist(err) {
 		return "", nil
 	}
@@ -175,17 +175,13 @@ func Write(beDir, name, content string) error {
 	}
 	full := filepath.Join(beDir, base)
 	_ = util.BackupBeforeWrite(full)
-	tmp := full + ".tmp"
-	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, full)
+	return util.WriteFile(full, []byte(content), 0o644)
 }
 
 // lineHint counts non-blank, non-comment lines so the UI can tell users
 // "5 entries" instead of "217 bytes" at a glance.
 func lineHint(path string) string {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return ""
 	}

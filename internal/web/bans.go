@@ -65,6 +65,8 @@ type banFile struct {
 	// Moderation log: kicks and messages are not bans, but belong to a
 	// player's history all the same.
 	Log []modEvent `json:"log,omitempty"`
+
+	unread error // the file is there and could not be read: it is left alone
 }
 
 // modEvent is one moderation action for the player's history.
@@ -143,13 +145,14 @@ func (h *handlers) dayzBanPath() string  { return filepath.Join(h.app.ServerDir,
 
 func (h *handlers) loadBanFile() banFile {
 	var f banFile
-	if data, err := os.ReadFile(h.banStorePath()); err == nil {
-		_ = json.Unmarshal(data, &f)
-	}
+	f.unread = util.LoadJSON(h.banStorePath(), &f, h.app.Log.Printf)
 	return f
 }
 
 func (h *handlers) saveBanFile(f banFile) error {
+	if f.unread != nil {
+		return f.unread
+	}
 	// Keep every active ban; trim the oldest lifted ones.
 	if len(f.Records) > maxBanRecords {
 		sort.SliceStable(f.Records, func(i, j int) bool {
@@ -251,7 +254,7 @@ func asciiNote(s string) string {
 
 // addDayZBan appends id to ban.txt (no-op when it is already there).
 func addDayZBan(path, id, note string) (bool, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
@@ -283,7 +286,7 @@ func removeDayZBan(path, id string) (bool, error) {
 // removeDayZLines drops every entry whose ID match accepts, keeping the rest
 // of the file exactly as it was.
 func removeDayZLines(path string, match func(id string) bool) (bool, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -338,7 +341,10 @@ func beBanToken(until int64) string {
 
 func (h *handlers) addBEBan(id string, until int64, reason string) error {
 	path := h.bansPath()
-	data, _ := os.ReadFile(path)
+	data, err := util.ReadIfThere(path)
+	if err != nil {
+		return err // the bans in it would be lost
+	}
 	bans, comments := parseBans(string(data))
 	out := bans[:0]
 	for _, b := range bans {
@@ -356,7 +362,7 @@ func (h *handlers) addBEBan(id string, until int64, reason string) error {
 
 func (h *handlers) removeBEBan(id string) (bool, error) {
 	path := h.bansPath()
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
@@ -395,6 +401,7 @@ func (h *handlers) registerBans(mux *http.ServeMux) {
 	mux.HandleFunc("/api/bans", methods(h.bansList, http.MethodGet))
 	mux.HandleFunc("/api/bans/add", methods(h.bansAdd, http.MethodPost))
 	mux.HandleFunc("/api/bans/remove", methods(h.bansRemove, http.MethodPost))
+	mux.HandleFunc("/api/bans/enable", methods(h.bansEnable, http.MethodPost))
 	mux.HandleFunc("/api/players/kick", methods(h.playerKick, http.MethodPost))
 	mux.HandleFunc("/api/players/online", methods(h.playersOnline, http.MethodGet))
 }
@@ -439,7 +446,7 @@ func (h *handlers) bansList(w http.ResponseWriter, r *http.Request) {
 	}
 	// Entries in the game's files the panel did not make.
 	names := h.namesByID()
-	if data, err := os.ReadFile(h.dayzBanPath()); err == nil {
+	if data, err := util.ReadFile(h.dayzBanPath()); err == nil {
 		for _, b := range parseDayZBans(string(data)) {
 			// The entry's own ID stays the ban's handle (unbanning removes that
 			// line); a Steam64 ID is matched through the IDs derived from it —
@@ -461,7 +468,7 @@ func (h *handlers) bansList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if st, err := os.Stat(h.bansPath()); err == nil {
-		data, _ := os.ReadFile(h.bansPath())
+		data, _ := util.ReadFile(h.bansPath())
 		bans, _ := parseBans(string(data))
 		for _, b := range bans {
 			id := strings.TrimSpace(b.ID)
@@ -496,7 +503,14 @@ func (h *handlers) bansList(w http.ResponseWriter, r *http.Request) {
 	if history == nil {
 		history = []banView{}
 	}
-	writeJSON(w, map[string]interface{}{"active": active, "history": history, "now": now})
+	writeJSON(w, map[string]interface{}{"active": active, "history": history, "now": now,
+		// The server does not look into ban.txt at all.
+		"ignored": h.cfgSwitchOn("disableBanlist")})
+}
+
+// bansEnable makes the server read ban.txt again (disableBanlist = 0).
+func (h *handlers) bansEnable(w http.ResponseWriter, r *http.Request) {
+	h.cfgSwitch(w, r, "disableBanlist", 0, func() bool { return !h.cfgSwitchOn("disableBanlist") })
 }
 
 // namesByID maps player IDs and BattlEye GUIDs to [name, key] from the player
@@ -531,10 +545,7 @@ func (h *handlers) bansAdd(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "duration must be 0 (permanent) or up to 10 years", http.StatusBadRequest)
 		return
 	}
-	req.Reason = strings.TrimSpace(req.Reason)
-	if len(req.Reason) > 200 {
-		req.Reason = req.Reason[:200]
-	}
+	req.Reason = cutRunes(strings.TrimSpace(req.Reason), 200)
 	rec := banRecord{ID: newBanID(), Reason: req.Reason, At: time.Now().Unix(), By: h.actor(r)}
 	if req.Minutes > 0 {
 		rec.Until = rec.At + int64(req.Minutes)*60
@@ -582,7 +593,11 @@ func (h *handlers) bansAdd(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	default:
-		t := strings.TrimSpace(req.Target)
+		t, err := steam64Of(r.Context(), req.Target)
+		if err != nil {
+			steamLinkError(w, err)
+			return
+		}
 		switch {
 		case reSteam64.MatchString(t):
 			rec.Steam64, rec.DayZID, rec.GUID = t, dayzIDFromSteam64(t), beGUIDFromSteam64(t)
@@ -615,6 +630,12 @@ func (h *handlers) bansAdd(w http.ResponseWriter, r *http.Request) {
 
 	h.bansMu.Lock()
 	defer h.bansMu.Unlock()
+	// First of all: a ban the panel cannot note would never end by itself.
+	f := h.loadBanFile()
+	if f.unread != nil {
+		http.Error(w, f.unread.Error(), http.StatusInternalServerError)
+		return
+	}
 	if rconOnly {
 		if err := h.app.RCon.Ban(*online, req.Minutes, kickReason(rec)); err != nil {
 			rconFail(w, err)
@@ -624,7 +645,6 @@ func (h *handlers) bansAdd(w http.ResponseWriter, r *http.Request) {
 		// No panel record: the ban lives in BattlEye's own list (bans.txt,
 		// by the GUID BattlEye resolves), which the Bans tab shows and can
 		// lift. The history still has it.
-		f := h.loadBanFile()
 		f.Log = append(f.Log, modEvent{At: rec.At, Action: "ban", Key: rec.Key, Name: rec.Name, Reason: rec.Reason, By: rec.By, Until: rec.Until})
 		if err := h.saveBanFile(f); err != nil {
 			h.app.Log.Printf("bans.json: %v", err)
@@ -673,7 +693,6 @@ func (h *handlers) bansAdd(w http.ResponseWriter, r *http.Request) {
 		_ = h.app.RCon.Kick(*online, kickReason(rec))
 		h.app.RCon.InvalidatePlayers()
 	}
-	f := h.loadBanFile()
 	// One active record per player: a new ban replaces the old one.
 	for i := range f.Records {
 		o := &f.Records[i]
@@ -757,6 +776,9 @@ func (h *handlers) liftLocked(id, by string) (banRecord, error) {
 	f := h.loadBanFile()
 	now := time.Now().Unix()
 	var rec banRecord
+	if f.unread != nil {
+		return rec, f.unread
+	}
 	switch {
 	case strings.HasPrefix(id, "dayz:"):
 		rec = banRecord{DayZID: strings.TrimPrefix(id, "dayz:")}
@@ -835,6 +857,7 @@ func (h *handlers) bansExpiryLoop(ctx context.Context) {
 		case <-time.After(time.Minute):
 		}
 		h.expireBans()
+		h.expirePriority(time.Now())
 	}
 }
 
@@ -867,7 +890,7 @@ func (h *handlers) banFor(dayzID, guid string) *banView {
 		}
 	}
 	if dayzID != "" {
-		if data, err := os.ReadFile(h.dayzBanPath()); err == nil {
+		if data, err := util.ReadFile(h.dayzBanPath()); err == nil {
 			for _, b := range parseDayZBans(string(data)) {
 				// The player's ID, or the Steam64 ID it derives from.
 				if sameDayZID(b.ID, dayzID) {
@@ -882,7 +905,7 @@ func (h *handlers) banFor(dayzID, guid string) *banView {
 	}
 	if guid != "" {
 		if st, err := os.Stat(h.bansPath()); err == nil {
-			data, _ := os.ReadFile(h.bansPath())
+			data, _ := util.ReadFile(h.bansPath())
 			bans, _ := parseBans(string(data))
 			for _, b := range bans {
 				if strings.EqualFold(strings.TrimSpace(b.ID), guid) {
@@ -914,7 +937,7 @@ func (h *handlers) bannedAccounts() map[string]bool {
 			out[b.DayZID] = true
 		}
 	}
-	if data, err := os.ReadFile(h.dayzBanPath()); err == nil {
+	if data, err := util.ReadFile(h.dayzBanPath()); err == nil {
 		for _, b := range parseDayZBans(string(data)) {
 			out[accountID(b.ID)] = true
 		}

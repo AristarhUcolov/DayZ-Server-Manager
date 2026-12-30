@@ -224,3 +224,21 @@ func TestServerTweaksKeepsForeignFolder(t *testing.T) {
 		t.Fatal("a folder the panel did not make was removed")
 	}
 }
+
+// The Mods page says what the panel's own mod works for, and it exists only
+// while there is something to do.
+func TestTweaksUses(t *testing.T) {
+	half := 0.5
+	cfg := &config.Manager{}
+	if got := TweaksUses(cfg); len(got) != 0 {
+		t.Errorf("nothing set up: %v", got)
+	}
+	cfg.VehicleTweaks = []config.VehicleTweak{{Classes: []string{"OffroadHatchback"}, Fuel: &config.FluidRange{Min: 1, Max: 1}}}
+	cfg.SpawnStats = &config.SpawnStats{Food: &half}
+	cfg.Arena = &config.Arena{Enabled: true}
+	cfg.Safe = &config.SafeZones{SpawnProtect: 10}
+	cfg.Admin = &config.AdminPanel{Enabled: true}
+	if got, want := strings.Join(TweaksUses(cfg), " "), "loadout arena vehicles safezones admin"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

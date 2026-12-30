@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -73,7 +72,7 @@ func (h *handlers) zonesGet(w http.ResponseWriter, r *http.Request) {
 		"map":     h.currentMap(),
 		"running": h.app.ServerIsRunning(),
 	}
-	if data, err := os.ReadFile(filepath.Join(md, "cfgeffectarea.json")); err == nil {
+	if data, err := util.ReadFile(filepath.Join(md, "cfgeffectarea.json")); err == nil {
 		data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 		if json.Valid(data) {
 			out["doc"] = json.RawMessage(data)
@@ -143,7 +142,7 @@ func (h *handlers) zonesGet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out["loot"] = loot
-	if data, err := os.ReadFile(filepath.Join(md, "cfglimitsdefinition.xml")); err == nil {
+	if data, err := util.ReadFile(filepath.Join(md, "cfglimitsdefinition.xml")); err == nil {
 		out["usage"] = bytes.Contains(data, []byte(`"`+zoneUsage+`"`))
 	}
 	writeJSON(w, out)
@@ -185,7 +184,7 @@ func refNames(refs []dztypes.NamedRef) []string {
 // every area named, a centre of three finite numbers and a radius above
 // zero, every safe position a pair.
 func (h *handlers) zonesSave(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -269,7 +268,7 @@ func checkEffectAreas(doc json.RawMessage) error {
 // many, {"add": [names]} / {"remove": [names]} give or take the
 // ContaminatedArea usage — in whichever types file holds each item.
 func (h *handlers) zonesLoot(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

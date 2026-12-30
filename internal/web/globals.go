@@ -60,7 +60,7 @@ func (h *handlers) globalsGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) globalsSave(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

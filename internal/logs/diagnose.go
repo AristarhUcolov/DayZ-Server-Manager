@@ -17,9 +17,10 @@ package logs
 import (
 	"bufio"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 // Severity of a finding. Fatal means the server cannot run with this.
@@ -126,7 +127,7 @@ var rules = []rule{
 // tailLines returns up to n lines from the end of a file, without loading the
 // whole thing — an RPT can be tens of megabytes.
 func tailLines(path string, n int, maxBytes int64) ([]string, error) {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return nil, err
 	}

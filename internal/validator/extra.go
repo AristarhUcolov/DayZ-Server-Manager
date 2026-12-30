@@ -39,6 +39,9 @@ type Options struct {
 	RConPort    int
 	WorldSize   float64 // map edge in metres; 0 = unknown
 	Linux       bool    // enforce the Linux server's lower-case mod rule
+	// Classes gives the lookup of every class the game and the mods describe
+	// (nil: not known). Asked for only when something needs it.
+	Classes func() func(class string) bool `json:"-"`
 }
 
 func (o Options) missionDir() string {
@@ -86,75 +89,10 @@ func jsonFiles(o Options) []string {
 	return out
 }
 
-// lenientJSON strips // and /* */ comments and trailing commas — the two
-// things people add by hand that DayZ's strict JSON loader rejects.
-func lenientJSON(src []byte) []byte {
-	var b bytes.Buffer
-	inStr, esc := false, false
-	for i := 0; i < len(src); i++ {
-		c := src[i]
-		if inStr {
-			b.WriteByte(c)
-			switch {
-			case esc:
-				esc = false
-			case c == '\\':
-				esc = true
-			case c == '"':
-				inStr = false
-			}
-			continue
-		}
-		if c == '"' {
-			inStr = true
-			b.WriteByte(c)
-			continue
-		}
-		if c == '/' && i+1 < len(src) && src[i+1] == '/' {
-			for i < len(src) && src[i] != '\n' {
-				i++
-			}
-			if i < len(src) {
-				b.WriteByte('\n')
-			}
-			continue
-		}
-		if c == '/' && i+1 < len(src) && src[i+1] == '*' {
-			i += 2
-			for i+1 < len(src) && !(src[i] == '*' && src[i+1] == '/') {
-				if src[i] == '\n' {
-					b.WriteByte('\n')
-				}
-				i++
-			}
-			i++ // skip '/'
-			continue
-		}
-		if c == ',' {
-			j := i + 1
-			for j < len(src) && (src[j] == ' ' || src[j] == '\t' || src[j] == '\r' || src[j] == '\n') {
-				j++
-			}
-			if j < len(src) && (src[j] == '}' || src[j] == ']') {
-				continue // trailing comma
-			}
-		}
-		b.WriteByte(c)
-	}
-	return b.Bytes()
-}
-
-func lineOf(data []byte, offset int64) int {
-	if offset > int64(len(data)) {
-		offset = int64(len(data))
-	}
-	return bytes.Count(data[:offset], []byte{'\n'}) + 1
-}
-
 func checkJSON(o Options) []Issue {
 	var out []Issue
 	for _, p := range jsonFiles(o) {
-		data, err := os.ReadFile(p)
+		data, err := util.ReadFile(p)
 		if err != nil || len(bytes.TrimSpace(data)) == 0 {
 			continue
 		}
@@ -170,9 +108,9 @@ func checkJSON(o Options) []Issue {
 		is := Issue{File: p, Severity: SevError, Code: "json.syntax",
 			Message: "invalid JSON: " + err.Error() + " — DayZ (or the mod) will fail to load this file", Args: A("err", err)}
 		if se, ok := err.(*json.SyntaxError); ok {
-			is.Line = lineOf(data, se.Offset)
+			is.Line = util.LineAt(data, se.Offset)
 		}
-		if json.Valid(lenientJSON(data)) {
+		if json.Valid(util.LenientJSON(data)) {
 			is.Fix = "json.syntax"
 			is.Message = "invalid JSON (comments or a trailing comma): " + err.Error()
 			is.Key = "json.lenient"
@@ -185,7 +123,7 @@ func checkJSON(o Options) []Issue {
 func fixJSON(o Options) ([]Fixed, error) {
 	var done []Fixed
 	for _, p := range jsonFiles(o) {
-		data, err := os.ReadFile(p)
+		data, err := util.ReadFile(p)
 		if err != nil || isUTF16(data) {
 			continue
 		}
@@ -193,7 +131,7 @@ func fixJSON(o Options) ([]Fixed, error) {
 		if json.Valid(clean) {
 			continue
 		}
-		fixed := lenientJSON(clean)
+		fixed := util.LenientJSON(clean)
 		if !json.Valid(fixed) {
 			continue
 		}
@@ -255,7 +193,7 @@ func configFiles(o Options) []string {
 func checkEncoding(o Options) []Issue {
 	var out []Issue
 	for _, p := range configFiles(o) {
-		f, err := os.Open(p)
+		f, err := util.Open(p)
 		if err != nil {
 			continue
 		}
@@ -273,7 +211,7 @@ func checkEncoding(o Options) []Issue {
 func fixEncoding(o Options) ([]Fixed, error) {
 	var done []Fixed
 	for _, p := range configFiles(o) {
-		data, err := os.ReadFile(p)
+		data, err := util.ReadFile(p)
 		if err != nil || !isUTF16(data) {
 			continue
 		}
@@ -334,7 +272,7 @@ func escapeBareAmps(s string) (string, int) {
 func fixXMLAmps(files []string) ([]Fixed, error) {
 	var done []Fixed
 	for _, p := range files {
-		data, err := os.ReadFile(p)
+		data, err := util.ReadFile(p)
 		if err != nil {
 			continue
 		}
@@ -423,7 +361,7 @@ func checkJobSystem(o Options) []Issue {
 	}
 	path := filepath.Join(o.ServerDir, "dayzsetting.xml")
 	maxCores, reserved := 2, 1
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return nil
 	}
@@ -452,7 +390,7 @@ func checkServerCfg(o Options) []Issue {
 		return nil
 	}
 	path := filepath.Join(o.ServerDir, o.ServerCfg)
-	raw, err := os.ReadFile(path)
+	raw, err := util.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -541,7 +479,7 @@ func fixServerCfgSemicolons(o Options) ([]Fixed, error) {
 		return nil, nil
 	}
 	path := filepath.Join(o.ServerDir, o.ServerCfg)
-	raw, err := os.ReadFile(path)
+	raw, err := util.ReadFile(path)
 	if err != nil {
 		return nil, nil
 	}
@@ -581,7 +519,7 @@ func checkInitC(o Options) []Issue {
 		return nil
 	}
 	path := filepath.Join(md, "init.c")
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -643,11 +581,13 @@ func (o Options) activeMods() []string {
 	return append(append([]string(nil), o.Mods...), o.ServerMods...)
 }
 
+// modDir is where a mod of the list lies; a linked one is followed, or its
+// files would not be read.
 func (o Options) modDir(name string) string {
-	if filepath.IsAbs(name) {
-		return name
+	if !filepath.IsAbs(name) {
+		name = filepath.Join(o.ServerDir, name)
 	}
-	return filepath.Join(o.ServerDir, name)
+	return mods.RealDir(name)
 }
 
 func checkMods(o Options) []Issue {
@@ -719,12 +659,8 @@ func firstN(s []string, n int) []string {
 }
 
 func modKeyNames(dir string) []string {
-	root := dir
-	if r, err := filepath.EvalSymlinks(dir); err == nil {
-		root = r
-	}
 	var out []string
-	_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+	_ = filepath.Walk(mods.RealDir(dir), func(p string, info os.FileInfo, err error) error {
 		if err == nil && info != nil && !info.IsDir() && strings.EqualFold(filepath.Ext(p), ".bikey") {
 			out = append(out, info.Name())
 		}
@@ -796,7 +732,7 @@ func fixCEMissing(o Options) ([]Fixed, error) {
 		return nil, nil
 	}
 	eco := filepath.Join(md, "cfgeconomycore.xml")
-	data, err := os.ReadFile(eco)
+	data, err := util.ReadFile(eco)
 	if err != nil {
 		return nil, nil
 	}
@@ -908,7 +844,7 @@ func fixCETypes(o Options) ([]Fixed, error) {
 		return nil, nil
 	}
 	eco := filepath.Join(md, "cfgeconomycore.xml")
-	data, err := os.ReadFile(eco)
+	data, err := util.ReadFile(eco)
 	if err != nil {
 		return nil, nil
 	}
@@ -1059,7 +995,7 @@ var reGlobalVar = regexp.MustCompile(`(?m)^[ \t]*<var\s+name="([^"]+)"[^>]*/>[ \
 
 func checkGlobals(missionDir string) []Issue {
 	path := filepath.Join(missionDir, "db", "globals.xml")
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -1097,7 +1033,7 @@ func fixGlobals(o Options) ([]Fixed, error) {
 		return nil, nil
 	}
 	path := filepath.Join(md, "db", "globals.xml")
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, nil
 	}
@@ -1280,9 +1216,5 @@ func maskXMLComments(s string) string {
 }
 
 func writeAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return util.WriteFile(path, data, 0o644)
 }

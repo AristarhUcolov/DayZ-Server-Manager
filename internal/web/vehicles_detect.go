@@ -361,10 +361,10 @@ func vehicleTypeBlock(name, model string) string {
 // event modelled on a vanilla car event (its settings and spawn spots), the
 // <type> entries and the parts — all in dzm_vehicles.
 func (h *handlers) vehiclesSetup(w http.ResponseWriter, r *http.Request) {
-	if !h.requireStopped(w) {
+	if !h.requireEdit(w) {
 		return
 	}
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -422,7 +422,7 @@ func (h *handlers) vehiclesSetup(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if e := doc.Find(req.CopyFrom); e != nil {
-			data, _ := os.ReadFile(f.Path)
+			data, _ := util.ReadFile(f.Path)
 			if b, ok := dztypes.EventBlock(string(data), e.Name); ok {
 				modelSrc, modelBlock, modelEv = f.Path, b, *e
 			}
@@ -451,7 +451,7 @@ func (h *handlers) vehiclesSetup(w http.ResponseWriter, r *http.Request) {
 		firstChild = modelEv.Children.Child[0].Type
 	}
 	for _, f := range missionEcoFiles(missionDir, "types") {
-		data, err := os.ReadFile(f.Path)
+		data, err := util.ReadFile(f.Path)
 		if err != nil {
 			continue
 		}

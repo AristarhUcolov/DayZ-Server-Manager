@@ -20,7 +20,7 @@
    ],
    "tips": [
     "Dacă folosiți panoul doar pe acest PC, nu aveți nevoie de parolă. Ca să-l deschideți de pe telefon sau din alt loc, setați mai întâi autentificarea în panou — la configurarea inițială sau în Setări → Autentificare în panou.",
-    "Aproape toate editoarele refuză să salveze cât timp serverul rulează — DayZ își blochează propriile fișiere. Oprește serverul; panoul îți spune când acesta este motivul.",
+    "Setările pot fi salvate oricând. Cât timp serverul rulează, o modificare este păstrată imediat și se aplică la următoarea repornire; bara de sus arată ce așteaptă și poate reporni serverul cu avertizarea jucătorilor. Pentru a bloca paginile cât timp serverul rulează, ca în versiunile anterioare, folosiți Setări → General.",
     "Când calculatorul intră în repaus, serverul DayZ și panoul se opresc odată cu el — pare că managerul s-a închis singur. Cât timp rulează un server, managerul ține calculatorul treaz (Setări → General → Țineți calculatorul treaz); pe un server închiriat, închideți fereastra la distanță în loc să vă deconectați."
    ]
   },
@@ -45,7 +45,7 @@
    "tips": [
     "Înainte de fiecare actualizare panoul pune deoparte serverDZ.cfg, misiunile și celelalte configurații. Fiecare fișier editat revine; noua versiune Bohemia așteaptă alături — compar-o și preia-o dacă vrei schimbările.",
     "Aștepți un patch mare? Alege Anunță-mă: când apare, actualizează întâi modurile și fișierele misiunii, apoi serverul.",
-    "Servere → Adaugă un server → Descarcă cu SteamCMD face un server curat într-un folder nou, pe porturi libere, direct în panou."
+    "Servere → Adăugați un server → Descarcă cu SteamCMD face un server curat într-un folder nou, pe porturi libere, direct în panou."
    ]
   },
   {
@@ -63,7 +63,7 @@
     },
     {
      "title": "Activează-l pentru pornire",
-     "body": "A instala nu înseamnă a încărca. Comutatorul Moduri de pe un rând adaugă modul la -mod. Folosește comutatorul Partea serverului doar pentru moduri pe care clienții NU trebuie să le aibă (unelte de administrare)."
+     "body": "A instala nu înseamnă a încărca: doar modurile pornite ajung în -mod. Comutatorul „Pornit” din rând le face pe amândouă: instalează modul dacă nu există încă și îl pornește. Folosiți comutatorul „De server” doar pentru modurile pe care clienții NU trebuie să le aibă (instrumente de administrare)."
     },
     {
      "title": "Atenție la ordinea de încărcare",
@@ -71,7 +71,7 @@
     }
    ],
    "tips": [
-    "Actualizarea copiază fișierele mai noi din sursa modurilor pe server. Activați Actualizează modurile la fiecare repornire în Setări ca să rămână sincronizate automat.",
+    "Banda din partea de sus a paginii arată verificarea automată: când a căutat ultima dată versiuni noi, ce a găsit și ce nu a mers. Când este pornită, panoul descarcă noua versiune în timp ce se joacă, avertizează jucătorii și repornește serverul. Se configurează în Setări → General.",
     "La dezinstalare, .bikey-ul se șterge doar dacă niciun alt mod instalat nu folosește aceeași cheie: cheile comune (Expansion) rămân la locul lor.",
     "Dacă un mod aduce pradă, apasă Adaugă loot din mod pe rândul lui: managerul găsește types.xml-ul modului și îl înregistrează pentru tine.",
     "Pe Linux serverul încarcă doar modurile ale căror foldere și fișiere sunt cu litere mici. Managerul le redenumește la instalare și actualizare, iar pagina Moduri semnalează ce a rămas cu litere mari.",
@@ -102,6 +102,7 @@
    ],
    "tips": [
     "Ține-ți obiectele proprii într-un fișier de types separat, în loc să modifici types.xml original: managerul îl înregistrează în cfgeconomycore.xml, iar o actualizare a jocului nu îl poate suprascrie.",
+    "Butonul „Noutăți în DayZ” arată ce a apărut în joc de când a fost creat types.xml-ul dvs. și obiectele de pe alte hărți. Bifați ce doriți: panoul adaugă fiecare obiect cu accesoriile lui și fiecare vehicul cu locurile lui pe hartă.",
     "Rulează validatorul după orice editare în masă. Corectarea lui automată adaugă numele usage/value/tag necunoscute în cfglimitsdefinition.xml, exact ceea ce face prada modată să înceapă să apară."
    ]
   },
@@ -149,7 +150,7 @@
    ],
    "tips": [
     "healthMin/healthMax sunt fracțiuni de sănătate: 1.0 e impecabil, 0.0 e distrus. Ține totul impecabil ca spawnurile noi să nu apară în haine uzate.",
-    "Echipamentul se salvează cu serverul oprit, ca orice modificare de config — pornește serverul din nou după aceea.",
+    "Echipamentul poate fi schimbat cât timp serverul rulează; jucătorii îl primesc după următoarea repornire.",
     "O actualizare a serverului DayZ înlocuiește cfggameplay.json și uită echipamentele dvs. Managerul le înregistrează din nou și reactivează comutatorul înainte de pornirea următoare — iar pagina arată orice fișier neconectat.",
     "O armă cu încărcător apare încărcată, cu un cartuș pe țeavă — nimeni nu trebuie să apese R; butonul Încarcă face asta dintr-un clic. Baioneta și amortizorul se exclud, iar o lanternă de armă are nevoie de un mâner cu șină: editorul avertizează și propune corectarea.",
     "Personaj nou, în partea de sus a paginii, stabilește cum începe fiecare personaj nou — sătul, fără sete și încălzit, dacă vrei. Panoul aplică asta cu propriul mod de server; jucătorii nu descarcă nimic."
@@ -170,12 +171,12 @@
     },
     {
      "title": "Anunțuri și programare",
-     "body": "Anunțurile programate pornesc la o oră din zi; cele pe interval se repetă la fiecare N minute. Ambele trec prin RCon, deci parola trebuie să funcționeze."
+     "body": "Mesajele serverului → De la panou: un bun venit pentru cine intră, mesaje la ore fixe și la câteva minute. Ele pleacă prin RCon, deci parola trebuie să fie activă."
     }
    ],
    "tips": [
     "Avertismentele de repornire folosesc tot RCon. Fără parolă repornirea are loc oricum — jucătorii pur și simplu nu văd numărătoarea inversă.",
-    "Secțiunea Jucători construiește un istoric din jurnalul admin: nume, ID-uri de jucători, timp de joc, ucideri. Are nevoie de parametrul de pornire -adminlog (pagina Server → Parametri de pornire).",
+    "Secțiunea Jucători construiește un istoric din jurnalul admin: nume, ID-uri de jucători, timp de joc, ucideri. Are nevoie de parametrul de pornire -adminlog (pagina Server → Parametri de lansare).",
     "Setări → Comportament la repornire poate da kick tuturor cu un anumit timp înainte de repornire și poate bloca serverul ca nimeni să nu reintre în ultimul minut. Personajele se salvează la deconectare, deci nu se pierde nimic.",
     "Pagina Chat păstrează o arhivă pentru fiecare zi — inclusiv mesajele trimise din panou și anunțurile programate — cu căutare și descărcare în .txt. Durata de păstrare se setează tot acolo.",
     "În Jucători → Online acum poți scrie tuturor, da afară pe toți (de exemplu, înainte de mentenanță) și bloca intrarea până la următoarea repornire. Profilul unui jucător arată alte conturi văzute de la același IP și ce a construit sau distrus."
@@ -184,25 +185,52 @@
   {
    "id": "messages",
    "title": "Mesajele serverului",
-   "intro": "db/messages.xml este sistemul propriu de mesaje al DayZ: un mesaj de bun venit după intrare, mementouri pe cronometru și numărătoarea care oprește serverul pentru o repornire. Pagina Mesajele serverului îl editează fără XML.",
+   "intro": "Ce citesc jucătorii în joc: un bun venit, mementouri, numărătoarea inversă până la repornire. Pagina are două file pentru că există două căi: panoul trimite singur mesaje prin RCon, iar DayZ le arată pe cele din propriul fișier, db/messages.xml.",
    "steps": [
     {
      "title": "Întâmpină jucătorii",
-     "body": "Scrie ce citește jucătorul după intrare — imediat sau câteva minute mai târziu. Mai multe mesaje de bun venit apar unul după altul."
+     "body": "De la panou → Când intră un jucător: îl vede doar acel jucător, la un minut sau mai mult după ce apare în lume. Inserați o valoare precum {player}, {online} sau {restartIn}; previzualizarea arată textul așa cum ar ajunge acum."
     },
     {
      "title": "Mementouri pe cronometru",
-     "body": "Reguli, linkul de Discord, un eveniment: un memento se repetă la fiecare N minute cât timp rulează serverul."
+     "body": "„La ore fixe” și „La câteva minute”: regulile, linkul de Discord, un eveniment diseară. Se salvează pe măsură ce scrieți și funcționează imediat, fără repornire."
     },
     {
      "title": "Numărătoarea până la repornire",
-     "body": "Pornește-o și setează minutele: DayZ avertizează jucătorii și oprește serverul la final. Panoul știe că oprirea e o repornire, pornește serverul din nou și nu o socotește drept cădere."
+     "body": "În fila messages.xml, porniți-l și stabiliți minutele: jucătorii sunt avertizați, iar la final serverul se oprește. Panoul știe că această oprire este o repornire, pornește din nou serverul și nu o socotește cădere."
     }
    ],
    "tips": [
-    "Aceste mesaje nu au nevoie de RCon: DayZ le arată singur.",
+    "Serverul Linux al DayZ 1.30 citește messages.xml, dar nu le arată nimic jucătorilor: este o eroare a jocului. Acolo panoul trimite singur aceste mesaje prin RCon.",
     "Avansat arată un ciclu de repornire pe o axă a timpului, fiecare mesaj cu toate setările și fișierul ca XML — cu comentarii păstrate.",
-    "Anunțurile panoului însuși (RCon), mai jos pe această pagină, sunt cealaltă cale: la o oră din zi sau la fiecare câteva minute, cât timp serverul rulează."
+    "Un mesaj a cărui valoare nu este cunoscută în acel moment (de exemplu, nu este planificat niciun wipe) este omis, nu trimis cu un gol."
+   ]
+  },
+  {
+   "id": "restarts",
+   "title": "Reporniri și wipe-uri",
+   "intro": "DayZ își citește fișierele doar la pornire, așa că majoritatea modificărilor așteaptă o repornire. Panoul repornește serverul după un program, îi avertizează mai întâi pe jucători și aplică ce era în așteptare: setări, moduri, altă hartă, un wipe.",
+   "steps": [
+    {
+     "title": "Stabiliți programul",
+     "body": "Setări → Reporniri și programare: la câteva ore sau la ore fixe, în zilele săptămânii pe care le alegeți. Tot acolo stabiliți când sunt avertizați jucătorii și ce citesc."
+    },
+    {
+     "title": "Amânați o repornire sau anulați-o",
+     "body": "Cât timp rulează o numărătoare inversă, bara de sus o arată. Butonul ei mută repornirea cu 5 minute până la 2 ore sau o anulează, iar jucătorii sunt anunțați."
+    },
+    {
+     "title": "Planificați wipe-urile",
+     "body": "Wipe: la următoarea repornire, după o numărătoare inversă sau imediat; ori de la sine, de exemplu în prima joi a fiecărei luni. Resetați totul sau doar lumea, ca jucătorii să-și păstreze personajele. Numărătoarea inversă îi anunță pe jucători că vine un wipe."
+    },
+    {
+     "title": "Treceți de la o configurație întreagă la alta",
+     "body": "Un profil de configurare este un set complet de setări cu un nume: mai multă pradă în weekend, un eveniment special. Eticheta de lângă numele serverului arată care este folosit și trece la altul, la următoarea repornire sau imediat. Le poate schimba și un program."
+    }
+   ],
+   "tips": [
+    "După un wipe, lumea veche este doar pusă deoparte: Wipe → Ștergeri anterioare o readuce, cu serverul oprit. Dumneavoastră decideți câte lumi vechi se păstrează.",
+    "După o cădere, panoul pornește din nou serverul, dar un wipe planificat nu are loc atunci: așteaptă o repornire adevărată."
    ]
   },
   {
@@ -229,6 +257,29 @@
    ]
   },
   {
+   "id": "holidays",
+   "title": "Sărbători",
+   "intro": "DayZ are tot anul în fișierele sale brazi de Crăciun, săniile lui Moș Crăciun, ouă de Paște, focuri și capete de dovleac, doar că sunt oprite. Panoul le pornește pentru sărbătoare și apoi pune totul la loc. Nu este nevoie de niciun mod.",
+   "steps": [
+    {
+     "title": "Porniți o sărbătoare",
+     "body": "Pe pagina „Sărbători” apăsați „Pornită” lângă Anul Nou, Halloween sau alta. „Arată ce aduce” enumeră totul, cu numărul de locuri de pe harta dumneavoastră."
+    },
+    {
+     "title": "Sau lăsați-o să vină în fiecare an",
+     "body": "Alegeți „În fiecare an” și stabiliți zilele. Sărbătoarea începe și se termină singură, cu o repornire a serverului în acele zile."
+    },
+    {
+     "title": "Alegeți ce apare",
+     "body": "Opriți părțile pe care nu le doriți și stabiliți câte lucruri sunt pe hartă. Ziua de naștere a serverului funcționează la fel, într-o zi aleasă de dumneavoastră: cadouri, lucruri de petrecere și artificii."
+    }
+   ],
+   "tips": [
+    "Panoul ține minte fiecare număr pe care îl schimbă și îl pune la loc pe cel vechi. Un număr schimbat de dumneavoastră în timpul sărbătorii rămâne așa cum l-ați pus.",
+    "Pe o hartă fără locuri pentru brazi de Crăciun, panoul alege câteva în mijlocul orașelor. „Puncte de evenimente” arată unde se află."
+   ]
+  },
+  {
    "id": "maps",
    "title": "Hărți, evenimente și vehicule",
    "intro": "Tot ce se întâmplă pe hartă stă în folderul misiunii. Aceste pagini îl citesc direct: relieful, nivelurile de loot, clădirile și zonele contaminate sunt desenate din propriile fișiere ale misiunii, deci harta se potrivește cu serverul — inclusiv hărțile modate.",
@@ -248,8 +299,31 @@
    ],
    "tips": [
     "Nu este inclusă nicio imagine de hartă — straturile vin din fișierele misiunii. Pentru o hartă ca o fotografie, încărcați propria imagine văzută de sus în setările hărții.",
-    "Ca celelalte editoare, aceste pagini salvează doar cu serverul oprit.",
+    "Ce modificați pe aceste pagini cât timp serverul rulează se aplică la următoarea repornire.",
     "Fiecare hartă are o riglă (măsoară distanțe, copiază coordonate) și marcaje de admin — notițe precum baza unui clan sau un comerciant, pe care fiecare admin al serverului le vede pe fiecare hartă. Harta termică adaugă construcții, raiduri și ascunzători din jurnalul admin; harta live arată pe unde a umblat fiecare jucător."
+   ]
+  },
+  {
+   "id": "objects",
+   "title": "Obiecte proprii",
+   "intro": "O tabără de negustori, un pod, o bază militară întreagă: jocul poate așeza clădiri și lucruri pe care harta standard nu le are. Le citește din fișiere aflate în dosarul misiunii, iar jucătorii nu descarcă nimic.",
+   "steps": [
+    {
+     "title": "Construiți un loc sau luați unul gata făcut",
+     "body": "DayZ Editor, un mod gratuit din Workshop, vă permite să construiți direct în lumea jocului. Panoul citește proiectele lui, hărțile Expansion, listele .json ale jocului și rândurile SpawnObject din init.c."
+    },
+    {
+     "title": "Adăugați-l pe server",
+     "body": "Obiecte proprii → Adaugă obiecte: trageți fișierele sau lipiți rândurile. Panoul le convertește, le pune în lista jocului din cfggameplay.json și spune ce a trebuit lăsat deoparte."
+    },
+    {
+     "title": "Verificați-l pe hartă",
+     "body": "Fiecare obiect este un punct pe hartă. Cele roșii au o problemă: o clasă necunoscută, un loc în afara hărții, o repetare. Porniți și opriți fișiere întregi sau scoateți obiecte unul câte unul; următoarea repornire aplică modificarea."
+    }
+   ],
+   "tips": [
+    "Clădirile care vin dintr-un mod apar doar cât timp acel mod este pornit.",
+    "Stratul „Obiecte proprii” le arată și pe celelalte hărți: util pentru a așeza puncte de evenimente și zone în jurul unui loc nou."
    ]
   },
   {
@@ -271,7 +345,7 @@
     }
    ],
    "tips": [
-    "Ștergerea elimină starea salvată a lumii: jucători, vehicule, baze. Tabelele de pradă și configurațiile rămân neatinse. Folderele sunt mai întâi mutate deoparte, așa că o ștergere din greșeală poate fi recuperată manual.",
+    "Un wipe îndepărtează doar lumea salvată: jucători, vehicule, baze; tabelele de pradă și setările rămân. Lumea veche este pusă deoparte și poate fi readusă: vedeți „Reporniri și wipe-uri”.",
     "Watchdogul repornește serverul dacă acesta se închide singur. După trei căderi în cinci minute se oprește și afișează un banner: o buclă de căderi are nevoie de un om, nu de încă o repornire.",
     "Setări → General → Pornire automată pornește managerul odată cu computerul, iar fiecare server poate porni odată cu managerul — după o pană de curent totul revine singur.",
     "Dacă managerul se închide pe neașteptate, paznicul îl repornește în zona de notificare (de cel mult trei ori în 15 minute), iar panoul de bord o spune — cu înregistrarea blocării din Windows, dacă există. Se dezactivează în Setări → General."
@@ -297,7 +371,7 @@
    ],
    "tips": [
     "Placa de validitate rulează validatorul complet, care pe o misiune mare durează o clipă — se completează la o secundă-două după celelalte.",
-    "Restaurarea unui backup necesită serverul oprit, ca orice modificare de config."
+    "Un singur fișier poate fi readus oricând; un server pornit îl preia la următoarea repornire. Pentru a restaura o copie întreagă (.zip), serverul trebuie oprit."
    ]
   },
   {
@@ -329,12 +403,12 @@
   },
   {
    "id": "presets",
-   "title": "Economia prăzii și preseturi",
+   "title": "Economia de loot și preseturi",
    "intro": "Pe lângă editarea articolelor unul câte unul, trei instrumente modelează prada în masă: un panou care arată ce generează harta, scalarea întregului fișier dintr-un clic și preseturi reutilizabile pe care le legi de articole după nume.",
    "steps": [
     {
      "title": "Vezi forma prăzii tale",
-     "body": "Deschide Economia prăzii pentru a totaliza nominal și min ale fiecărui articol și a le împărți pe categorie, nivel și utilizare — cel mai rapid mod de a observa o hartă înecată într-un lucru și lipsită de altul."
+     "body": "Deschide Economia de loot pentru a totaliza nominal și min ale fiecărui articol și a le împărți pe categorie, nivel și utilizare — cel mai rapid mod de a observa o hartă înecată într-un lucru și lipsită de altul."
     },
     {
      "title": "Scalează dintr-un clic",
@@ -346,7 +420,7 @@
     }
    ],
    "tips": [
-    "Scalarea și preseturile scriu fișiere ale misiunii, deci serverul trebuie oprit pentru a le salva."
+    "Scalarea și presetările scriu amândouă în fișierele misiunii. Un server pornit preia noile numere la următoarea repornire."
    ]
   },
   {
@@ -356,7 +430,7 @@
    "steps": [
     {
      "title": "Alege un stil",
-     "body": "Globale → Vizual: un clic pe Vanilla, PvE liniștit, PvP rapid sau Hardcore setează deodată infectații, animalele, starea prăzii, curățarea cadavrelor și cronometrele de intrare — și arată ce se schimbă înainte de salvare."
+     "body": "Globale → Vizual: un clic pe Vanilla, PvE relaxat, PvP rapid sau Hardcore setează deodată infectații, animalele, starea prăzii, curățarea cadavrelor și cronometrele de intrare — și arată ce se schimbă înainte de salvare."
     },
     {
      "title": "Ajustează",
@@ -368,7 +442,7 @@
     }
    ],
    "tips": [
-    "Salvarea cere serverul oprit; vechea versiune a fișierului merge întâi în Istoric.",
+    "Un server pornit preia valorile salvate la următoarea repornire; vechea versiune a fișierului ajunge mai întâi în Istoric.",
     "O actualizare DayZ poate aduce setări noi în cfggameplay.json: panoul le oferă doar pe cele citite de build-ul serverului tău.",
     "Pagina Server arată la fel, în imagini, setările din serverDZ.cfg."
    ]
@@ -415,8 +489,33 @@
     }
    ],
    "tips": [
-    "Fără jurnal admin nu există jucători: istoricul are nevoie de parametrul de pornire -adminlog (pagina Server → Parametri de pornire).",
-    "Banuri → „Banați după ID” banează pe cineva care nu este pe server: lipiți Steam64 ID din linkul profilului său Steam, ID-ul jucătorului din jurnalul admin, un GUID BattlEye sau o adresă IP."
+    "Fără jurnal admin nu există jucători: istoricul are nevoie de parametrul de pornire -adminlog (pagina Server → Parametri de lansare).",
+    "Banuri → „Banați după ID” banează pe cineva care nu este pe server: lipiți Steam64 ID din linkul profilului său Steam, ID-ul jucătorului din jurnalul admin, un GUID BattlEye sau o adresă IP.",
+    "Fila „Prioritate la coadă” îi pune pe jucătorii aleși în fața cozii la un server plin, definitiv sau până la o dată. Nu le păstrează niciun loc liber.",
+    "Jucătorii vă pot scrie din joc: #toadmin și textul, în chat. Mesajul ajunge în fila „Mesaje”, în pagina „Panou” și, dacă îl porniți, în Discord."
+   ]
+  },
+  {
+   "id": "admin",
+   "title": "Panou de admin",
+   "intro": "Vedeți și conduceți jocul în desfășurare: unde este fiecare, ce are la el, vehiculele, ora și vremea. Panoul face asta prin propriul mic mod de server — jucătorii nu descarcă nimic.",
+   "steps": [
+    {
+     "title": "Activați-l",
+     "body": "Deschideți Panou de admin, apăsați Activează și reporniți serverul. Pagina se conectează imediat ce harta este încărcată."
+    },
+    {
+     "title": "Ajutați sau opriți un jucător",
+     "body": "Faceți clic pe un jucător pe hartă sau în listă: vindecați, teleportați, dați un obiect sau un echipament, imobilizați, priviți inventarul. Bifați mai mulți ca să o faceți pentru toți deodată."
+    },
+    {
+     "title": "Comenzi în chatul jocului",
+     "body": "Numiți adminii după Steam ID. Ei scriu /heal, /tp sau /car în chatul obișnuit, iar /help le arată pe toate. Nimeni altcineva nu primește răspuns."
+    }
+   ],
+   "tips": [
+    "„Fereastră separată” lasă doar această pagină: deschideți-o în browserul din Steam Overlay (Shift+Tab) și aveți panoul în joc.",
+    "Tot ce s-a făcut este scris în Jurnal: cine, când și cui."
    ]
   },
   {
@@ -450,7 +549,7 @@
    "steps": [
     {
      "title": "Creați un webhook",
-     "body": "În Discord: setările canalului → Integrări → Webhookuri → Webhook nou → Copiază URL-ul webhookului. Lipiți-l în Setări → Discord, activați notificările și apăsați „Trimiteți mesaj de test”."
+     "body": "În Discord: setările canalului → Integrări → Webhookuri → Webhook nou → Copiază URL-ul webhookului. Lipiți-l în Setări → Discord, activați notificările și apăsați „Trimite mesaj de test”."
     },
     {
      "title": "Alegeți ce se publică",
@@ -528,7 +627,7 @@
   "settings.adminlog": "Activează -adminlog, care scrie fișierul .ADM. Pagina Jucători și lista de eliminări se construiesc din el și rămân goale fără acesta.",
   "validator.autofix": "Repară tot ce are o reparare sigură, cu o copie de rezervă a fiecărui fișier atins: înregistrează fișierele types pe care DayZ nu le încarcă, adaugă în cfglimitsdefinition.xml numele usage/value/tag/category necunoscute și elimină ce a intrat de două ori fără a schimba ce folosește jocul — un fișier înregistrat de două ori, o copie a unui fișier types, un obiect, eveniment sau preset repetat cuvânt cu cuvânt, puncte de spawn și setări repetate; un obiect de două ori într-un fișier types devine singura intrare pe care o folosește DayZ. Un fișier ulterior care schimbă un obiect sau un eveniment este o suprascriere (așa schimbă modurile loot-ul) și rămâne. Problemele care cer decizia ta sunt doar semnalate.",
   "validator.severity": "Erorile strică ceva acum. Avertismentele sunt tolerate de DayZ, dar de obicei înseamnă că configurația nu face ce ai vrut.",
-  "wipe": "Șterge starea salvată a lumii: jucători, vehicule, baze. Tabelele de pradă și configurațiile rămân neatinse. Folderele sunt mutate deoparte, nu șterse, așa că o greșeală poate fi anulată manual.",
+  "wipe": "Pornește serverul cu o lume nouă. „Tot” ia și personajele; „Doar lumea” le lasă jucătorilor personajele și ce au la ei. Tabelele de pradă și setările nu sunt atinse, iar lumea veche este pusă deoparte, ca să poată fi readusă.",
   "events.nominal": "Câte evenimente de acest tip menține serverul simultan. Vehiculele, prăbușirile de elicopter, turmele de animale și grupurile de infectați sunt toate evenimente.",
   "events.minmax": "min și max limitează mărimea grupului la o apariție. max=0 înseamnă nelimitat: de aceea evenimentele ambientale originale au min=100 max=0.",
   "events.children": "Clasele de obiecte pe care le generează acest eveniment, cu propriile intervale de pradă. Editarea lor manuală este rostul editorului Mission DB.",
@@ -553,7 +652,7 @@
   "attach.damage": "Starea în care apare obiectul, de la 0.0 (impecabil) la 1.0 (distrus). Lasă ambele goale pentru a păstra valoarea implicită DayZ.",
   "attach.tags": "Restrânge unde se aplică intrarea, de ex. floor sau shelves. Separate prin virgulă. Majoritatea nu au nevoie de niciuna.",
   "diag": "Potrivire de tipare în cel mai recent RPT și în jurnalul managerului. Recunoaște puținele defecțiuni care chiar opresc un server DayZ; restul cere în continuare jurnalul brut, deci un rezultat gol nu este un certificat de sănătate.",
-  "wipe.undo": "O ștergere mută folderele lumii în .dayz-manager/wipes/<marcaj de timp>/ în loc să le elimine, rămânând reversibilă — până când serverul reconstruiește starea, pentru că atunci readucerea lumii vechi ar îngropa-o pe cea nouă.",
+  "wipe.undo": "Un wipe mută dosarele lumii în .dayz-manager/wipes/<data>/ în loc să le șteargă. Pentru a readuce o lume, opriți serverul; lumea de acum este pusă mai întâi deoparte, deci nu se pierde nimic în niciun caz.",
   "diag.mod_missing.title": "Un mod din -mod lipsește de pe server",
   "diag.mod_missing.detail": "DayZ nu a putut deschide {subject}. Modul este în parametrii de pornire, dar folderul lui lipsește sau este incomplet — instalează-l sau resincronizează-l în pagina Moduri și pornește din nou.",
   "diag.mod_missing_generic.title": "Lipsește un fișier de care serverul are nevoie",
@@ -608,7 +707,9 @@
   "server.logFile": "Fișierul din folderul de profil în care serverul scrie ieșirea consolei (de exemplu server_console.log). Gol: nu se scrie.",
   "server.motd": "Mesajul zilei: aceste rânduri apar pe rând în chat, la motdInterval secunde distanță, după ce intră un jucător. Pentru mementouri și numărătoarea de repornire folosește pagina Mesajele serverului (messages.xml).",
   "srvupd": "SteamCMD descarcă serverul DayZ (aplicația Steam 223350, cel experimental 1042420) în folderul acestui server. Înainte de o actualizare, panoul pune deoparte fișierele tale — serverDZ.cfg, dayzsetting.xml, listele de ban și albă, configurațiile battleye și toate fișierele misiunilor în afară de salvarea lumii — iar după pune la loc fiecare fișier pe care îl editaseși; noua versiune Bohemia rămâne alături pentru comparare și preluare. Fișierele needitate primesc noua versiune. Serverul trebuie să fie oprit în timpul actualizării.",
-  "srvupd.mode": "Când Bohemia lansează un patch mare, fișierele misiunii și modurile trebuie adesea schimbate înainte ca serverul să pornească din nou: alege atunci „Anunță-mă” și actualizează manual când ești pregătit. „Instalează automat” e potrivit pentru săptămânile liniștite: verificarea găsește noul build, serverul repornește cu numărătoarea obișnuită și revine pe el. O actualizare eșuată nu se reîncearcă singură pentru același build."
+  "srvupd.mode": "Când Bohemia lansează un patch mare, fișierele misiunii și modurile trebuie adesea schimbate înainte ca serverul să pornească din nou: alege atunci „Anunță-mă” și actualizează manual când ești pregătit. „Instalează automat” e potrivit pentru săptămânile liniștite: verificarea găsește noul build, serverul repornește cu numărătoarea obișnuită și revine pe el. O actualizare eșuată nu se reîncearcă singură pentru același build.",
+  "wipe.sched": "Un wipe vine întotdeauna cu o repornire. La ora lui, serverul repornește cu numărătoarea inversă obișnuită și cu avertismentul dumneavoastră. Dacă serverul este oprit în acel moment, wipe-ul așteaptă următoarea pornire; și după o cădere continuă să aștepte.",
+  "cfgprofiles.now": "Profilul ale cărui setări le folosește serverul. Ce modificați pe orice pagină îi aparține: salvați modificările în profil sau renunțați la ele și recuperați ce era salvat."
  },
  "gameplay": {
   "version": "Versiunea formatului fișierului. O scrie DayZ — lăsați-o așa cum este.",
@@ -708,7 +809,9 @@
   "protectionTime": "Secunde în care un lacăt cu cifru refuză introducerea după prea multe coduri greșite.",
   "protectionResetTime": "Secunde după care un lacăt cu cifru uită codurile greșite și reîncepe numărătoarea de la zero.",
   "SandstormData": "Furtuni de nisip (Nasdara).",
-  "sandstormFrequency": "Cât de des vin furtunile de nisip: 0 = niciodată, 1 = ca în joc, 2 = de două ori mai des."
+  "sandstormFrequency": "Cât de des vin furtunile de nisip: 0 = niciodată, 1 = ca în joc, 2 = de două ori mai des.",
+  "motorbikeDecayMultiplier": "Cât de repede se degradează motocicletele când nu este niciun jucător pe o rază de 300 m. 1 = ca în joc, 0 = deloc. Una culcată pe o parte se degradează de 4 ori mai repede, una de lângă un steag de teritoriu mai încet.",
+  "carDecayMultiplier": "Cât de repede se degradează mașinile când nu este niciun jucător pe o rază de 300 m. 0 = deloc, ca în joc; 1 = la fel de repede ca o barcă sau o motocicletă."
  },
  "globals": {
   "AnimalMaxCount": "Numărul maxim de animale vii pe hartă în același timp.",

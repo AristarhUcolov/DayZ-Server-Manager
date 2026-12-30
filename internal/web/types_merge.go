@@ -111,7 +111,7 @@ func (h *handlers) typesMerge(w http.ResponseWriter, r *http.Request) {
 		reply(merge(doc))
 		return
 	}
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -146,7 +146,7 @@ func (h *handlers) typesExport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return

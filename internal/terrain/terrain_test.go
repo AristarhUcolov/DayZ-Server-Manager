@@ -6,7 +6,10 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"image/color"
 	"image/jpeg"
+	"math"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -134,6 +137,49 @@ func TestRenderWorld(t *testing.T) {
 		if err := os.WriteFile(name, cb.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A pixel's 16 samples are asked for only on a shape's edge: the picture must
+// be the same as with all of them.
+func TestFillQuadSamples(t *testing.T) {
+	rnd := rand.New(rand.NewSource(1))
+	const size = 60
+	white := color.RGBA{255, 255, 255, 255}
+	for i := 0; i < 120; i++ {
+		// A rectangle at any angle, from a speck to one across the picture;
+		// every other one goes round the other way.
+		cx, cy, turn := rnd.Float64()*size, rnd.Float64()*size, rnd.Float64()*math.Pi
+		a, b := math.Exp(rnd.Float64()*6-2), math.Exp(rnd.Float64()*5-2)
+		if i%2 == 1 {
+			b = -b
+		}
+		ux, uy := math.Cos(turn), math.Sin(turn)
+		corner := func(s, u float64) [2]float64 { return [2]float64{cx + s*a*ux - u*b*uy, cy + s*a*uy + u*b*ux} }
+		p := [4][2]float64{corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)}
+		margin := float64(i%4) * 0.25
+		img := image.NewRGBA(image.Rect(0, 0, size, size))
+		fillQuad(img, p, white, margin)
+		q, ok := prepareQuad(p)
+		if !ok {
+			t.Fatalf("%v has no area", p)
+		}
+		for y := 0; y < size; y++ {
+			for x := 0; x < size; x++ {
+				hit := 0
+				for k := 0; k < 16; k++ {
+					if q.depth(float64(x)+(float64(k%4)+0.5)/4, float64(y)+(float64(k/4)+0.5)/4) >= -margin {
+						hit++
+					}
+				}
+				if want := uint8(float64(hit)/16*255 + 0.5); img.Pix[y*img.Stride+x*4] != want {
+					t.Fatalf("shape %d (%v, margin %v), pixel %d,%d: %d, want %d", i, p, margin, x, y, img.Pix[y*img.Stride+x*4], want)
+				}
+			}
+		}
+	}
+	if _, ok := prepareQuad([4][2]float64{{1, 1}, {5, 5}, {9, 9}, {3, 3}}); ok {
+		t.Error("a line has an area")
 	}
 }
 

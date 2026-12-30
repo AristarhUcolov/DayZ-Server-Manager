@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,5 +66,98 @@ func TestChatArchiveWriteReadPrune(t *testing.T) {
 	a.prune()
 	if _, err := os.Stat(oldFile); err != nil {
 		t.Fatal("retention 0 must keep everything")
+	}
+}
+
+// The Dashboard asks for the newest messages every few seconds: they come from
+// memory, and are the ones the files hold.
+func TestChatNewestAtHand(t *testing.T) {
+	dir := t.TempDir()
+	a := newChatArchive(dir, func() int { return 0 }, nil)
+	now := time.Now().Truncate(time.Second)
+	day := now.Format("2006-01-02")
+	file := filepath.Join(dir, "chat", day+".jsonl")
+	msg := func(back int, text string) rcon.ChatMsg {
+		return rcon.ChatMsg{At: now.UnixMilli() - int64(back), Channel: "Global", Name: "Ann", Text: text, Source: rcon.ChatFromPlayer}
+	}
+	// run writes the messages the way the panel does.
+	run := func(list ...rcon.ChatMsg) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { a.run(ctx); close(done) }()
+		for _, m := range list {
+			a.push(m)
+		}
+		cancel()
+		<-done
+	}
+	texts := func(list []rcon.ChatMsg) (s string) {
+		for _, m := range list {
+			s += m.Text + " "
+		}
+		return s
+	}
+	if got := a.recent(5); len(got) != 0 {
+		t.Fatalf("an empty archive: %+v", got)
+	}
+	run(msg(50, "b"), msg(10, "d"))
+	run(msg(30, "c"), msg(9000, "a")) // from an admin log, later
+	if got := texts(a.recent(10)); got != "a b c d " {
+		t.Errorf("newest: %q", got)
+	}
+	fresh := newChatArchive(dir, func() int { return 0 }, nil)
+	if got := texts(fresh.recent(10)); got != "a b c d " {
+		t.Errorf("from the file: %q", got)
+	}
+	fresh.remember(msg(10, "d")) // was in the file already
+	fresh.remember(msg(5, "e"))
+	if got := texts(fresh.recent(3)); got != "c d e " {
+		t.Errorf("after the file: %q", got)
+	}
+	got := fresh.recent(2)
+	got[0].Text = "x" // the caller's own
+	if got := texts(fresh.recent(2)); got != "d e " {
+		t.Errorf("changed from outside: %q", got)
+	}
+
+	// The panel was cut off in the middle of a line: the next message is not
+	// lost with it.
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"at":1,"text":"tor`)
+	f.Close()
+	run(msg(1, "f"))
+	if msgs, _ := a.readDay(day); texts(msgs) != "a b c d f " {
+		t.Errorf("after a torn line: %q", texts(msgs))
+	}
+	if data, _ := os.ReadFile(file); strings.Contains(string(data), "\n\n") {
+		t.Errorf("empty lines in the file: %q", data)
+	}
+
+	// As many as are kept, whatever the files hold.
+	many := make([]rcon.ChatMsg, 0, chatAtHand+20)
+	for i := 0; i < chatAtHand+20; i++ {
+		many = append(many, msg(-i, "m"))
+	}
+	run(many...)
+	if got := a.recent(1000); len(got) != chatAtHand || got[len(got)-1] != many[len(many)-1] {
+		t.Errorf("%d messages at hand, the last %+v", len(got), got[len(got)-1])
+	}
+	// What the retention removes is gone from memory as well.
+	old := msg(0, "old")
+	old.At = now.AddDate(0, 0, -9).UnixMilli()
+	b := newChatArchive(t.TempDir(), func() int { return 0 }, nil)
+	a = b // what run writes to
+	run(old, msg(0, "new"))
+	if got := texts(b.recent(5)); got != "old new " {
+		t.Errorf("before the retention: %q", got)
+	}
+	b.keepDays = func() int { return 5 }
+	b.prune()
+	if got := texts(b.recent(5)); got != "new " {
+		t.Errorf("after the retention: %q", got)
 	}
 }

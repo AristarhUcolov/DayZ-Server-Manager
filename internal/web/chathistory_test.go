@@ -19,7 +19,8 @@ func TestChatHistoryFromADM(t *testing.T) {
 	dir := t.TempDir()
 	adm := filepath.Join(dir, "DayZServer_x64.ADM")
 	body := "AdminLog started on " + day.Format("2006-01-02") + " at 23:50:00\n" +
-		`23:58:10 | Player "Alice" (id=AAA= pos=<1,2,3>) Chat("GLOBAL"): hello all` + "\n" +
+		// The engine's own chat line; the one below names a channel.
+		`23:58:10 | Chat("Alice"(id=AAA=)): hello all` + "\n" +
 		`23:59:00 | Player "Bob" (id=BBB= pos=<1,2,3>) hit by Player "Alice"` + "\n" +
 		`00:01:05 | Player "Bob" (id=BBB= pos=<1,2,3>) Chat("Side"): after midnight` + "\n"
 	if err := os.WriteFile(adm, []byte(body), 0o644); err != nil {

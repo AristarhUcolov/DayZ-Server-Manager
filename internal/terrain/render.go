@@ -6,8 +6,9 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"runtime"
 	"sync"
+
+	"dayzmanager/internal/util"
 )
 
 // RenderSize picks the picture size for a world: about 3.75 m a pixel
@@ -167,11 +168,13 @@ func (w *World) Render(size int) *image.RGBA {
 	}
 	close(rows)
 	var wg sync.WaitGroup
-	for k := 0; k < runtime.NumCPU(); k++ {
+	for k := 0; k < util.Workers(); k++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			var pace util.Pace
 			for py := range rows {
+				pace.Rest()
 				z := w.Size - (float64(py)+0.5)*mpp
 				gz := z / w.Cell
 				for px := 0; px < size; px++ {
@@ -362,44 +365,61 @@ func rasterPixels(p [4][2]float64, size int, fn func(x, y int)) {
 	if x1 < x0 || y1 < y0 || x1-x0 > 1500 || y1-y0 > 1500 {
 		return // off the map, or not a water piece
 	}
+	q, ok := prepareQuad(p)
+	if !ok {
+		return
+	}
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
-			if insideQuad(p, float64(x)+0.5, float64(y)+0.5, 0.5) {
+			if q.depth(float64(x)+0.5, float64(y)+0.5) >= -0.5 {
 				fn(x, y)
 			}
 		}
 	}
 }
 
-// insideQuad tests a point against a convex quad, with a margin (units of the
-// quad) added round it.
-func insideQuad(p [4][2]float64, x, y, margin float64) bool {
+// quad is a convex quad made ready for asking about many points.
+type quad struct {
+	edges [4]struct{ x, y, dx, dy, length float64 }
+	n     int
+	sign  float64
+}
+
+// prepareQuad reports false for a quad without an area.
+func prepareQuad(p [4][2]float64) (q quad, ok bool) {
 	area := 0.0
 	for k := 0; k < 4; k++ {
 		a, b := p[k], p[(k+1)%4]
 		area += a[0]*b[1] - b[0]*a[1]
 	}
 	if math.Abs(area) < 1e-9 {
-		return false
+		return q, false
 	}
-	sign := 1.0
+	q.sign = 1
 	if area < 0 {
-		sign = -1
+		q.sign = -1
 	}
 	for k := 0; k < 4; k++ {
 		a, b := p[k], p[(k+1)%4]
-		ex, ey := b[0]-a[0], b[1]-a[1]
-		l := math.Hypot(ex, ey)
-		if l < 1e-9 {
-			continue
-		}
-		// Signed distance to the edge's line, positive inside.
-		d := sign * (ex*(y-a[1]) - ey*(x-a[0])) / l
-		if d < -margin {
-			return false
+		dx, dy := b[0]-a[0], b[1]-a[1]
+		if l := math.Hypot(dx, dy); l >= 1e-9 {
+			e := &q.edges[q.n]
+			e.x, e.y, e.dx, e.dy, e.length = a[0], a[1], dx, dy, l
+			q.n++
 		}
 	}
-	return true
+	return q, true
+}
+
+// depth is how far inside the quad a point lies: the distance to the line of
+// the nearest edge, negative outside.
+func (q *quad) depth(x, y float64) float64 {
+	d := math.MaxFloat64
+	for k := 0; k < q.n; k++ {
+		e := &q.edges[k]
+		d = min(d, q.sign*(e.dx*(y-e.y)-e.dy*(x-e.x))/e.length)
+	}
+	return d
 }
 
 // fillQuad paints a quad (pixel coordinates) with 4×4 samples a pixel, grown
@@ -418,13 +438,26 @@ func fillQuad(img *image.RGBA, p [4][2]float64, c color.RGBA, margin float64) {
 	if x1 < x0 || y1 < y0 || x1-x0 > 2000 || y1-y0 > 2000 {
 		return
 	}
+	q, ok := prepareQuad(p)
+	if !ok {
+		return
+	}
+	// The samples of a pixel lie within this distance of its middle: only the
+	// pixels on the edge need them.
+	const reach = 0.54
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
 			hit := 0
-			for sy := 0; sy < 4; sy++ {
-				for sx := 0; sx < 4; sx++ {
-					if insideQuad(p, float64(x)+(float64(sx)+0.5)/4, float64(y)+(float64(sy)+0.5)/4, margin) {
-						hit++
+			switch mid := q.depth(float64(x)+0.5, float64(y)+0.5) + margin; {
+			case mid < -reach:
+			case mid > reach:
+				hit = 16
+			default:
+				for sy := 0; sy < 4; sy++ {
+					for sx := 0; sx < 4; sx++ {
+						if q.depth(float64(x)+(float64(sx)+0.5)/4, float64(y)+(float64(sy)+0.5)/4) >= -margin {
+							hit++
+						}
 					}
 				}
 			}

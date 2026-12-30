@@ -15,6 +15,7 @@ import (
 	"sort"
 
 	dztypes "dayzmanager/internal/types"
+	"dayzmanager/internal/util"
 )
 
 type nameCount struct {
@@ -184,7 +185,7 @@ func (h *handlers) lootBaseline(mission, file string, adopt bool) (string, bool)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return p, false
 	}
-	if err := os.Rename(legacy, p); err != nil {
+	if err := util.Rename(legacy, p); err != nil {
 		return p, false
 	}
 	return p, true
@@ -192,9 +193,9 @@ func (h *handlers) lootBaseline(mission, file string, adopt bool) (string, bool)
 
 // economyTune scales <nominal>/<min> across a types file by a factor, or (when
 // reset is set) restores the pre-tuning amounts from the baseline snapshot.
-// Writes the file only when something changed. Requires the server stopped.
+// Writes the file only when something changed.
 func (h *handlers) economyTune(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -246,6 +247,7 @@ func (h *handlers) economyTune(w http.ResponseWriter, r *http.Request) {
 		// The file holds the snapshot's amounts again. The next scaling takes a
 		// fresh snapshot, so edits made after this reset survive a later ×1.
 		_ = os.Remove(basePath)
+		h.filesReplaced()
 		writeJSON(w, map[string]interface{}{"reset": true, "hadBaseline": true, "restored": restored})
 		return
 	}
@@ -261,7 +263,7 @@ func (h *handlers) economyTune(w http.ResponseWriter, r *http.Request) {
 	// Snapshot the untouched file the first time it's scaled, so ×1 can undo
 	// every later scaling back to these amounts.
 	if !hasBase {
-		if orig, oerr := os.ReadFile(path); oerr == nil {
+		if orig, oerr := util.ReadFile(path); oerr == nil {
 			_ = os.MkdirAll(filepath.Dir(basePath), 0o755)
 			_ = writeFileAtomic(basePath, orig)
 		}

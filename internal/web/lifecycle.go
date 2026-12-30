@@ -13,12 +13,12 @@ import (
 
 // The manager's own health as the dashboard shows it: how the previous run
 // ended when that was not a normal exit (a crash, with what Go printed, or
-// the process ended from outside), the last time the computer slept, and the
-// "keep the computer awake" setting.
+// the process ended from outside), when the computer slept, and the "keep the
+// computer awake" setting.
 
 var sleepSeen struct {
 	mu        sync.Mutex
-	dismissed time.Time // the sleep (by its end) the admin closed
+	dismissed time.Time // the end of the last sleep the admin has seen
 }
 
 func (h *handlers) registerLifecycle(mux *http.ServeMux) {
@@ -40,24 +40,27 @@ func (h *handlers) appLastExit(w http.ResponseWriter, r *http.Request) {
 				h.app.LastExit.Dismissed = true
 			}
 		case "sleep":
-			_, to := app.LastSleep()
-			sleepSeen.mu.Lock()
-			sleepSeen.dismissed = to
-			sleepSeen.mu.Unlock()
+			if list := app.Sleeps(); len(list) > 0 {
+				sleepSeen.mu.Lock()
+				sleepSeen.dismissed = list[len(list)-1].To
+				sleepSeen.mu.Unlock()
+			}
 		}
 	}
 	out := map[string]interface{}{}
 	if e := h.app.LastExit; e != nil && !e.Dismissed {
 		out["exit"] = e
 	}
-	if from, to := app.LastSleep(); !to.IsZero() {
-		sleepSeen.mu.Lock()
-		seen := sleepSeen.dismissed.Equal(to)
-		sleepSeen.mu.Unlock()
-		if !seen {
-			out["sleep"] = map[string]string{"from": from.Format(time.RFC3339), "to": to.Format(time.RFC3339)}
+	sleepSeen.mu.Lock()
+	seen := sleepSeen.dismissed
+	sleepSeen.mu.Unlock()
+	unseen := []app.Sleep{}
+	for _, s := range app.Sleeps() {
+		if s.To.After(seen) {
+			unseen = append(unseen, s)
 		}
 	}
+	out["sleeps"] = unseen
 	out["keepAwake"] = h.app.Cfg().KeepAwake
 	if h.app.KeepingAwake != nil {
 		out["awake"] = h.app.KeepingAwake()

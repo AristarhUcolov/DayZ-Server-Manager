@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"dayzmanager/internal/util"
 	"dayzmanager/internal/vdf"
 )
 
@@ -32,7 +33,7 @@ type ACFItem struct {
 
 // ReadWorkshopACF reads appworkshop_221100.acf: item id → what is on disk.
 func ReadWorkshopACF(path string) map[string]ACFItem {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -62,9 +63,20 @@ func WorkshopACFFor(modPath string) string {
 	if modPath == "" {
 		return ""
 	}
-	p := filepath.Clean(resolveSymlink(modPath))
-	app := filepath.Dir(p) // …/content/221100
-	if !strings.EqualFold(filepath.Base(app), "221100") || !strings.EqualFold(filepath.Base(filepath.Dir(app)), "content") {
+	appDir := func(p string) string { // …/content/221100
+		app := filepath.Dir(filepath.Clean(p))
+		if strings.EqualFold(filepath.Base(app), "221100") && strings.EqualFold(filepath.Base(filepath.Dir(app)), "content") {
+			return app
+		}
+		return ""
+	}
+	app := appDir(resolveSymlink(modPath))
+	if app == "" { // the folder that holds the mods may be a link itself
+		if r, err := filepath.EvalSymlinks(modPath); err == nil {
+			app = appDir(r)
+		}
+	}
+	if app == "" {
 		return ""
 	}
 	acf := filepath.Join(filepath.Dir(filepath.Dir(app)), "appworkshop_221100.acf")
@@ -103,7 +115,7 @@ func ReadMarker(modDir string) Marker {
 	if modDir == "" {
 		return m
 	}
-	if data, err := os.ReadFile(filepath.Join(modDir, markerName)); err == nil {
+	if data, err := util.ReadFile(filepath.Join(modDir, markerName)); err == nil {
 		_ = json.Unmarshal(data, &m)
 	}
 	return m

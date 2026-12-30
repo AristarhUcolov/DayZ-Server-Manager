@@ -48,3 +48,25 @@ func parseStatmRSSBytes(statm string, pageSize int) uint64 {
 	}
 	return pages * uint64(pageSize)
 }
+
+// parseProcessorTimes reads the first line of /proc/stat, the sum of all
+// cores: "cpu user nice system idle iowait irq softirq steal guest guest_nice".
+// (user and nice already count the guests' time.)
+func parseProcessorTimes(stat string) (idle, total uint64, ok bool) {
+	line, _, _ := strings.Cut(stat, "\n")
+	f := strings.Fields(line)
+	if len(f) < 6 || f[0] != "cpu" {
+		return 0, 0, false
+	}
+	for i, s := range f[1:min(len(f), 9)] {
+		n, err := strconv.ParseUint(s, 10, 64)
+		if err != nil {
+			return 0, 0, false
+		}
+		total += n
+		if i == 3 || i == 4 {
+			idle += n
+		}
+	}
+	return idle, total, true
+}

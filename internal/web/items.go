@@ -14,10 +14,10 @@ import (
 	"dayzmanager/internal/items"
 )
 
-// catalogData is the item catalog of this server's game files and mods.
-func (h *handlers) catalogData() (*items.Data, error) {
+// catalogMods are the folders of the server's mods, as it loads them: client
+// mods and server-side mods.
+func (h *handlers) catalogMods() []string {
 	cfg := h.app.Cfg()
-	// The server's mods, as it loads them: client mods and server-side mods.
 	var modDirs []string
 	seen := map[string]bool{}
 	for _, m := range append(append([]string{}, cfg.Mods...), cfg.ServerMods...) {
@@ -34,6 +34,12 @@ func (h *handlers) catalogData() (*items.Data, error) {
 			modDirs = append(modDirs, dir)
 		}
 	}
+	return modDirs
+}
+
+// catalogData is the item catalog of this server's game files and mods.
+func (h *handlers) catalogData() (*items.Data, error) {
+	modDirs := h.catalogMods()
 	data, err := items.Load(h.app.ServerDir, modDirs)
 	if err != nil && h.server != nil && h.server.fleet != nil {
 		// A server folder without the game's archives (a mission-only copy):
@@ -70,7 +76,7 @@ func (h *handlers) itemsCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, map[string]interface{}{
-		"items": cat.Items, "survivors": cat.Survivors, "pbos": cat.PBOs, "mods": cat.Mods,
+		"items": cat.Items, "survivors": cat.Survivors, "vehicles": cat.Vehicles, "pbos": cat.PBOs, "mods": cat.Mods,
 		"built": cat.Built, "fromTypes": extra, "slots": items.PlayerSlots,
 	})
 }

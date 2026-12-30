@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -28,7 +27,7 @@ import (
 
 func (h *handlers) playersDB() *players.Store {
 	h.playersOnce.Do(func() {
-		h.players = players.Open(h.app.ManagerDir)
+		h.players = players.Open(h.app.ManagerDir, h.app.Log.Printf)
 		// Kills and watched players for Discord, from the live log tail.
 		h.players.OnLive = h.onAdmEvent
 	})
@@ -72,7 +71,29 @@ func (h *handlers) playersList(w http.ResponseWriter, r *http.Request) {
 		"killfeed": kills,
 		"total":    len(list),
 		"online":   onlineCount,
+		"reports":  db.OpenReports(),
 	})
+}
+
+// playerReports lists what players wrote to the admins ("#toadmin" in the
+// game's chat) and the code-lock exploits the game blocked; POST marks one —
+// or, without an id, all of them — as done.
+func (h *handlers) playerReports(w http.ResponseWriter, r *http.Request) {
+	db := h.playersDB()
+	if r.Method == http.MethodPost {
+		var req struct {
+			ID   string `json:"id"`
+			Done bool   `json:"done"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		db.MarkReport(strings.TrimSpace(req.ID), req.Done)
+	} else {
+		db.Ingest(h.profilesAbs())
+	}
+	writeJSON(w, map[string]interface{}{"reports": db.Reports(), "open": db.OpenReports()})
 }
 
 // playerNote records an admin note and/or watch flag on a player. Keyed by the
@@ -150,14 +171,14 @@ func (h *handlers) gameplay(w http.ResponseWriter, r *http.Request) {
 			}
 			out["serverCfg"] = vals
 		}
-		if data, err := os.ReadFile(path); err == nil {
+		if data, err := util.ReadFile(path); err == nil {
 			out["exists"], out["content"] = true, string(data)
 		}
 		writeJSON(w, out)
 		return
 	}
 
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -178,12 +199,7 @@ func (h *handlers) gameplay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = util.BackupBeforeWrite(path)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(req.Content), 0o644); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := util.WriteFile(path, []byte(req.Content), 0o644); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

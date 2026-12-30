@@ -12,9 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 const (
@@ -45,7 +46,7 @@ const maxEntries = 200000
 
 // Open reads the PBO's header (not the data).
 func Open(path string) (*File, error) {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +135,7 @@ func Open(path string) (*File, error) {
 // one is mounted under its own file name, as the game does. Unlike Open it
 // stops before the file table, so it costs a few hundred bytes per archive.
 func Prefix(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return "", err
 	}
@@ -214,7 +215,7 @@ func (p *File) Read(e Entry) ([]byte, error) {
 	if e.Size > maxRead || e.Original > maxRead {
 		return nil, errors.New("pbo: entry too large")
 	}
-	f, err := os.Open(p.Path)
+	f, err := util.Open(p.Path)
 	if err != nil {
 		return nil, err
 	}

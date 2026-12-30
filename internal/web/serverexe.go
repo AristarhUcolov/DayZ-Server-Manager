@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"dayzmanager/internal/server"
+	"dayzmanager/internal/util"
 )
 
 // serverKnows reports whether the DayZ server program in serverDir reads a
@@ -46,7 +47,7 @@ func serverKnows(serverDir, key string) bool {
 // program is tens of megabytes, and reading it whole put all of it in memory
 // for one look (the Server page waited seconds for it the first time).
 func fileContains(path string, needle []byte) (bool, error) {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return false, err
 	}

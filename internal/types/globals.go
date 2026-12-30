@@ -16,9 +16,10 @@ package types
 import (
 	"bytes"
 	"encoding/xml"
-	"os"
 	"regexp"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 type GlobalVar struct {
@@ -34,7 +35,7 @@ type GlobalsDoc struct {
 }
 
 func LoadGlobals(path string) (*GlobalsDoc, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +122,7 @@ func patchGlobals(src string, doc *GlobalsDoc) (string, bool) {
 // re-indented it. A file the patch cannot follow is written whole, with an
 // XML header, tab indent and self-closing <var/> elements (the game's style).
 func SaveGlobals(path string, doc *GlobalsDoc) error {
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := util.ReadFile(path); err == nil {
 		if out, ok := patchGlobals(string(data), doc); ok {
 			return writeAtomic(path, []byte(out))
 		}
@@ -135,9 +136,5 @@ func SaveGlobals(path string, doc *GlobalsDoc) error {
 	}
 	buf.WriteByte('\n')
 	out := bytes.ReplaceAll(buf.Bytes(), []byte("></var>"), []byte("/>"))
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return util.WriteFile(path, out, 0o644)
 }

@@ -344,6 +344,7 @@ Views.arena = async (root) => {
         onDelete: () => { ap.spawns.splice(i, 1); changed(); },
       });
     });
+    mapLabels(gm, gm.layer.querySelector('.arena-g:not(.other)'));
   }
   gm.onView = () => render();
   root.append(h('section', { class: 'card arena-mapcard' }, [
@@ -435,7 +436,7 @@ Views.arena = async (root) => {
     if (myNav !== _navSeq) return;
     const boxes = [];
     const rows = (p.items || []).map((it) => {
-      const cb = h('input', { type: 'checkbox', disabled: it.done || it.missing || p.running, 'aria-label': it.key });
+      const cb = h('input', { type: 'checkbox', disabled: it.done || it.missing || editLocked(), 'aria-label': it.key });
       cb.checked = !it.done && !it.missing;
       if (!cb.disabled) boxes.push([cb, it.id]);
       return h('tr', { class: it.done ? 'done' : '' }, [
@@ -445,7 +446,7 @@ Views.arena = async (root) => {
         h('td', { class: 'mono', text: it.done ? '✓ ' + it.want : it.want }),
       ]);
     });
-    const apply = h('button', { type: 'button', class: 'primary small', i18n: 'arena.prep.apply', disabled: !!p.running || !boxes.length,
+    const apply = h('button', { type: 'button', class: 'primary small', i18n: 'arena.prep.apply', disabled: editLocked() || !boxes.length,
       onclick: (e) => withBusy(e.currentTarget, async () => {
         const ids = boxes.filter(([cb]) => cb.checked).map(([, id]) => id);
         if (!ids.length) return;
@@ -457,7 +458,7 @@ Views.arena = async (root) => {
         h('thead', {}, h('tr', {}, [h('th'), h('th', { i18n: 'arena.prep.setting' }), h('th', { i18n: 'arena.prep.now' }), h('th', { i18n: 'arena.prep.want' })])),
         h('tbody', {}, rows),
       ])),
-      h('div', { class: 'actions' }, [apply, p.running ? h('small', { class: 'hint', i18n: 'arena.prep.stop' }) : null].filter(Boolean)),
+      h('div', { class: 'actions' }, [apply, p.running ? h('small', { class: 'hint', i18n: editLocked() ? 'guard.serverRunning' : 'pending.note' }) : null].filter(Boolean)),
     );
     applyI18n();
   }
@@ -515,7 +516,7 @@ Views.arena = async (root) => {
       kids.push(h('h4', { class: 'sub-title', i18n: 'arena.recent' }), h('div', { class: 'arena-feed' }, recent.slice(0, 15).map(k => h('div', { class: 'arena-kill' }, [
         h('span', { class: 'mono hint', text: (k.at || '').slice(11, 19) }),
         k.killer ? h('b', { text: k.killer }) : null,
-        h('span', { class: 'hint', text: k.killer ? '→' : '✝' }),
+        k.killer ? h('span', { class: 'hint', text: '→' }) : h('span', { class: 'hint ico-in', 'aria-hidden': 'true', html: svgIcon('i-skull', 14) }),
         h('span', { text: k.victim }),
         k.weapon ? h('code', { class: 'hint', text: k.weapon }) : null,
         k.dist ? h('span', { class: 'hint', text: k.dist + ' ' + t('unit.m') }) : null,
@@ -528,7 +529,7 @@ Views.arena = async (root) => {
   }
   root.append(h('section', { class: 'card' }, [cardTitle('i-leaderboard', 'arena.score.title'), score]));
   loadScore();
-  const timer = setInterval(() => { if (myNav !== _navSeq) { clearInterval(timer); return; } loadScore(); }, 5000);
+  const timer = pollEvery(5000, () => { if (myNav === _navSeq) return loadScore(); clearInterval(timer); });
   root._teardown = () => clearInterval(timer);
 
   // ---- saving
@@ -630,6 +631,7 @@ Views.safezones = async (root) => {
       g.classList.toggle('sel', i === sel);
       g.classList.toggle('nodmg', !!z.noDamage);
     });
+    mapLabels(gm, gm.layer.querySelector('.safe-g.sel'));
   }
   gm.onView = () => render();
   const side = h('aside', { class: 'card zones-side' });

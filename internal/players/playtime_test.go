@@ -31,7 +31,7 @@ func TestPlaytimeComesFromTheLogNotTheFileMtime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st := Open(filepath.Join(dir, ".dayz-manager"))
+	st := Open(filepath.Join(dir, ".dayz-manager"), nil)
 	st.Ingest(profiles)
 
 	list, _ := st.Snapshot(10)
@@ -73,7 +73,7 @@ func TestSessionAcrossMidnight(t *testing.T) {
 00:15:00 | Player "NightOwl" (id=NN= pos=<1, 2, 3>) disconnected
 `), 0o644)
 
-	st := Open(filepath.Join(dir, ".dayz-manager"))
+	st := Open(filepath.Join(dir, ".dayz-manager"), nil)
 	st.Ingest(profiles)
 
 	list, _ := st.Snapshot(10)

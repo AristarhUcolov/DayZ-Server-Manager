@@ -20,7 +20,7 @@
    ],
    "tips": [
     "Para usar el panel solo en este PC no hace falta contraseña. Para abrirlo desde un móvil o desde otro lugar, configura antes un inicio de sesión del panel: en la configuración inicial o en Ajustes → Inicio de sesión del panel.",
-    "Casi todos los editores se niegan a guardar mientras el servidor está en marcha: DayZ bloquea sus propios archivos. Detén el servidor; el panel te avisa cuando ese es el motivo.",
+    "Los ajustes se pueden guardar en cualquier momento. Con el servidor en marcha, un cambio se guarda al instante y se aplica en el próximo reinicio; la barra de arriba muestra lo que está en espera y puede reiniciar el servidor avisando a los jugadores. Para bloquear las páginas mientras el servidor funciona, como en versiones anteriores, usa Ajustes → General.",
     "Cuando el equipo entra en suspensión, el servidor de DayZ y el panel se detienen con él: parece que el gestor se cerró solo. Mientras corre un servidor, el gestor mantiene el equipo despierto (Ajustes → General → Mantener el equipo despierto); en un servidor alquilado, cierra la ventana remota en vez de cerrar sesión."
    ]
   },
@@ -63,7 +63,7 @@
     },
     {
      "title": "Actívalo para el arranque",
-     "body": "Instalar no es lo mismo que cargar. El interruptor Mods de una fila añade el mod a -mod. Usa el interruptor Lado servidor solo para mods que los clientes NO deben tener (herramientas de administración)."
+     "body": "Instalar no es lo mismo que cargar: solo los mods activados van a -mod. El interruptor «Activo» de la fila hace las dos cosas: instala el mod si todavía no está y lo activa. Usa el interruptor «Del servidor» solo para mods que los clientes NO deben tener (herramientas de administración)."
     },
     {
      "title": "Cuida el orden de carga",
@@ -71,7 +71,7 @@
     }
    ],
    "tips": [
-    "Actualizar copia los archivos más nuevos del origen de mods al servidor. Activa Actualizar mods en cada reinicio en Ajustes para mantenerlos sincronizados automáticamente.",
+    "La franja de arriba de la página muestra la comprobación automática: cuándo buscó versiones nuevas por última vez, qué encontró y qué falló. Con ella activada, el panel descarga la versión nueva mientras la gente juega, avisa a los jugadores y reinicia el servidor. Se configura en Ajustes → General.",
     "Al desinstalar, el .bikey se borra solo si ningún otro mod instalado usa la misma clave, así que las claves compartidas (Expansion) permanecen.",
     "Si un mod trae botín, pulsa Añadir botín del mod en su fila: el gestor encuentra el types.xml del mod y lo registra por ti.",
     "En Linux el servidor solo carga mods cuyas carpetas y archivos están en minúsculas. El gestor los renombra al instalar y actualizar, y la página Mods marca lo que quede con mayúsculas.",
@@ -102,6 +102,7 @@
    ],
    "tips": [
     "Guarda tus objetos propios en un archivo de types aparte en lugar de tocar el types.xml original: el gestor lo registra en cfgeconomycore.xml y una actualización del juego no puede sobrescribirlo.",
+    "El botón «Novedades de DayZ» muestra lo que ha llegado al juego desde que se hizo tu types.xml, y los objetos de otros mapas. Marca lo que quieras: el panel añade cada objeto con sus accesorios y cada vehículo con sus lugares en el mapa.",
     "Ejecuta el validador tras cualquier edición masiva. Su corrección automática añade los nombres de usage/value/tag desconocidos a cfglimitsdefinition.xml, que es justo lo que hace que el botín modificado empiece a aparecer."
    ]
   },
@@ -149,7 +150,7 @@
    ],
    "tips": [
     "healthMin/healthMax son fracciones de salud: 1.0 es impecable, 0.0 es arruinado. Deja todo impecable para que las apariciones no lleguen con ropa gastada.",
-    "El equipo se guarda con el servidor detenido, como cualquier cambio de configuración; vuelve a iniciar el servidor después.",
+    "El equipo del jugador se puede cambiar con el servidor en marcha; los jugadores lo reciben tras el próximo reinicio.",
     "Una actualización del servidor DayZ reemplaza cfggameplay.json y olvida tus equipos. El gestor los vuelve a incluir y reactiva el interruptor antes del siguiente arranque, y la página muestra cualquier archivo sin conectar.",
     "Un arma con cargador aparece cargada, con una bala en la recámara: nadie tiene que pulsar R; el botón Cargar lo hace en un clic. La bayoneta y el silenciador se excluyen, y una linterna de arma necesita un guardamanos con riel: el editor avisa y ofrece la solución.",
     "Personaje nuevo, arriba en la página, fija cómo empieza cada personaje nuevo: saciado, sin sed y entrado en calor si quieres. El panel lo aplica con su propio mod de servidor; los jugadores no descargan nada."
@@ -170,7 +171,7 @@
     },
     {
      "title": "Anuncios y programación",
-     "body": "Los anuncios programados se lanzan a una hora del día; los de intervalo se repiten cada N minutos. Ambos salen por RCon, así que la contraseña debe funcionar."
+     "body": "Mensajes del servidor → Desde el panel: una bienvenida para quien entra, mensajes a horas fijas y cada pocos minutos. Salen por RCon, así que la contraseña tiene que estar en vigor."
     }
    ],
    "tips": [
@@ -184,25 +185,52 @@
   {
    "id": "messages",
    "title": "Mensajes del servidor",
-   "intro": "db/messages.xml es el sistema de mensajes propio de DayZ: una bienvenida tras entrar, recordatorios con temporizador y la cuenta atrás que apaga el servidor para reiniciarlo. La página Mensajes del servidor lo edita sin XML.",
+   "intro": "Lo que los jugadores leen en el juego: una bienvenida, recordatorios, la cuenta atrás de un reinicio. La página tiene dos pestañas porque hay dos caminos: el panel envía mensajes por RCon y DayZ muestra los de su propio archivo, db/messages.xml.",
    "steps": [
     {
      "title": "Da la bienvenida",
-     "body": "Escribe lo que el jugador lee tras entrar: enseguida o unos minutos después. Varias bienvenidas se muestran una tras otra."
+     "body": "Desde el panel → Cuando entra un jugador: solo lo ve ese jugador, un minuto o más después de aparecer en el mundo. Inserta un valor como {player}, {online} o {restartIn}; la vista previa muestra el texto tal como llegaría ahora."
     },
     {
      "title": "Recordatorios con temporizador",
-     "body": "Reglas, el enlace de Discord, un evento: un recordatorio se repite cada N minutos mientras el servidor funciona."
+     "body": "«A horas fijas» y «Cada pocos minutos»: las normas, el enlace de Discord, un evento esta noche. Se guardan mientras escribes y funcionan al instante, sin reiniciar."
     },
     {
      "title": "La cuenta atrás del reinicio",
-     "body": "Actívala y fija los minutos: DayZ avisa a los jugadores y apaga el servidor al final. El panel sabe que esa parada es un reinicio, vuelve a arrancar el servidor y no la cuenta como caída."
+     "body": "En la pestaña messages.xml, actívala y pon los minutos: los jugadores reciben avisos y al final el servidor se apaga. El panel sabe que esa parada es un reinicio, vuelve a arrancar el servidor y no la cuenta como una caída."
     }
    ],
    "tips": [
-    "Estos mensajes no necesitan RCon: DayZ los muestra por sí misma.",
+    "El servidor Linux de DayZ 1.30 lee messages.xml, pero no muestra nada a los jugadores: es un error del juego. Allí el panel envía esos mensajes por RCon.",
     "Avanzado muestra un ciclo de reinicio en una línea de tiempo, cada mensaje con todos sus ajustes y el archivo como XML, con los comentarios conservados.",
-    "Los anuncios del propio panel (RCon), más abajo en esta página, son la otra vía: a una hora del día o cada pocos minutos, mientras el servidor funciona."
+    "Un mensaje cuyo valor no se conoce en ese momento (por ejemplo, no hay ningún wipe previsto) se omite en lugar de enviarse con un hueco."
+   ]
+  },
+  {
+   "id": "restarts",
+   "title": "Reinicios y wipes",
+   "intro": "DayZ lee sus archivos solo al arrancar, así que casi todos los cambios esperan a un reinicio. El panel reinicia el servidor según un horario, avisa antes a los jugadores y aplica lo que estaba en espera: ajustes, mods, otro mapa, un wipe.",
+   "steps": [
+    {
+     "title": "Prepara el horario",
+     "body": "Ajustes → Reinicios y programación: cada pocas horas o a horas fijas, en los días de la semana que elijas. Ahí también se decide cuándo se avisa a los jugadores y qué leen."
+    },
+    {
+     "title": "Aplaza un reinicio o cancélalo",
+     "body": "Mientras corre una cuenta atrás, la barra de arriba la muestra. Su botón retrasa el reinicio de 5 minutos a 2 horas o lo cancela, y los jugadores reciben un aviso."
+    },
+    {
+     "title": "Planifica los wipes",
+     "body": "Wipe: en el próximo reinicio, tras una cuenta atrás o ahora mismo; o por sí solo, por ejemplo el primer jueves de cada mes. Bórralo todo, o solo el mundo para que los jugadores conserven sus personajes. La cuenta atrás avisa a los jugadores de que viene un wipe."
+    },
+    {
+     "title": "Cambia entre configuraciones completas",
+     "body": "Un perfil de configuración es un conjunto completo de ajustes con nombre: más botín el fin de semana, un evento especial. La etiqueta junto al nombre del servidor muestra cuál está en uso y permite cambiar a otro, en el próximo reinicio o ahora mismo. También se puede cambiar por horario."
+    }
+   ],
+   "tips": [
+    "Tras un wipe, el mundo anterior solo se aparta: Wipe → Borrados anteriores lo recupera con el servidor detenido. Tú decides cuántos mundos antiguos se guardan.",
+    "Tras una caída el panel vuelve a arrancar el servidor, pero un wipe previsto no se hace entonces: espera a un reinicio de verdad."
    ]
   },
   {
@@ -229,6 +257,29 @@
    ]
   },
   {
+   "id": "holidays",
+   "title": "Fiestas",
+   "intro": "DayZ lleva todo el año en sus archivos los árboles de Navidad, los trineos de Papá Noel, los huevos de Pascua, las hogueras y las cabezas de calabaza, solo que apagados. El panel los enciende para la fiesta y después lo deja todo como estaba. No hace falta ningún mod.",
+   "steps": [
+    {
+     "title": "Activa una fiesta",
+     "body": "En la página «Fiestas», pulsa «Activada» junto a Año Nuevo, Halloween u otra. «Mostrar lo que trae» enumera todo con el número de lugares en tu mapa."
+    },
+    {
+     "title": "O deja que venga cada año",
+     "body": "Elige «Cada año» y pon los días. La fiesta empieza y termina sola, con un reinicio del servidor en esos días."
+    },
+    {
+     "title": "Elige qué llega",
+     "body": "Apaga las partes que no quieras y decide cuántas cosas hay por el mapa. El cumpleaños del servidor funciona igual, en el día que tú elijas: regalos, cosas de fiesta y fuegos artificiales."
+    }
+   ],
+   "tips": [
+    "El panel recuerda cada número que cambia y devuelve el anterior. Un número que cambies tú durante la fiesta se queda como lo pusiste.",
+    "En un mapa sin lugares para árboles de Navidad, el panel elige algunos en el centro de sus pueblos. «Puntos de eventos» muestra dónde están."
+   ]
+  },
+  {
    "id": "maps",
    "title": "Mapas, eventos y vehículos",
    "intro": "Todo lo que pasa en el mapa vive en la carpeta de la misión. Estas páginas la leen directamente: el terreno, los niveles de botín, los edificios y las zonas contaminadas se dibujan a partir de tus propios archivos de misión, así que el mapa coincide con tu servidor, incluidos los mapas de mods.",
@@ -248,8 +299,31 @@
    ],
    "tips": [
     "No se incluye ninguna imagen de mapa: las capas salen de tus archivos de misión. Para un mapa tipo foto, carga tu propia imagen cenital en los ajustes del mapa.",
-    "Como los demás editores, estas páginas solo guardan con el servidor detenido.",
+    "Lo que cambies en estas páginas con el servidor en marcha se aplica en su próximo reinicio.",
     "Cada mapa tiene una regla (medir distancias, copiar coordenadas) y marcadores de admin: notas como la base de un clan o un comerciante que todos los admins del servidor ven en todos los mapas. El Mapa de calor añade construcción, asaltos y escondites del registro admin; el Mapa en vivo muestra por dónde fue cada jugador."
+   ]
+  },
+  {
+   "id": "objects",
+   "title": "Construcciones propias",
+   "intro": "Un campamento de comerciantes, un puente, una base militar entera: el juego puede colocar edificios y cosas que el mapa normal no tiene. Los lee de archivos en la carpeta de la misión, y los jugadores no descargan nada.",
+   "steps": [
+    {
+     "title": "Construye un lugar o usa uno hecho",
+     "body": "DayZ Editor, un mod gratuito del Workshop, permite construir directamente en el mundo del juego. El panel lee sus proyectos, los mapas de Expansion, las listas .json del propio juego y las líneas SpawnObject de init.c."
+    },
+    {
+     "title": "Añádelo al servidor",
+     "body": "Construcciones propias → Añadir objetos: suelta los archivos o pega las líneas. El panel los convierte, los pone en la lista del juego en cfggameplay.json y dice qué hubo que dejar fuera."
+    },
+    {
+     "title": "Compruébalo en el mapa",
+     "body": "Cada objeto es un punto en el mapa. Los rojos tienen un problema: una clase desconocida, un sitio fuera del mapa, una repetición. Activa o desactiva archivos enteros o quita objetos sueltos; el próximo reinicio aplica el cambio."
+    }
+   ],
+   "tips": [
+    "Los edificios que vienen de un mod solo aparecen mientras ese mod está activado.",
+    "La capa «Construcciones propias» los muestra también en los demás mapas: útil para colocar puntos de eventos y zonas alrededor de un lugar nuevo."
    ]
   },
   {
@@ -271,7 +345,7 @@
     }
    ],
    "tips": [
-    "El borrado elimina el estado guardado del mundo: jugadores, vehículos, bases. Tus tablas de botín y configuraciones no se tocan. Las carpetas se apartan primero, así que un borrado por error puede recuperarse a mano.",
+    "Un wipe borra solo el mundo guardado: jugadores, vehículos y bases; las tablas de botín y los ajustes se quedan. El mundo anterior se aparta y se puede recuperar: consulta «Reinicios y wipes».",
     "El vigilante de caídas reinicia el servidor si se cierra solo. Tras tres caídas en cinco minutos se detiene y muestra un aviso: un bucle de caídas necesita a una persona, no otro reinicio.",
     "Ajustes → General → Inicio automático arranca el gestor junto con el ordenador, y cada servidor puede iniciarse con el gestor: tras un corte de luz todo vuelve solo.",
     "Si el gestor se cierra inesperadamente, su guardián lo vuelve a iniciar en la bandeja (como mucho tres veces en 15 minutos) y el panel lo indica, con el registro de fallos de Windows si existe. Se desactiva en Ajustes → General."
@@ -297,7 +371,7 @@
    ],
    "tips": [
     "La casilla de validez ejecuta el validador completo, que tarda un momento en una misión grande: se rellena un par de segundos después de las demás.",
-    "Restaurar una copia requiere el servidor detenido, como cualquier cambio de configuración."
+    "Un archivo suelto se puede restaurar en cualquier momento; un servidor en marcha lo toma en el próximo reinicio. Para restaurar una copia completa (.zip) hay que detener el servidor."
    ]
   },
   {
@@ -306,7 +380,7 @@
    "intro": "En casa, el móvil abre el panel mediante la dirección local del ordenador, que no existe fuera de tu red: por eso el panel aparece sin conexión en el trabajo o con datos móviles. Ajustes → Acceso remoto comprueba todo lo necesario para acceder desde cualquier lugar y corrige lo que puede.",
    "steps": [
     {
-     "title": "Configura un inicio de sesión del panel",
+     "title": "Configura el inicio de sesión del panel",
      "body": "Ajustes → Inicio de sesión del panel: elige un nombre de usuario y una contraseña de al menos 8 caracteres. A partir de entonces, todos los dispositivos tendrán que iniciar sesión, salvo la ventana que abre este ordenador. ¿Olvidaste la contraseña? Inicia el gestor con -reset-login."
     },
     {
@@ -346,7 +420,7 @@
     }
    ],
    "tips": [
-    "El escalado y los presets escriben archivos de la misión, así que el servidor debe estar detenido para guardarlos."
+    "El escalado y los preajustes escriben en los archivos de la misión. Un servidor en marcha toma los números nuevos en el próximo reinicio."
    ]
   },
   {
@@ -356,7 +430,7 @@
    "steps": [
     {
      "title": "Elige un estilo",
-     "body": "Globales → Visual: un clic en Vanilla, PvE tranquilo, PvP rápido o Hardcore fija a la vez infectados, animales, estado del botín, limpieza de cuerpos y temporizadores de entrada, y muestra qué cambia antes de guardar."
+     "body": "Globales → Visual: un clic en Vanilla, PvE relajado, PvP rápido o Hardcore fija a la vez infectados, animales, estado del botín, limpieza de cuerpos y temporizadores de entrada, y muestra qué cambia antes de guardar."
     },
     {
      "title": "Ajusta",
@@ -368,7 +442,7 @@
     }
    ],
    "tips": [
-    "Guardar requiere el servidor detenido; la versión antigua del archivo pasa antes al Historial.",
+    "Un servidor en marcha toma los valores guardados en el próximo reinicio; la versión anterior del archivo pasa antes al Historial.",
     "Una actualización de DayZ puede traer ajustes nuevos de cfggameplay.json: el panel ofrece solo los que lee la build de tu servidor.",
     "La página Servidor muestra igual con imágenes los ajustes de serverDZ.cfg."
    ]
@@ -416,7 +490,32 @@
    ],
    "tips": [
     "Sin registro admin no hay jugadores: el historial necesita el parámetro de arranque -adminlog (página Servidor → Parámetros de arranque).",
-    "Baneos → «Banear por ID» banea a alguien que no está en el servidor: pega el Steam64 ID del enlace a su perfil de Steam, el ID de jugador del registro admin, un GUID de BattlEye o una dirección IP."
+    "Baneos → «Banear por ID» banea a alguien que no está en el servidor: pega el Steam64 ID del enlace a su perfil de Steam, el ID de jugador del registro admin, un GUID de BattlEye o una dirección IP.",
+    "La pestaña «Prioridad en la cola» pone a los jugadores que elijas al principio de la cola de un servidor lleno, para siempre o hasta una fecha. No les reserva ninguna plaza.",
+    "Los jugadores pueden escribirte desde el juego: #toadmin y el texto, en el chat. Llega a la pestaña «Mensajes», a la página «Panel» y, si lo activas, a Discord."
+   ]
+  },
+  {
+   "id": "admin",
+   "title": "Panel de admin",
+   "intro": "Mira y gestiona la partida en curso: dónde está cada uno, qué lleva, los vehículos, la hora y el clima. El panel lo hace con su propio mod de servidor, muy pequeño: los jugadores no descargan nada.",
+   "steps": [
+    {
+     "title": "Actívalo",
+     "body": "Abre Panel de admin, pulsa Activar y reinicia el servidor. La página se conecta en cuanto se carga el mapa."
+    },
+    {
+     "title": "Ayuda o retén a un jugador",
+     "body": "Haz clic en un jugador en el mapa o en la lista: curar, teletransportar, dar un objeto o un equipo, inmovilizar, ver su inventario. Marca varios para hacerlo con todos a la vez."
+    },
+    {
+     "title": "Comandos en el chat del juego",
+     "body": "Indica los admins por su Steam ID. Ellos escriben /heal, /tp o /car en el chat normal, y /help los muestra todos. Nadie más recibe respuesta."
+    }
+   ],
+   "tips": [
+    "«Ventana aparte» deja solo esta página: ábrela en el navegador de la interfaz de Steam (Shift+Tab) y tendrás el panel dentro del juego.",
+    "Todo lo que se hace queda en el Registro: quién, cuándo y a quién."
    ]
   },
   {
@@ -430,7 +529,7 @@
     },
     {
      "title": "Equipamiento y servidor",
-     "body": "Los jugadores reciben los equipos de la página Equipamiento del jugador; la reaparición instantánea los cura y llena sus cargadores. Un clic escribe lo que necesita un servidor de arena: sin espera de reaparición, sin temporizadores de entrada, sin infectados."
+     "body": "Los jugadores reciben los equipos de la página Equipo del jugador; la reaparición instantánea los cura y llena sus cargadores. Un clic escribe lo que necesita un servidor de arena: sin espera de reaparición, sin temporizadores de entrada, sin infectados."
     },
     {
      "title": "Zonas seguras",
@@ -528,7 +627,7 @@
   "settings.adminlog": "Activa -adminlog, que escribe el archivo .ADM. La página Jugadores y el registro de bajas se construyen con él y quedan vacíos sin él.",
   "validator.autofix": "Repara todo lo que tiene una reparación segura, con una copia de seguridad de cada archivo que toca: registra los archivos types que DayZ no carga, añade a cfglimitsdefinition.xml los nombres usage/value/tag/category desconocidos y quita lo que entró dos veces sin cambiar lo que usa el juego — un archivo registrado dos veces, una copia de un archivo types, un objeto, evento o preset repetido palabra por palabra, puntos de aparición y ajustes repetidos; un objeto dos veces en un archivo types se convierte en la única entrada que usa DayZ. Un archivo posterior que cambia un objeto o un evento es una sobrescritura (así cambian el botín los mods) y se queda. Los problemas que necesitan tu decisión solo se muestran.",
   "validator.severity": "Los errores rompen algo ahora. Las advertencias las tolera DayZ, pero suelen significar que la configuración no hace lo que pretendías.",
-  "wipe": "Elimina el estado guardado del mundo: jugadores, vehículos, bases. Las tablas de botín y las configuraciones no se tocan. Las carpetas se apartan en vez de borrarse, así que un error puede deshacerse a mano.",
+  "wipe": "Arranca el servidor con un mundo nuevo. «Todo» se lleva también a los personajes; «Solo el mundo» deja a los jugadores sus personajes y lo que llevan. Las tablas de botín y los ajustes no se tocan, y el mundo anterior se aparta para poder recuperarlo.",
   "events.nominal": "Cuántos eventos de este tipo mantiene el servidor a la vez. Vehículos, helicópteros estrellados, manadas de animales y grupos de infectados son todos eventos.",
   "events.minmax": "min y max limitan el tamaño del grupo por aparición. max=0 significa sin límite: por eso los eventos ambientales originales llevan min=100 max=0.",
   "events.children": "Las clases de objeto que genera este evento, con sus propios rangos de botín. Editarlas a mano es para lo que está el editor de Mission DB.",
@@ -553,7 +652,7 @@
   "attach.damage": "Estado en que aparece el objeto, de 0.0 (impecable) a 1.0 (arruinado). Deja ambos vacíos para mantener el valor por defecto de DayZ.",
   "attach.tags": "Restringe dónde se aplica la entrada, p. ej. floor o shelves. Separadas por comas. La mayoría no necesita ninguna.",
   "diag": "Coincidencia de patrones en el RPT más reciente y el registro del gestor. Reconoce los pocos fallos que de verdad detienen un servidor DayZ; el resto sigue requiriendo leer el registro, así que un resultado vacío no es un certificado de salud.",
-  "wipe.undo": "Un borrado mueve las carpetas del mundo a .dayz-manager/wipes/<marca de tiempo>/ en lugar de eliminarlas, así que se puede deshacer — hasta que el servidor genere estado nuevo, momento en que devolver el mundo viejo enterraría el nuevo.",
+  "wipe.undo": "Un wipe mueve las carpetas del mundo a .dayz-manager/wipes/<fecha>/ en lugar de borrarlas. Para recuperar un mundo, detén el servidor; el mundo que hay ahora se aparta primero, así que no se pierde nada en ningún caso.",
   "diag.mod_missing.title": "Falta en el servidor un mod listado en -mod",
   "diag.mod_missing.detail": "DayZ no pudo abrir {subject}. El mod está en los parámetros de arranque pero su carpeta falta o está incompleta: instálalo o vuelve a sincronizarlo en la página Mods y arranca de nuevo.",
   "diag.mod_missing_generic.title": "Falta un archivo que el servidor necesita",
@@ -608,7 +707,9 @@
   "server.logFile": "El archivo de la carpeta de perfil donde el servidor escribe la salida de su consola (por ejemplo server_console.log). Vacío: no se escribe.",
   "server.motd": "Mensaje del día: estas líneas se muestran en el chat una tras otra, con motdInterval segundos entre ellas, al entrar un jugador. Para recordatorios y la cuenta atrás de reinicio usa la página Mensajes del servidor (messages.xml).",
   "srvupd": "SteamCMD descarga el servidor DayZ (app de Steam 223350; la experimental, 1042420) en la carpeta de este servidor. Antes de actualizar, el panel aparta tus archivos —serverDZ.cfg, dayzsetting.xml, las listas de baneos y blanca, las configs de battleye y todos los archivos de misión salvo el guardado del mundo— y después devuelve cada uno que hubieras editado; la nueva versión de Bohemia queda al lado para comparar y tomarla. Los archivos que nunca editaste reciben la nueva versión. El servidor debe estar detenido mientras se actualiza.",
-  "srvupd.mode": "Cuando Bohemia publica un parche grande, los archivos de misión y los mods suelen necesitar cambios antes de que el servidor vuelva a arrancar: usa entonces «Avisarme» y actualiza a mano cuando estés listo. «Instalar automáticamente» va bien en semanas tranquilas: la comprobación encuentra la nueva build, el servidor se reinicia con la cuenta atrás habitual y vuelve con ella. Una actualización fallida no se reintenta sola para la misma build."
+  "srvupd.mode": "Cuando Bohemia publica un parche grande, los archivos de misión y los mods suelen necesitar cambios antes de que el servidor vuelva a arrancar: usa entonces «Avisarme» y actualiza a mano cuando estés listo. «Instalar automáticamente» va bien en semanas tranquilas: la comprobación encuentra la nueva build, el servidor se reinicia con la cuenta atrás habitual y vuelve con ella. Una actualización fallida no se reintenta sola para la misma build.",
+  "wipe.sched": "Un wipe siempre va con un reinicio. A su hora, el servidor se reinicia con la cuenta atrás habitual y tu propio aviso. Si el servidor está apagado en ese momento, el wipe espera a su próximo arranque; tras una caída también sigue esperando.",
+  "cfgprofiles.now": "El perfil cuyos ajustes usa el servidor. Lo que cambies en cualquier página le pertenece: guarda los cambios en el perfil o descártalos y recupera lo que estaba guardado."
  },
  "gameplay": {
   "version": "Versión del formato del archivo. La escribe DayZ — déjala como está.",
@@ -708,7 +809,9 @@
   "protectionTime": "Segundos que un candado rechaza entradas tras demasiados códigos erróneos.",
   "protectionResetTime": "Segundos tras los que un candado olvida los códigos erróneos y vuelve a contar desde cero.",
   "SandstormData": "Tormentas de arena (Nasdara).",
-  "sandstormFrequency": "Con qué frecuencia llegan las tormentas de arena: 0 = nunca, 1 = como en el juego, 2 = el doble."
+  "sandstormFrequency": "Con qué frecuencia llegan las tormentas de arena: 0 = nunca, 1 = como en el juego, 2 = el doble.",
+  "motorbikeDecayMultiplier": "Con qué rapidez se deterioran las motos cuando no hay ningún jugador a menos de 300 m. 1 = como en el juego, 0 = nada. Una moto tirada de lado se deteriora 4 veces más rápido, y una cerca de una bandera de territorio, más despacio.",
+  "carDecayMultiplier": "Con qué rapidez se deterioran los coches cuando no hay ningún jugador a menos de 300 m. 0 = nada, como en el juego; 1 = tan rápido como un bote o una moto."
  },
  "globals": {
   "AnimalMaxCount": "Número máximo de animales vivos a la vez en el mapa.",

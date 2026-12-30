@@ -20,10 +20,11 @@ import (
 	"encoding/xml"
 	"fmt"
 	"html"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 // RenderType produces one <type> block in the shape DayZ ships: four-space
@@ -86,7 +87,7 @@ func SaveTypes(path string, doc *TypesDoc) error {
 	if doc == nil || len(doc.dirty) == 0 {
 		return nil // nothing was changed — do not touch the file at all
 	}
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -458,6 +459,39 @@ func patchTypeBlock(block string, t *Type) (string, bool) {
 	return out, true
 }
 
+// Amount is how many of an item the map holds.
+type Amount struct{ Nominal, Min int }
+
+// SetAmountsSrc gives the named items (lower case) of a types.xml their
+// amounts, in every live entry of theirs; all else stays as it is. It returns
+// how many items it found.
+func SetAmountsSrc(src string, amounts map[string]Amount) (string, int) {
+	var b strings.Builder
+	last, found := 0, map[string]bool{}
+	for _, m := range blockSpans(maskComments(src), "type") {
+		key := strings.ToLower(src[m[2]:m[3]])
+		a, ok := amounts[key]
+		if !ok {
+			continue
+		}
+		var t Type
+		if err := xml.Unmarshal([]byte(maskComments(src[m[0]:m[1]])), &t); err != nil {
+			continue
+		}
+		t.Nominal, t.Min = ip(a.Nominal), ip(a.Min)
+		block, ok := patchTypeBlock(src[m[0]:m[1]], &t)
+		if !ok {
+			block = RenderType(&t)
+		}
+		found[key] = true
+		b.WriteString(src[last:m[0]])
+		b.WriteString(block)
+		last = m[1]
+	}
+	b.WriteString(src[last:])
+	return b.String(), len(found)
+}
+
 // dedupBlockRe matches one live <type name="X"> block, capturing the name.
 // It finds every live block of the file in one scan.
 var dedupBlockRe = regexp.MustCompile(`(?s)[ \t]*<type\s+name="([^"]+)"\s*(?:/>|>.*?</type>)[ \t]*\r?\n?`)
@@ -469,7 +503,7 @@ var dedupBlockRe = regexp.MustCompile(`(?s)[ \t]*<type\s+name="([^"]+)"\s*(?:/>|
 // Comments — including commented-out <type> blocks — are ignored and preserved
 // byte-for-byte. Returns the removed names (one entry per removed block).
 func DedupTypesFile(path string) ([]string, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -517,7 +551,7 @@ func RemoveTypesInSet(path string, drop map[string]bool) ([]string, error) {
 	if len(drop) == 0 {
 		return nil, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

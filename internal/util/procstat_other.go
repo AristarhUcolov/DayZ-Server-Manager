@@ -10,3 +10,5 @@ import "errors"
 func ProcessStats(pid uint32) (float64, uint64, error) {
 	return 0, 0, errors.New("process stats: unsupported on this OS")
 }
+
+func processorTimes() (idle, total uint64, ok bool) { return 0, 0, false }

@@ -20,12 +20,15 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"dayzmanager/internal/admlog"
+	"dayzmanager/internal/util"
 )
 
 type Player struct {
@@ -42,7 +45,10 @@ type Player struct {
 	PlayMin   int      `json:"playtimeMinutes"`
 	Kills     int      `json:"kills"`
 	Deaths    int      `json:"deaths"`
-	Online    bool     `json:"online"` // filled at serve time from RCon
+	// CombatLogs counts the times they left the server while unconscious or
+	// tied up.
+	CombatLogs int  `json:"combatLogs,omitempty"`
+	Online     bool `json:"online"` // filled at serve time from RCon
 	// BattlEye's GUID (32 hex) and the last IP address, learnt from RCon's
 	// player list while the player was online (matched by name).
 	BEGUID string `json:"beGuid,omitempty"`
@@ -89,6 +95,10 @@ type db struct {
 	Killfeed []KillEvent        `json:"killfeed"`
 	Offsets  map[string]int64   `json:"offsets"`
 	Bases    []BaseEvent        `json:"bases,omitempty"`
+	// Messages to the admins and blocked exploits (reports.go), oldest first,
+	// and the number the last one got.
+	Reports   []Report `json:"reports,omitempty"`
+	ReportSeq int64    `json:"reportSeq,omitempty"`
 	// BasesSeeded is set once the logs read before base events were kept
 	// have been searched for them (an upgrade from an older version).
 	BasesSeeded bool `json:"basesSeeded,omitempty"`
@@ -98,10 +108,22 @@ type Store struct {
 	mu   sync.Mutex
 	path string
 	d    db
+	// unread: players.json is there and could not be read — it is left alone.
+	unread bool
+	// unsaved: something changed under the lock; unlock writes it. saves counts
+	// these, onDisk is the one the file has.
+	unsaved bool
+	saves   int
+	file    sync.Mutex // of onDisk and the writing
+	onDisk  int
+	// The answer of OpenReports, kept outside mu (countReports).
+	openReports atomic.Int64
 	// open sessions: player key → connect time. Not persisted — a manager
 	// restart just misses one session's playtime, never corrupts totals.
 	open   map[string]time.Time
 	lastIn time.Time
+	// When each player last died, to count a death once (sameDeath).
+	diedAt map[string]time.Time
 	// Last-known ground position per player key, from any positioned ADM line
 	// (connect / hit / chat). In-memory only — this is "where were they last
 	// seen", used by the live map, not something to persist. Vanilla DayZ does
@@ -111,6 +133,8 @@ type Store struct {
 	// The positions before the last one, oldest first — the live map's trail
 	// of where each player went. In-memory, cut at a death or a disconnect.
 	trail map[string][]TrailPt
+	// repeat is set by apply when the event only repeats one that is there.
+	repeat bool
 	// Recent connects of watch-flagged players — a transient notification feed
 	// for the panel, not persisted (a fresh feed after a restart is fine).
 	watchLog []WatchEvent
@@ -121,6 +145,16 @@ type Store struct {
 	OnLive  func(LiveEvent)
 	opened  time.Time
 	pending []LiveEvent
+	// How far each log was read in this run of the manager (ingestFile).
+	tails map[string]tail
+}
+
+// tail is where the reading of a log stopped: the clock goes on from there,
+// since a piece from the middle of a log does not say which day it is.
+type tail struct {
+	off   int64
+	clock admlog.Clock
+	seen  time.Time // when it was last read to its end
 }
 
 // LiveEvent is a fresh admin-log event with the player it concerns.
@@ -151,36 +185,56 @@ const (
 	maxColdParse = 16 * 1024 * 1024
 )
 
-func Open(managerDir string) *Store {
+// Open loads the player base; logf (nil: nobody) is told when it cannot be.
+func Open(managerDir string, logf func(format string, args ...interface{})) *Store {
 	s := &Store{
 		path:      filepath.Join(managerDir, "players.json"),
 		d:         db{Players: map[string]*Player{}, Offsets: map[string]int64{}},
 		open:      map[string]time.Time{},
+		diedAt:    map[string]time.Time{},
 		lastPos:   map[string][]float64{},
 		lastPosAt: map[string]time.Time{},
 		trail:     map[string][]TrailPt{},
 		opened:    time.Now(),
+		tails:     map[string]tail{},
 	}
-	if data, err := os.ReadFile(s.path); err == nil {
-		_ = json.Unmarshal(data, &s.d)
-		if s.d.Players == nil {
-			s.d.Players = map[string]*Player{}
-		}
-		if s.d.Offsets == nil {
-			s.d.Offsets = map[string]int64{}
+	if err := util.LoadJSON(s.path, &s.d, logf); err != nil {
+		s.unread = true
+		if logf != nil {
+			logf("the player history cannot be read (%v): what happens in this run is not added to it", err)
 		}
 	}
+	if s.d.Players == nil {
+		s.d.Players = map[string]*Player{}
+	}
+	if s.d.Offsets == nil {
+		s.d.Offsets = map[string]int64{}
+	}
+	s.countReports()
 	return s
 }
 
-func (s *Store) save() {
-	data, err := json.MarshalIndent(&s.d, "", " ")
-	if err != nil {
+// save has the base written as soon as the store is released (unlock).
+func (s *Store) save() { s.unsaved = true }
+
+// unlock releases the store and then writes what changed: every page with
+// players needs the lock, and none of them should wait for the disk.
+func (s *Store) unlock() {
+	var data []byte
+	if s.unsaved && !s.unread { // unread: all the panel knew would be written over
+		data, _ = json.MarshalIndent(&s.d, "", " ")
+		s.saves++
+	}
+	s.unsaved = false
+	n := s.saves
+	s.mu.Unlock()
+	if data == nil {
 		return
 	}
-	tmp := s.path + ".tmp"
-	if os.WriteFile(tmp, data, 0o644) == nil {
-		_ = os.Rename(tmp, s.path)
+	s.file.Lock()
+	defer s.file.Unlock()
+	if n > s.onDisk && util.WriteFile(s.path, data, 0o644) == nil {
+		s.onDisk = n
 	}
 }
 
@@ -190,13 +244,17 @@ func (s *Store) Ingest(profilesDir string) {
 	s.mu.Lock()
 	live := s.ingestLocked(profilesDir)
 	hook := s.OnLive
-	s.mu.Unlock()
+	s.unlock()
 	if hook != nil {
 		for _, ev := range live {
 			hook(ev)
 		}
 	}
 }
+
+// newestLogs is how many logs are looked at themselves, not only in the
+// folder's listing.
+const newestLogs = 8
 
 func (s *Store) ingestLocked(profilesDir string) []LiveEvent {
 	s.pending = nil
@@ -215,14 +273,27 @@ func (s *Store) ingestLocked(profilesDir string) []LiveEvent {
 		s.d.BasesSeeded = true
 		changed = true
 	}
+	var logs []os.FileInfo
+	var times []time.Time
 	for _, e := range entries {
 		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".adm") {
 			continue
 		}
-		full := filepath.Join(profilesDir, e.Name())
-		info, err := e.Info()
-		if err != nil {
-			continue
+		if info, err := e.Info(); err == nil {
+			logs, times = append(logs, info), append(times, info.ModTime())
+		}
+	}
+	slices.SortFunc(times, func(a, b time.Time) int { return b.Compare(a) })
+	for _, info := range logs {
+		full := filepath.Join(profilesDir, info.Name())
+		// The game keeps its log open, and Windows tells the listing the size
+		// at the closing only: such a file is asked itself. It is one of the
+		// newest; of the closed ones, which may be thousands, the listing
+		// knows everything.
+		if len(times) <= newestLogs || !info.ModTime().Before(times[newestLogs-1]) {
+			if st, err := os.Stat(full); err == nil {
+				info = st
+			}
 		}
 		if s.ingestFile(full, info.Size(), info.ModTime()) {
 			changed = true
@@ -239,17 +310,20 @@ func (s *Store) ingestLocked(profilesDir string) []LiveEvent {
 // ingestFile reads the unparsed tail of one ADM file. Returns true when any
 // event was applied. Caller holds s.mu.
 func (s *Store) ingestFile(path string, size int64, mtime time.Time) bool {
+	tl, now := s.tails[path], time.Now()
 	off := s.d.Offsets[path]
 	if size < off {
 		off = 0 // rotated/truncated — start over
 	}
 	if size == off {
+		tl.seen = now
+		s.tails[path] = tl
 		return false
 	}
 	if size-off > maxColdParse {
 		off = size - maxColdParse
 	}
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return false
 	}
@@ -266,12 +340,21 @@ func (s *Store) ingestFile(path string, size int64, mtime time.Time) bool {
 		return false
 	}
 	chunk := data[:last+1]
-	s.d.Offsets[path] = off + int64(last+1)
+	if off == 0 || off != tl.off {
+		tl.clock = admlog.ClockAt(path, off)
+	}
+	tl.clock.Between(tl.seen, now)
+	tl.off, tl.seen = off+int64(last+1), now
+	s.d.Offsets[path] = tl.off
 
 	changed := false
-	s.eachEvent(path, chunk, off > 0, mtime, func(ev admlog.Event, at time.Time) {
+	eachEvent(chunk, &tl.clock, mtime, func(ev admlog.Event, at time.Time) {
+		s.repeat = false
 		if s.apply(ev, at.Format(time.RFC3339), at) {
 			changed = true
+			if s.repeat {
+				return // nothing new to tell
+			}
 			// Only what happened while the manager runs is news.
 			if s.OnLive != nil && !at.Before(s.opened.Add(-2*time.Minute)) && time.Since(at) < 10*time.Minute {
 				le := LiveEvent{Event: ev, At: at}
@@ -282,44 +365,31 @@ func (s *Store) ingestFile(path string, size int64, mtime time.Time) bool {
 			}
 		}
 	})
+	s.tails[path] = tl
 	return changed
 }
 
 // eachEvent parses a chunk of an .ADM file and calls fn with every event and
-// the moment it happened. midFile says the chunk starts after a seek, so its
-// first line may be a partial one.
-func (s *Store) eachEvent(path string, chunk []byte, midFile bool, mtime time.Time, fn func(admlog.Event, time.Time)) {
-	// Stamping every event with the file's mtime made a connect and its
-	// disconnect share a timestamp, so every session lasted 0 minutes. Rebuild
-	// the real moment from the log's header date plus each line's HH:MM:SS.
-	day := s.headerDay(path, mtime)
-	prev := time.Duration(-1)
-
+// the moment it happened: the clock knows how far the log had got before the
+// chunk. Without a date anywhere the file's own time has to do.
+func eachEvent(chunk []byte, clock *admlog.Clock, mtime time.Time, fn func(admlog.Event, time.Time)) {
 	sc := bufio.NewScanner(bytes.NewReader(chunk))
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	first := midFile
 	for sc.Scan() {
 		line := sc.Text()
-		if first {
-			first = false
-			// After a mid-file seek the first "line" may be a partial one.
-			if !strings.HasPrefix(line, "0") && !strings.HasPrefix(line, "1") && !strings.HasPrefix(line, "2") {
-				continue
-			}
-		}
+		at, dated := clock.At(line)
 		ev, ok := admlog.ParseLine(line)
 		if !ok {
 			continue
 		}
-		at := mtime
-		if tod, ok := admlog.TimeOfDay(ev.Time); ok && !day.IsZero() {
-			// A log that runs past midnight wraps back to 00:00 — roll the day
-			// forward when the clock goes backwards.
-			if prev >= 0 && tod < prev {
-				day = day.AddDate(0, 0, 1)
+		if !dated {
+			at = mtime
+			if !clock.Known() {
+				*clock = admlog.ClockOn(mtime)
+				if t, ok := clock.At(line); ok {
+					at = t
+				}
 			}
-			prev = tod
-			at = day.Add(tod)
 		}
 		fn(ev, at)
 	}
@@ -359,14 +429,15 @@ func (s *Store) seedBases(profilesDir string, entries []os.DirEntry) {
 			from = 0
 		}
 		budget -= f.off - from
-		fh, err := os.Open(f.path)
+		fh, err := util.Open(f.path)
 		if err != nil {
 			continue
 		}
 		data := make([]byte, f.off-from)
 		n, _ := fh.ReadAt(data, from)
 		fh.Close()
-		s.eachEvent(f.path, data[:n], from > 0, f.mtime, func(ev admlog.Event, at time.Time) {
+		clock := admlog.ClockAt(f.path, from)
+		eachEvent(data[:n], &clock, f.mtime, func(ev admlog.Event, at time.Time) {
 			if b, ok := baseEvent(ev, at); ok {
 				found = append(found, b)
 			}
@@ -420,7 +491,38 @@ func (s *Store) player(id, name, stamp string) *Player {
 }
 
 func (s *Store) apply(ev admlog.Event, stamp string, at time.Time) bool {
+	if ev.ID == "" && ev.SteamID != "" {
+		// The one line that may name a player by their SteamID: without the
+		// ID of the other lines it would make a second player of the same one.
+		key := s.keyByName(ev.Player)
+		if key == "" {
+			return false
+		}
+		ev.ID = s.d.Players[key].ID
+	}
 	switch ev.Type {
+	case "report", "exploit":
+		if ev.Message == "" {
+			return false
+		}
+		key := ""
+		if ev.ID != "" {
+			if p := s.player(ev.ID, ev.Player, stamp); p != nil {
+				key = p.Key
+			}
+		} else {
+			key = s.keyByName(ev.Player)
+		}
+		s.repeat = !s.addReport(ev, key, stamp, at)
+		return true
+	case "combatlog":
+		p := s.player(ev.ID, ev.Player, stamp)
+		if p == nil {
+			return false
+		}
+		p.CombatLogs++
+		s.recordPos(p.Key, xz(ev.Pos), at)
+		return true
 	case "connect":
 		p := s.player(ev.ID, ev.Player, stamp)
 		if p == nil {
@@ -455,6 +557,7 @@ func (s *Store) apply(ev admlog.Event, stamp string, at time.Time) bool {
 		victim := s.player(ev.ID, ev.Player, stamp)
 		if victim != nil {
 			victim.Deaths++
+			s.diedAt[victim.Key] = at
 			s.dropPos(victim.Key) // the body stays, the player respawns elsewhere
 		}
 		var killerName string
@@ -486,14 +589,17 @@ func (s *Store) apply(ev admlog.Event, stamp string, at time.Time) bool {
 		if p == nil {
 			return false
 		}
-		p.Deaths++
-		s.dropPos(p.Key)
 		// A bare death line is bleeding, starvation, hypothermia — environment,
 		// not a suicide, unless the log says so.
 		kind := "env"
 		if strings.Contains(strings.ToLower(ev.Message), "suicide") {
 			kind = "suicide"
 		}
+		if s.sameDeath(p.Key, ev.Player, at, kind, ev.Source) {
+			return true
+		}
+		p.Deaths++
+		s.dropPos(p.Key)
 		s.pushKill(KillEvent{At: stamp, Time: ev.Time, Victim: ev.Player,
 			Kind: kind, Suicide: kind == "suicide", Source: ev.Source,
 			Pos: xz(ev.Pos)})
@@ -509,8 +615,8 @@ func (s *Store) apply(ev admlog.Event, stamp string, at time.Time) bool {
 		// The 5-minute player list, and every other line about a player that
 		// carries a position (placing, building, emotes, unconsciousness):
 		// all of them say where the player is now.
-		if ev.Player == "" || ev.Pos == nil {
-			return false
+		if ev.Player == "" || ev.Pos == nil || ev.Dead {
+			return false // a body stays where it fell, the player does not
 		}
 		p := s.player(ev.ID, ev.Player, stamp)
 		if p == nil {
@@ -659,7 +765,7 @@ func (s *Store) Snapshot(killLimit int) ([]Player, []KillEvent) {
 // The metadata is persisted immediately and never overwritten by ADM ingestion.
 func (s *Store) SetMeta(key, note string, watch bool) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	p := s.d.Players[key]
 	if p == nil {
 		return false
@@ -683,7 +789,7 @@ type OnlineRef struct {
 // many players changed.
 func (s *Store) LinkRCon(online []OnlineRef) int {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlock()
 	n := 0
 	for _, o := range online {
 		guid := strings.ToLower(strings.TrimSpace(o.GUID))
@@ -788,21 +894,4 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
-}
-
-// headerDay reads the date from an .ADM header, falling back to the file's
-// mtime when the header is missing or unparseable.
-func (s *Store) headerDay(path string, mtime time.Time) time.Time {
-	f, err := os.Open(path)
-	if err != nil {
-		return time.Date(mtime.Year(), mtime.Month(), mtime.Day(), 0, 0, 0, 0, mtime.Location())
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for i := 0; i < 5 && sc.Scan(); i++ {
-		if d, ok := admlog.HeaderDate(sc.Text()); ok {
-			return d
-		}
-	}
-	return time.Date(mtime.Year(), mtime.Month(), mtime.Day(), 0, 0, 0, 0, mtime.Location())
 }

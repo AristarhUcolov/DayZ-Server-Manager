@@ -9,11 +9,11 @@ package web
 
 import (
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
 	"dayzmanager/internal/players"
+	"dayzmanager/internal/util"
 )
 
 func (h *handlers) playerProfile(w http.ResponseWriter, r *http.Request) {
@@ -88,12 +88,15 @@ func (h *handlers) playerProfile(w http.ResponseWriter, r *http.Request) {
 		out["ban"] = ban
 	}
 	if dayzID != "" {
-		if data, err := os.ReadFile(h.whitelistPath()); err == nil {
+		if data, err := util.ReadFile(h.whitelistPath()); err == nil {
 			for _, e := range parseDayZBans(string(data)) {
 				if sameDayZID(e.ID, dayzID) { // a Steam64 line counts too
 					out["whitelisted"] = true
 				}
 			}
+		}
+		if id, n, ok := h.priorityOf(dayzID); ok {
+			out["priority"] = map[string]string{"id": id, "note": n.Note, "until": n.Until}
 		}
 	}
 	if online {

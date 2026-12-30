@@ -23,8 +23,6 @@ package types
 
 import (
 	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -42,8 +40,7 @@ type EcoFileRef struct {
 }
 
 var (
-	reModedCE = regexp.MustCompile(`(?s)<ce\s+folder="moded_types"\s*>(.*?)</ce>`)
-	reAnyCE   = regexp.MustCompile(`(?s)<ce\s+folder="([^"]+)"\s*>(.*?)</ce>`)
+	reAnyCE = regexp.MustCompile(`(?s)<ce\s+folder="([^"]+)"\s*>(.*?)</ce>`)
 	// Attribute order is not significant in XML, and mod installers do write
 	// `<file type="types" name="x.xml"/>`. Requiring name-before-type meant
 	// those entries were invisible: the validator skipped them, and the Moded
@@ -101,14 +98,16 @@ func ModedDir(serverDir, missionTemplate string) string {
 	return filepath.Join(MissionDir(serverDir, missionTemplate), ModedFolder)
 }
 
-// ListEconomyCE returns every <file> referenced from cfgeconomycore.xml.
+// ListEconomyCE returns every <file> referenced from cfgeconomycore.xml. A
+// block or a line an admin switched off with <!-- --> is not one: the server
+// does not read it.
 func ListEconomyCE(path string) ([]EcoFileRef, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 	var out []EcoFileRef
-	for _, ce := range reAnyCE.FindAllStringSubmatch(string(data), -1) {
+	for _, ce := range reAnyCE.FindAllStringSubmatch(maskComments(string(data)), -1) {
 		folder := ce[1]
 		for _, f := range reFileTag.FindAllStringSubmatch(ce[2], -1) {
 			name, typ := fileAttrs(f[1])
@@ -141,44 +140,23 @@ func RegisteredInModed(path string) (map[string]bool, error) {
 // the moded_types CE block, creating the block before </economycore> if
 // it does not yet exist. No-op if the file is already listed.
 func RegisterModedFile(ecoPath, fileName, fileType string) error {
-	data, err := os.ReadFile(ecoPath)
-	if err != nil {
-		return err
-	}
-	s := string(data)
-	// Escaped: a name with "&" written raw makes the whole file unreadable
-	// to a strict XML reader.
-	esc := xmlAttr(fileName)
-	entry := fmt.Sprintf(`<file name="%s" type="%s" />`, esc, xmlAttr(fileType))
-
-	if m := reModedCE.FindStringSubmatchIndex(s); m != nil {
-		inner := s[m[2]:m[3]]
-		if strings.Contains(inner, `name="`+fileName+`"`) || strings.Contains(inner, `name="`+esc+`"`) {
-			return nil // already registered
-		}
-		newInner := strings.TrimRight(inner, " \t\n") + "\n        " + entry + "\n    "
-		s = s[:m[2]] + newInner + s[m[3]:]
-	} else {
-		if !strings.Contains(s, "</economycore>") {
-			return fmt.Errorf("invalid cfgeconomycore.xml: no </economycore> tag")
-		}
-		block := fmt.Sprintf("    <ce folder=\"moded_types\">\n        %s\n    </ce>\n", entry)
-		s = strings.Replace(s, "</economycore>", block+"</economycore>", 1)
-	}
-	return atomicWriteFile(ecoPath, []byte(s))
+	return RegisterCEFiles(ecoPath, ModedFolder, [][2]string{{fileName, fileType}})
 }
 
 // UnregisterModedFile removes the matching <file> line. If the enclosing
 // moded_types block becomes empty it is removed too. Returns true when
 // something was actually removed.
 func UnregisterModedFile(ecoPath, fileName string) (bool, error) {
-	data, err := os.ReadFile(ecoPath)
+	data, err := util.ReadFile(ecoPath)
 	if err != nil {
 		return false, err
 	}
 	s := string(data)
 
-	m := reModedCE.FindStringSubmatchIndex(s)
+	// Looked for in the text without its comments: the line the server reads
+	// is the one to take out.
+	masked := maskComments(s)
+	m := reCEFolder(ModedFolder).FindStringSubmatchIndex(masked)
 	if m == nil {
 		return false, nil
 	}
@@ -189,12 +167,16 @@ func UnregisterModedFile(ecoPath, fileName string) (bool, error) {
 	// and against the non-self-closing `<file …></file>` form it matched only
 	// the opening tag and left an orphan `</file>` behind, which makes
 	// cfgeconomycore.xml malformed and the server refuse the mission.
-	lineRe := regexp.MustCompile(`[^\S\n]*<file\b[^>]*\bname="(?:` + regexp.QuoteMeta(fileName) + `|` + regexp.QuoteMeta(xmlAttr(fileName)) +
+	lineRe := regexp.MustCompile(`(?i)[^\S\n]*<file\b[^>]*\bname="(?:` + regexp.QuoteMeta(fileName) + `|` + regexp.QuoteMeta(xmlAttr(fileName)) +
 		`)"[^>]*(?:/>|>\s*</file>)[^\S\n]*\n?`)
-	if !lineRe.MatchString(inner) {
+	locs := lineRe.FindAllStringIndex(masked[m[2]:m[3]], -1)
+	if len(locs) == 0 {
 		return false, nil
 	}
-	newInner := lineRe.ReplaceAllString(inner, "")
+	newInner := inner
+	for i := len(locs) - 1; i >= 0; i-- {
+		newInner = newInner[:locs[i][0]] + newInner[locs[i][1]:]
+	}
 
 	if strings.TrimSpace(newInner) == "" {
 		// Remove the whole <ce folder="moded_types">...</ce> block (and its line).
@@ -222,10 +204,6 @@ func atomicWriteFile(path string, data []byte) error {
 	// stops the mission loading. Every other writer in the codebase backs up
 	// first — this one did not.
 	_ = util.BackupBeforeWrite(path)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
 	defer forgetParsed(path)
-	return os.Rename(tmp, path)
+	return util.WriteFile(path, data, 0o644)
 }

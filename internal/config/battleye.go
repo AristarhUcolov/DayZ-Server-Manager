@@ -112,7 +112,11 @@ func EnsureBEConfig(beDir, password string, port int, forcePort bool) (bool, err
 
 	orig := ""
 	var lines []string
-	if data, err := os.ReadFile(path); err == nil {
+	data, err := util.ReadIfThere(path)
+	if err != nil {
+		return false, err // written anew, it would lose its other settings
+	}
+	if data != nil {
 		orig = strings.ReplaceAll(string(data), "\r\n", "\n")
 		lines = strings.Split(orig, "\n")
 	}
@@ -157,18 +161,14 @@ func EnsureBEConfig(beDir, password string, port int, forcePort bool) (bool, err
 	if orig == out {
 		return false, nil
 	}
-	tmp := path + ".tmp"
 	// The only writer in the codebase that did not keep a copy — and it is the
 	// one holding the RCon credentials.
 	_ = util.BackupBeforeWrite(path)
-	if err := os.WriteFile(tmp, []byte(out), 0o644); err != nil {
-		return false, err
-	}
-	return true, os.Rename(tmp, path)
+	return true, util.WriteFile(path, []byte(out), 0o644)
 }
 
 func parseBEConfig(path string) *BEConfig {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return nil
 	}

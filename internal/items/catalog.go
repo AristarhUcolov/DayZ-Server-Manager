@@ -187,6 +187,29 @@ func Load(serverDir string, modDirs []string) (*Data, error) {
 	return d, nil
 }
 
+// Ready is the catalog when it is at hand already, nil when the archives would
+// have to be read for it: that takes seconds.
+func Ready(serverDir string, modDirs []string) *Data {
+	files, _ := pboFiles(serverDir, modDirs)
+	if len(files) == 0 {
+		return nil
+	}
+	fp := fingerprint(files)
+	cache.Lock()
+	defer cache.Unlock()
+	if d, ok := cache.m[fp]; ok {
+		return d
+	}
+	d := loadDisk(fp)
+	if d != nil {
+		if cache.m == nil || len(cache.m) > 6 {
+			cache.m = map[string]*Data{}
+		}
+		cache.m[fp] = d
+	}
+	return d
+}
+
 type pboFile struct {
 	path string
 	mod  string // "@Name", "" for the game

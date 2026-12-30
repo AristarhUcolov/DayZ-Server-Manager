@@ -13,8 +13,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 // ServerMessage is one <message>.
@@ -190,7 +193,7 @@ func xmlTrue(v string) bool {
 
 // LoadMessages reads the file; a missing one is an empty document.
 func LoadMessages(path string) (*MessagesDoc, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if os.IsNotExist(err) {
 		return &MessagesDoc{Messages: []ServerMessage{}}, nil
 	}
@@ -310,11 +313,36 @@ func SaveMessages(path string, d *MessagesDoc) error {
 // ShutdownDeadline is the countdown that ends the server's run: the shortest
 // deadline of a message that shuts it down, 0 when none does.
 func (d *MessagesDoc) ShutdownDeadline() int {
-	best := 0
-	for _, m := range d.Messages {
-		if m.Shutdown && m.Deadline > 0 && (best == 0 || m.Deadline < best) {
-			best = m.Deadline
+	m, _ := EndingCountdown(d.Messages)
+	return m.Deadline
+}
+
+// EndingCountdown is the message whose countdown ends the server's run: the
+// shortest of those that shut it down.
+func EndingCountdown(list []ServerMessage) (ServerMessage, bool) {
+	var best ServerMessage
+	for _, m := range list {
+		if m.Shutdown && m.Deadline > 0 && (best.Deadline == 0 || m.Deadline < best.Deadline) {
+			best = m
 		}
 	}
-	return best
+	return best, best.Deadline > 0
+}
+
+var reTmin = regexp.MustCompile(`(?i)#tmin`)
+
+// CountdownText is a countdown's text with the minutes left.
+func CountdownText(text string, left int) string {
+	return reTmin.ReplaceAllLiteralString(text, strconv.Itoa(left))
+}
+
+// CountdownTemplate is the text with "{m}" for the minutes, as the panel's own
+// restart warnings have it.
+func CountdownTemplate(text string) string { return reTmin.ReplaceAllLiteralString(text, "{m}") }
+
+var reServerName = regexp.MustCompile(`(?i)#name`)
+
+// WithServerName puts the server's name in for #name.
+func WithServerName(text, name string) string {
+	return reServerName.ReplaceAllLiteralString(text, name)
 }

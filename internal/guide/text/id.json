@@ -20,7 +20,7 @@
    ],
    "tips": [
     "Jika panel hanya digunakan di PC ini, kata sandi tidak diperlukan. Untuk membukanya dari ponsel atau dari tempat lain, atur login panel terlebih dahulu — saat penyiapan awal atau di Pengaturan → Login panel.",
-    "Hampir semua editor file menolak menyimpan selama server berjalan — DayZ mengunci file-filenya sendiri. Hentikan server terlebih dahulu; panel akan memberi tahu jika inilah penyebabnya.",
+    "Pengaturan bisa disimpan kapan saja. Saat server berjalan, perubahan langsung tersimpan dan berlaku saat mulai ulang berikutnya; bilah di atas menampilkan apa yang menunggu dan bisa memulai ulang server dengan peringatan kepada pemain. Untuk mengunci halaman saat server berjalan seperti di versi sebelumnya, gunakan Pengaturan → Umum.",
     "Saat komputer tidur, server DayZ dan panel ikut berhenti — seolah-olah manajer menutup sendiri. Selama server berjalan, manajer menjaga komputer tetap terjaga (Pengaturan → Umum → Jaga komputer tetap terjaga); di server sewaan, tutup jendela jarak jauh alih-alih keluar."
    ]
   },
@@ -63,7 +63,7 @@
     },
     {
      "title": "Aktifkan untuk peluncuran",
-     "body": "Menginstal tidak sama dengan memuat. Nyalakan sakelar Mod pada baris mod untuk menambahkannya ke -mod. Gunakan sakelar Sisi server hanya untuk mod yang TIDAK boleh dimiliki klien (alat admin)."
+     "body": "Memasang tidak sama dengan memuat: hanya mod yang aktif yang masuk ke -mod. Sakelar “Aktif” di barisnya melakukan keduanya: memasang mod bila belum ada, lalu mengaktifkannya. Gunakan sakelar “Sisi server” hanya untuk mod yang TIDAK boleh dimiliki klien (alat admin)."
     },
     {
      "title": "Perhatikan urutan muat",
@@ -71,7 +71,7 @@
     }
    ],
    "tips": [
-    "Perbarui menyalin file yang lebih baru dari sumber mod ke server. Aktifkan Perbarui mod setiap kali mulai ulang di Pengaturan agar mod tetap sinkron secara otomatis.",
+    "Strip di atas halaman menampilkan pemeriksaan otomatis: kapan terakhir mencari versi baru, apa yang ditemukan, dan apa yang gagal. Bila aktif, panel mengunduh versi baru sementara orang bermain, memperingatkan pemain, lalu memulai ulang server. Atur di Pengaturan → Umum.",
     "Saat mod di-uninstal, .bikey-nya hanya dihapus jika tidak ada mod terinstal lain yang memakai kunci yang sama, sehingga kunci bersama (Expansion) tetap utuh.",
     "Jika sebuah mod membawa loot, gunakan Tambah loot mod pada barisnya — Manager menemukan types.xml milik mod tersebut dan mendaftarkannya untuk Anda.",
     "Di Linux, server hanya memuat mod yang nama folder dan file-nya berhuruf kecil. Manager mengganti namanya saat instal dan pembaruan, dan halaman Mod menandai apa pun yang hurufnya masih salah.",
@@ -102,6 +102,7 @@
    ],
    "tips": [
     "Simpan item Anda sendiri di file types kustom alih-alih mengedit types.xml vanilla — Manager mendaftarkannya di cfgeconomycore.xml untuk Anda, dan pembaruan game tidak dapat menimpanya.",
+    "Tombol “Yang baru di DayZ” menampilkan apa yang masuk ke game sejak types.xml Anda dibuat, serta item dari peta lain. Centang yang Anda inginkan: panel menambahkan setiap item beserta aksesorinya dan setiap kendaraan beserta tempatnya di peta.",
     "Jalankan Validator setelah setiap edit massal. Perbaiki otomatis menambahkan nama usage/value/tag yang tidak dikenal ke cfglimitsdefinition.xml — justru itulah yang membuat loot mod mulai spawn."
    ]
   },
@@ -149,7 +150,7 @@
    ],
    "tips": [
     "healthMin/healthMax adalah pecahan kesehatan: 1.0 berarti prima, 0.0 berarti hancur. Biarkan semuanya prima agar pemain yang baru spawn tidak datang dengan pakaian usang.",
-    "Loadout disimpan saat server berhenti, seperti setiap perubahan konfigurasi — jalankan server lagi setelahnya.",
+    "Loadout pemain bisa diubah saat server berjalan; pemain mendapatkannya setelah mulai ulang berikutnya.",
     "Pembaruan server DayZ mengganti cfggameplay.json dan melupakan loadout Anda. Manager mendaftarkannya lagi dan menyalakan kembali sakelarnya sebelum start berikutnya — dan halaman menampilkan setiap file yang belum tersambung.",
     "Senjata dengan magasin muncul terisi, dengan peluru di kamar — tidak ada yang perlu menekan R; tombol Isi melakukannya dalam satu klik. Bayonet dan peredam saling meniadakan, dan lampu senjata butuh handguard berel: editor memperingatkan dan menawarkan perbaikan.",
     "Karakter baru di bagian atas halaman menentukan bagaimana setiap karakter baru memulai — kenyang, tidak haus, dan hangat jika Anda mau. Panel menerapkannya dengan mod sisi servernya sendiri; pemain tidak mengunduh apa pun."
@@ -170,7 +171,7 @@
     },
     {
      "title": "Umumkan dan jadwalkan",
-     "body": "Pengumuman terjadwal dikirim pada jam tertentu; pengumuman berkala diulang setiap N menit. Keduanya dikirim lewat RCon, jadi kata sandinya harus sudah aktif."
+     "body": "Pesan server → Dari panel: sambutan bagi setiap orang yang bergabung, pesan pada waktu tertentu dan setiap beberapa menit. Semuanya dikirim lewat RCon, jadi kata sandinya harus sudah berlaku."
     }
    ],
    "tips": [
@@ -184,25 +185,52 @@
   {
    "id": "messages",
    "title": "Pesan server",
-   "intro": "db/messages.xml adalah sistem pesan bawaan DayZ: sambutan setelah masuk, pengingat berpewaktu, dan hitung mundur yang mematikan server untuk mulai ulang. Halaman Pesan server menyuntingnya tanpa XML.",
+   "intro": "Yang dibaca pemain di dalam game: sambutan, pengingat, hitung mundur mulai ulang. Halaman ini punya dua tab karena ada dua cara: panel mengirim sendiri pesan lewat RCon, dan DayZ menampilkan yang ada di berkasnya sendiri, db/messages.xml.",
    "steps": [
     {
      "title": "Sambut pemain",
-     "body": "Tulis apa yang dibaca pemain setelah masuk — langsung atau beberapa menit kemudian. Beberapa sambutan tampil bergiliran."
+     "body": "Dari panel → Saat pemain bergabung: hanya pemain itu yang melihatnya, satu menit atau lebih setelah ia muncul di dunia. Sisipkan nilai seperti {player}, {online}, atau {restartIn}; pratinjau menampilkan teks persis seperti bila dikirim sekarang."
     },
     {
      "title": "Pengingat berpewaktu",
-     "body": "Aturan, tautan Discord, sebuah event: pengingat berulang setiap N menit selama server berjalan."
+     "body": "“Pada waktu tertentu” dan “Setiap beberapa menit”: aturan, tautan Discord, acara malam ini. Tersimpan saat Anda mengetik dan langsung bekerja, tanpa mulai ulang."
     },
     {
      "title": "Hitung mundur mulai ulang",
-     "body": "Aktifkan dan atur menitnya: DayZ memperingatkan pemain dan mematikan server di akhir. Panel tahu penghentian itu adalah mulai ulang, menyalakan server lagi, dan tidak menghitungnya sebagai crash."
+     "body": "Di tab messages.xml, aktifkan dan atur menitnya: pemain diperingatkan, lalu di akhir server berhenti. Panel tahu bahwa itu adalah mulai ulang, menjalankan server lagi, dan tidak menghitungnya sebagai mogok."
     }
    ],
    "tips": [
-    "Pesan-pesan ini tidak memerlukan RCon: DayZ sendiri yang menampilkannya.",
+    "Server Linux DayZ 1.30 membaca messages.xml tetapi tidak menampilkan apa pun kepada pemain — ini bug game. Di sana panel mengirim sendiri pesan ini lewat RCon.",
     "Lanjutan menampilkan satu siklus mulai ulang di garis waktu, setiap pesan dengan semua pengaturannya, dan berkasnya sebagai XML — komentar tetap ada.",
-    "Pengumuman milik panel (RCon), di bagian bawah halaman ini, adalah cara lainnya: pada jam tertentu atau setiap beberapa menit, selama server berjalan."
+    "Pesan yang nilainya tidak diketahui saat itu — misalnya tidak ada wipe yang direncanakan — dilewati, bukan dikirim dengan bagian kosong."
+   ]
+  },
+  {
+   "id": "restarts",
+   "title": "Mulai ulang dan wipe",
+   "intro": "DayZ hanya membaca berkasnya saat dijalankan, jadi sebagian besar perubahan menunggu mulai ulang. Panel memulai ulang server menurut jadwal, lebih dulu memperingatkan pemain, lalu menerapkan apa yang menunggu: pengaturan, mod, peta lain, wipe.",
+   "steps": [
+    {
+     "title": "Atur jadwalnya",
+     "body": "Pengaturan → Mulai ulang & jadwal: setiap beberapa jam atau pada jam tertentu, di hari yang Anda pilih. Di sana juga diatur kapan pemain diperingatkan dan apa yang mereka baca."
+    },
+    {
+     "title": "Tunda mulai ulang atau batalkan",
+     "body": "Selama hitung mundur berjalan, bilah di atas menampilkannya. Tombolnya menunda mulai ulang 5 menit sampai 2 jam atau membatalkannya, dan pemain diberi tahu."
+    },
+    {
+     "title": "Rencanakan wipe",
+     "body": "Wipe: saat mulai ulang berikutnya, setelah hitung mundur, atau langsung — atau dengan sendirinya, misalnya Kamis pertama setiap bulan. Atur ulang semuanya, atau hanya dunia agar pemain tetap memiliki karakternya. Hitung mundur memberi tahu pemain bahwa wipe akan datang."
+    },
+    {
+     "title": "Berganti antara susunan lengkap",
+     "body": "Profil konfigurasi adalah satu set lengkap pengaturan dengan nama: loot lebih banyak di akhir pekan, acara khusus. Label di samping nama server menunjukkan mana yang dipakai dan bisa berganti ke yang lain, saat mulai ulang berikutnya atau sekarang juga. Jadwal juga bisa menggantinya."
+    }
+   ],
+   "tips": [
+    "Setelah wipe, dunia lama hanya disisihkan: Wipe → Wipe sebelumnya mengembalikannya saat server berhenti. Anda yang menentukan berapa dunia lama yang disimpan.",
+    "Setelah mogok, panel menjalankan server lagi, tetapi wipe yang direncanakan tidak dilakukan saat itu: ia menunggu mulai ulang yang sebenarnya."
    ]
   },
   {
@@ -229,6 +257,29 @@
    ]
   },
   {
+   "id": "holidays",
+   "title": "Hari raya",
+   "intro": "Pohon Natal, kereta luncur Sinterklas, telur Paskah, api unggun, dan kepala labu ada di berkas DayZ sepanjang tahun, hanya dimatikan. Panel mengaktifkannya untuk hari raya dan mengembalikan semuanya setelah itu. Tidak perlu mod.",
+   "steps": [
+    {
+     "title": "Aktifkan hari raya",
+     "body": "Di halaman “Hari raya”, tekan “Aktif” di samping Tahun Baru, Halloween, atau yang lain. “Tampilkan isinya” memuat semuanya beserta jumlah tempat di peta Anda."
+    },
+    {
+     "title": "Atau biarkan datang setiap tahun",
+     "body": "Pilih “Setiap tahun” dan atur harinya. Hari raya mulai dan berakhir dengan sendirinya, bersama mulai ulang server pada hari-hari itu."
+    },
+    {
+     "title": "Pilih apa yang datang",
+     "body": "Matikan bagian yang tidak Anda inginkan dan tentukan seberapa banyak barang di peta. Ulang tahun server bekerja dengan cara yang sama, pada hari pilihan Anda: kado, perlengkapan pesta, dan kembang api."
+    }
+   ],
+   "tips": [
+    "Panel mengingat setiap angka yang diubahnya dan mengembalikan yang lama. Angka yang Anda ubah sendiri selama hari raya tetap seperti yang Anda atur.",
+    "Di peta tanpa tempat untuk pohon Natal, panel memilih beberapa di tengah kotanya. “Spawn event” menunjukkan letaknya."
+   ]
+  },
+  {
    "id": "maps",
    "title": "Peta, event, dan kendaraan",
    "intro": "Semua yang terjadi di peta tersimpan di folder misi. Halaman-halaman ini membacanya secara langsung: medan, tier loot, bangunan, dan zona terkontaminasi digambar dari file misi Anda sendiri, sehingga peta sesuai dengan server Anda — termasuk peta mod.",
@@ -248,8 +299,31 @@
    ],
    "tips": [
     "Tidak ada gambar peta yang disertakan — lapisannya berasal dari file misi Anda. Untuk peta seperti foto, muat gambar tampak atas milik Anda sendiri di pengaturan peta.",
-    "Seperti editor lainnya, halaman-halaman ini hanya menyimpan saat server dihentikan.",
+    "Yang Anda ubah di halaman ini saat server berjalan berlaku saat mulai ulang berikutnya.",
     "Setiap peta punya penggaris (ukur jarak, salin koordinat) dan penanda admin — catatan seperti base klan atau pedagang yang dilihat setiap admin server di setiap peta. Heatmap menambahkan pembangunan, serbuan, dan persembunyian dari log admin; Peta live menunjukkan ke mana setiap pemain pergi."
+   ]
+  },
+  {
+   "id": "objects",
+   "title": "Objek khusus",
+   "intro": "Kamp pedagang, jembatan, satu pangkalan militer: game bisa menempatkan bangunan dan benda yang tidak ada di peta standar. Game membacanya dari berkas di folder misi, dan pemain tidak mengunduh apa pun.",
+   "steps": [
+    {
+     "title": "Bangun lokasi atau ambil yang siap pakai",
+     "body": "DayZ Editor, mod gratis dari Workshop, memungkinkan Anda membangun langsung di dunia game. Panel membaca proyeknya, peta Expansion, daftar .json milik game, dan baris SpawnObject dari init.c."
+    },
+    {
+     "title": "Tambahkan ke server",
+     "body": "Objek khusus → Tambah objek: letakkan berkas atau tempelkan barisnya. Panel mengubahnya, memasukkannya ke daftar game di cfggameplay.json, dan memberi tahu apa yang harus ditinggalkan."
+    },
+    {
+     "title": "Periksa di peta",
+     "body": "Setiap objek adalah titik di peta. Yang merah bermasalah: kelas tidak dikenal, tempat di luar peta, pengulangan. Aktifkan atau matikan seluruh berkas, atau hapus objek satu per satu; mulai ulang berikutnya membawa perubahannya."
+    }
+   ],
+   "tips": [
+    "Bangunan yang berasal dari mod hanya muncul selama mod itu aktif.",
+    "Lapisan “Objek khusus” juga menampilkannya di peta lain: berguna untuk menempatkan titik event dan zona di sekitar lokasi baru."
    ]
   },
   {
@@ -271,7 +345,7 @@
     }
    ],
    "tips": [
-    "Wipe menghapus status dunia yang tersimpan — pemain, kendaraan, base. Tabel loot dan konfigurasi Anda tidak disentuh. Folder dipindahkan terlebih dahulu, sehingga wipe yang keliru dapat dipulihkan secara manual.",
+    "Wipe hanya menghapus dunia yang tersimpan — pemain, kendaraan, markas; tabel loot dan pengaturan tetap ada. Dunia lama disisihkan dan bisa dikembalikan: lihat “Mulai ulang dan wipe”.",
     "Mulai ulang saat crash (watchdog) menjalankan server lagi jika server tertutup dengan sendirinya. Setelah tiga crash dalam lima menit, watchdog berhenti dan menampilkan banner — crash berulang memerlukan manusia, bukan mulai ulang lagi.",
     "Pengaturan → Umum → Mulai otomatis menjalankan Manager bersama komputer, dan setiap server bisa ikut mulai bersama Manager — setelah listrik padam semuanya kembali sendiri.",
     "Jika manajer tertutup secara tak terduga, penjaganya menjalankannya lagi di baki sistem (paling banyak tiga kali dalam 15 menit) dan dasbor memberitahukannya — beserta catatan crash Windows jika ada. Matikan di Pengaturan → Umum."
@@ -297,7 +371,7 @@
    ],
    "tips": [
     "Kotak validitas konfigurasi menjalankan validator lengkap, yang butuh sedikit waktu pada misi besar — kotak ini terisi satu atau dua detik setelah kotak lainnya.",
-    "Memulihkan cadangan memerlukan server dalam keadaan berhenti, seperti setiap perubahan konfigurasi lainnya."
+    "Satu berkas bisa dikembalikan kapan saja; server yang berjalan memakainya saat mulai ulang berikutnya. Memulihkan seluruh cadangan (.zip) mengharuskan server berhenti."
    ]
   },
   {
@@ -346,7 +420,7 @@
     }
    ],
    "tips": [
-    "Penskalaan dan preset sama-sama menulis file misi, jadi server harus dihentikan untuk menyimpannya."
+    "Penskalaan dan preset sama-sama menulis ke berkas misi. Server yang berjalan memakai angka baru saat mulai ulang berikutnya."
    ]
   },
   {
@@ -368,7 +442,7 @@
     }
    ],
    "tips": [
-    "Menyimpan memerlukan server berhenti; versi lama berkas masuk dulu ke Riwayat.",
+    "Server yang berjalan memakai nilai tersimpan saat mulai ulang berikutnya; versi lama berkasnya lebih dulu masuk ke Riwayat.",
     "Pembaruan DayZ bisa membawa pengaturan cfggameplay.json baru: panel hanya menawarkan yang dibaca build server Anda.",
     "Halaman Server menampilkan pengaturan serverDZ.cfg sebagai gambar dengan cara yang sama."
    ]
@@ -416,7 +490,32 @@
    ],
    "tips": [
     "Tanpa log admin, tidak ada pemain: riwayat membutuhkan parameter peluncuran -adminlog (halaman Server → Parameter peluncuran).",
-    "Ban → “Ban dengan ID” mem-ban seseorang yang tidak ada di server: tempel Steam64 ID dari tautan profil Steam-nya, ID pemain dari log admin, BattlEye GUID, atau alamat IP."
+    "Ban → “Ban dengan ID” mem-ban seseorang yang tidak ada di server: tempel Steam64 ID dari tautan profil Steam-nya, ID pemain dari log admin, BattlEye GUID, atau alamat IP.",
+    "Tab “Prioritas antrean” menempatkan pemain pilihan Anda di depan antrean server yang penuh, selamanya atau sampai tanggal tertentu. Tidak ada tempat yang dikosongkan untuk mereka.",
+    "Pemain bisa menulis kepada Anda dari dalam game: #toadmin lalu teksnya, di obrolan. Pesan masuk ke tab “Pesan”, ke dasbor, dan, bila Anda mengaktifkannya, ke Discord."
+   ]
+  },
+  {
+   "id": "admin",
+   "title": "Panel admin",
+   "intro": "Lihat dan kelola permainan yang berjalan: di mana semua orang, apa yang mereka bawa, kendaraan, waktu, dan cuaca. Panel melakukannya lewat mod server kecil miliknya sendiri — pemain tidak mengunduh apa pun.",
+   "steps": [
+    {
+     "title": "Aktifkan",
+     "body": "Buka Panel admin, tekan Aktifkan, lalu mulai ulang server. Halaman ini terhubung begitu peta selesai dimuat."
+    },
+    {
+     "title": "Bantu atau tahan pemain",
+     "body": "Klik pemain di peta atau di daftar: sembuhkan, teleportasi, beri item atau loadout, bekukan, lihat inventarisnya. Centang beberapa pemain untuk melakukannya pada semuanya sekaligus."
+    },
+    {
+     "title": "Perintah di chat game",
+     "body": "Tunjuk admin dengan Steam ID. Mereka mengetik /heal, /tp, atau /car di chat biasa, dan /help menampilkan semuanya. Yang lain tidak mendapat jawaban."
+    }
+   ],
+   "tips": [
+    "“Jendela terpisah” hanya menyisakan halaman ini: buka di peramban overlay Steam (Shift+Tab) dan panel ada di dalam game.",
+    "Semua yang dilakukan ditulis di Jurnal: siapa, kapan, dan kepada siapa."
    ]
   },
   {
@@ -585,8 +684,8 @@
   "weather.timePreset": "Mengatur jam dalam game saat server dijalankan. SystemTime mengikuti jam PC Anda; nilai tetap selalu memulai peta pada jam yang sama.",
   "weather.transition": "Seberapa bertahap cuaca berubah. Halus berubah selama sekitar setengah jam dalam langkah-langkah kecil, seperti DayZ vanilla. Cepat bisa berpindah dari ujung ke ujung dalam dua menit — itulah yang membuat cuaca terasa seperti saklar lampu.",
   "weather.wind": "Kecepatan angin dalam m/s. Menggerakkan awan dan, jika cuaca dinamis aktif, menentukan seberapa cepat cuaca berubah.",
-  "wipe": "Menghapus status dunia yang tersimpan: pemain, kendaraan, base. Tabel loot dan konfigurasi tidak disentuh. Folder dipindahkan, bukan dihapus, sehingga kesalahan dapat dibatalkan secara manual.",
-  "wipe.undo": "Wipe memindahkan folder dunia ke .dayz-manager/wipes/<timestamp>/ alih-alih menghapusnya, sehingga tetap bisa dibatalkan — sampai server membangun ulang status tersebut; setelah itu, mengembalikan dunia lama akan menimpa dunia yang baru.",
+  "wipe": "Menjalankan server dengan dunia baru. “Semuanya” juga mengambil karakter; “Hanya dunia” membiarkan pemain memiliki karakter dan bawaannya. Tabel loot dan pengaturan tidak disentuh, dan dunia lama disisihkan sehingga bisa dikembalikan.",
+  "wipe.undo": "Wipe memindahkan folder dunia ke .dayz-manager/wipes/<tanggal>/, bukan menghapusnya. Untuk mengembalikan dunia, hentikan server; dunia yang ada sekarang lebih dulu disisihkan, jadi tidak ada yang hilang.",
   "server.adminLogPlayerList": "Menulis posisi setiap pemain ke log admin (.ADM) setiap 5 menit. Peta live memakainya: tanpa ini titik pemain hanya bergerak saat terhubung, bertarung, dan chat.",
   "server.adminLogPlayerHitsOnly": "Hanya mencatat tembakan yang mengenai pemain dan melewatkan yang mengenai infected dan hewan, jadi log admin jauh lebih kecil.",
   "server.adminLogPlacement": "Menulis penempatan jebakan, tenda, dan item lain yang bisa dipasang ke log admin.",
@@ -608,7 +707,9 @@
   "server.logFile": "File di folder profil tempat server menulis keluaran konsolnya (misalnya server_console.log). Kosong: tidak ditulis.",
   "server.motd": "Pesan hari ini: baris-baris ini tampil bergantian di chat, berjarak motdInterval detik, setelah pemain bergabung. Untuk pengingat berkala dan hitung mundur restart gunakan halaman Pesan server (messages.xml).",
   "srvupd": "SteamCMD mengunduh server DayZ (aplikasi Steam 223350, eksperimental 1042420) ke folder server ini. Sebelum pembaruan, panel menyisihkan berkas Anda — serverDZ.cfg, dayzsetting.xml, daftar ban dan whitelist, konfigurasi battleye, dan semua berkas misi kecuali simpanan dunia — lalu mengembalikan setiap berkas yang pernah Anda ubah; versi baru Bohemia disimpan di sampingnya untuk dibandingkan dan diambil. Berkas yang tidak pernah Anda ubah mendapat versi baru. Server harus berhenti selama pembaruan.",
-  "srvupd.mode": "Saat Bohemia merilis patch besar, berkas misi dan mod sering perlu diubah sebelum server bisa jalan lagi: pilih “Beri tahu saya” lalu perbarui manual saat siap. “Pasang otomatis” cocok untuk minggu-minggu tenang: pemeriksaan menemukan build baru, server dimulai ulang dengan hitung mundur biasa dan kembali dengan build itu. Pembaruan yang gagal tidak diulang otomatis untuk build yang sama."
+  "srvupd.mode": "Saat Bohemia merilis patch besar, berkas misi dan mod sering perlu diubah sebelum server bisa jalan lagi: pilih “Beri tahu saya” lalu perbarui manual saat siap. “Pasang otomatis” cocok untuk minggu-minggu tenang: pemeriksaan menemukan build baru, server dimulai ulang dengan hitung mundur biasa dan kembali dengan build itu. Pembaruan yang gagal tidak diulang otomatis untuk build yang sama.",
+  "wipe.sched": "Wipe selalu datang bersama mulai ulang. Pada waktunya, server dimulai ulang dengan hitung mundur seperti biasa dan peringatan Anda sendiri. Bila server sedang mati saat itu, wipe menunggu server dijalankan berikutnya; setelah mogok pun ia tetap menunggu.",
+  "cfgprofiles.now": "Profil yang pengaturannya dipakai server. Yang Anda ubah di halaman mana pun menjadi miliknya: simpan perubahan ke profil, atau buang dan kembalikan yang tersimpan."
  },
  "gameplay": {
   "version": "Versi format file. DayZ yang menulisnya — biarkan seperti apa adanya.",
@@ -708,7 +809,9 @@
   "protectionTime": "Detik gembok kode menolak input setelah terlalu banyak kode salah.",
   "protectionResetTime": "Detik setelah gembok kode melupakan kode yang salah dan mulai menghitung dari nol.",
   "SandstormData": "Badai pasir (Nasdara).",
-  "sandstormFrequency": "Seberapa sering badai pasir datang: 0 = tidak pernah, 1 = seperti di game, 2 = dua kali lebih sering."
+  "sandstormFrequency": "Seberapa sering badai pasir datang: 0 = tidak pernah, 1 = seperti di game, 2 = dua kali lebih sering.",
+  "motorbikeDecayMultiplier": "Seberapa cepat sepeda motor rusak bila tidak ada pemain dalam jarak 300 m. 1 = seperti di game, 0 = sama sekali tidak. Yang tergeletak miring rusak 4 kali lebih cepat, yang dekat bendera wilayah lebih lambat.",
+  "carDecayMultiplier": "Seberapa cepat mobil rusak bila tidak ada pemain dalam jarak 300 m. 0 = sama sekali tidak, seperti di game; 1 = secepat perahu atau sepeda motor."
  },
  "globals": {
   "AnimalMaxCount": "Jumlah maksimum hewan hidup di peta pada waktu bersamaan.",

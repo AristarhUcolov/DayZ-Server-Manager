@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -25,6 +27,10 @@ type Info struct {
 	Players    int    `json:"players"`
 	MaxPlayers int    `json:"maxPlayers"`
 	Version    string `json:"version"`
+	// Two of the tags DayZ sends along ("battleye,lqs2,etm4.0,entm8.0,14:26"):
+	// the clock in the game, and the players waiting to get in.
+	Clock string `json:"clock,omitempty"`
+	Queue int    `json:"queue,omitempty"`
 }
 
 var request = append([]byte{0xFF, 0xFF, 0xFF, 0xFF, 'T'}, []byte("Source Engine Query\x00")...)
@@ -114,8 +120,51 @@ func parseInfo(b []byte) (*Info, error) {
 	}
 	info.Players, info.MaxPlayers = int(players), int(maxPlayers)
 	// bots, server type, environment, visibility, VAC
-	if _, err := r.Seek(5, 1); err == nil {
-		info.Version, _ = readStr()
+	if _, err := r.Seek(5, 1); err != nil {
+		return info, nil
+	}
+	if info.Version, err = readStr(); err != nil {
+		return info, nil
+	}
+	// What follows is there when its bit of this byte is set.
+	extra, err := r.ReadByte()
+	if err != nil {
+		return info, nil
+	}
+	if extra&0x80 != 0 { // the game's port
+		_, _ = r.Seek(2, 1)
+	}
+	if extra&0x10 != 0 { // the server's Steam ID
+		_, _ = r.Seek(8, 1)
+	}
+	if extra&0x40 != 0 { // a spectators' port and its name
+		_, _ = r.Seek(2, 1)
+		if _, err := readStr(); err != nil {
+			return info, nil
+		}
+	}
+	if extra&0x20 != 0 {
+		if tags, err := readStr(); err == nil {
+			info.readTags(tags)
+		}
 	}
 	return info, nil
+}
+
+// readTags takes the clock and the queue out of the server's tags.
+func (i *Info) readTags(tags string) {
+	for _, tag := range strings.Split(tags, ",") {
+		tag = strings.TrimSpace(tag)
+		if n, ok := strings.CutPrefix(tag, "lqs"); ok {
+			if q, err := strconv.Atoi(n); err == nil && q > 0 {
+				i.Queue = q
+			}
+			continue
+		}
+		if len(tag) == 5 && tag[2] == ':' {
+			if at, err := time.Parse("15:04", tag); err == nil {
+				i.Clock = at.Format("15:04")
+			}
+		}
+	}
 }

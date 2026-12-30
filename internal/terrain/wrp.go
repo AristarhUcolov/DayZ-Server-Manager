@@ -40,6 +40,7 @@ import (
 	"strings"
 
 	"dayzmanager/internal/pbo"
+	"dayzmanager/internal/util"
 )
 
 // ErrUnsupported: not a terrain this reader knows (another version).
@@ -313,7 +314,7 @@ func (r *reader) lzo(n int) []byte {
 // Read parses the world at src. Heavy parts (objects, map data) stream from
 // the file; only what the map needs is kept.
 func Read(src Source) (*World, error) {
-	f, err := os.Open(src.PBO)
+	f, err := util.Open(src.PBO)
 	if err != nil {
 		return nil, err
 	}

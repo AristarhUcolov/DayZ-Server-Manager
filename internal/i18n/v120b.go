@@ -261,7 +261,7 @@ var v120b = map[string]tr{
 		"fr": "Relief, eau, forêts, routes et chaque bâtiment, dessinés sur cet ordinateur d'après le monde que charge votre serveur. Rien n'est téléchargé ni partagé.",
 		"de": "Relief, Wasser, Wälder, Straßen und jedes Gebäude, auf diesem Rechner aus der Welt gezeichnet, die dein Server lädt. Nichts wird heruntergeladen oder geteilt.",
 		"it": "Rilievo, acqua, boschi, strade e ogni edificio, disegnati su questo computer dal mondo che il tuo server carica. Nulla viene scaricato o condiviso.",
-		"pt": "Relevo, água, florestas, estradas e cada edifício, desenhados neste computador a partir do mundo que o seu servidor carrega. Nada é transferido nem partilhado.",
+		"pt": "Relevo, água, florestas, estradas e cada edifício, desenhados neste computador a partir do mundo que o teu servidor carrega. Nada é transferido nem partilhado.",
 		"md": "Relief, apă, păduri, drumuri și fiecare clădire, desenate pe acest calculator din lumea pe care o încarcă serverul. Nimic nu se descarcă și nu se trimite nicăieri.",
 		"zh": "地形起伏、水域、森林、道路和每一座建筑，都在这台电脑上根据服务器加载的世界绘制。不会下载或分享任何内容。",
 		"ja": "起伏、水辺、森、道路、すべての建物を、サーバーが読み込むワールドからこのコンピューター上で描画します。何もダウンロードも共有もされません。",

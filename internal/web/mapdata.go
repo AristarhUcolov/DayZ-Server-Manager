@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"dayzmanager/internal/app"
 	"dayzmanager/internal/config"
 	"dayzmanager/internal/players"
 )
@@ -599,6 +600,10 @@ func (h *handlers) lastWipeAt() time.Time {
 	entries, _ := os.ReadDir(h.wipesDir())
 	for _, e := range entries {
 		if ts, err := time.ParseInLocation("20060102-150405", e.Name(), time.Local); err == nil && e.IsDir() && ts.After(last) {
+			var note wipeNote
+			if readJSONFile(filepath.Join(h.wipesDir(), e.Name(), wipeNoteName), &note) && note.Aside {
+				continue // a world that made room for an older one
+			}
 			last = ts
 		}
 	}
@@ -664,6 +669,19 @@ func (h *handlers) mapLive(w http.ResponseWriter, r *http.Request) {
 			plotted = append(plotted, livePlot{LivePos: lp, Online: isOnline})
 		}
 	}
+	// The Admin panel's link with the game knows where everybody is now.
+	exact := false
+	if running && h.adminSettings().Enabled {
+		if lv, age, err := h.app.ReadAdminLive(); err == nil && age < app.AdminFresh {
+			h.adminWatch()
+			exact = true
+			plotted = exactPlots(plotted, lv, int(age.Seconds()))
+			online = map[string]bool{}
+			for _, p := range lv.Players {
+				online[p.ID] = true
+			}
+		}
+	}
 
 	out := map[string]interface{}{
 		"map":            h.currentMap(),
@@ -673,12 +691,31 @@ func (h *handlers) mapLive(w http.ResponseWriter, r *http.Request) {
 		"rconConfigured": h.app.RCon.Configured(),
 		// adminLogPlayerList = 1 logs every player's position every five
 		// minutes; without it a dot only moves on connect, combat and chat.
-		"playerListLog": h.serverCfgFlag("adminLogPlayerList"),
+		"playerListLog": exact || h.serverCfgFlag("adminLogPlayerList"),
+		"exact":         exact,
 	}
 	if rconErr != "" {
 		out["rconError"] = rconErr
 	}
 	writeJSON(w, out)
+}
+
+// exactPlots replaces the admin log's points with the game's own, keeping the
+// way a player went (its last point becomes part of it).
+func exactPlots(old []livePlot, lv *app.AdminLive, age int) []livePlot {
+	before := map[string]livePlot{}
+	for _, p := range old {
+		before[p.Key] = p
+	}
+	out := make([]livePlot, 0, len(lv.Players))
+	for _, p := range lv.Players {
+		lp := players.LivePos{Key: p.ID, Name: p.Name, X: p.X, Z: p.Z, AgeSec: age}
+		if b, ok := before[p.ID]; ok {
+			lp.Trail = append(append([][2]float64{}, b.Trail...), [2]float64{b.X, b.Z})
+		}
+		out = append(out, livePlot{LivePos: lp, Online: true})
+	}
+	return out
 }
 
 // mapBasesLog turns on adminLogPlacement and adminLogBuildActions, the

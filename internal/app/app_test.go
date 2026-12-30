@@ -42,6 +42,41 @@ func TestMutateConfigFailedSaveKeepsOldConfig(t *testing.T) {
 	}
 }
 
+// Every request reads the settings, several times. A disk that takes seconds to
+// write manager.json must not hold up the whole panel for as long.
+func TestReadingTheConfigDoesNotWaitForASave(t *testing.T) {
+	a := &App{Config: &config.Manager{Language: "en", Exposure: "local"}, configPath: filepath.Join(t.TempDir(), "manager.json"),
+		Log: log.New(io.Discard, "", 0)}
+	a.Server = server.NewController(t.TempDir(), a.Config, a.Log)
+	in, release, saved := make(chan struct{}), make(chan struct{}), make(chan error)
+	go func() {
+		saved <- a.MutateConfig(func(c *config.Manager) error {
+			c.Language = "ru"
+			close(in)
+			<-release
+			return nil
+		})
+	}()
+	<-in
+	read := make(chan string)
+	go func() { read <- a.Cfg().Language + " " + a.Exposure() }()
+	select {
+	case got := <-read:
+		if got != "en local" {
+			t.Errorf("while the change is on its way: %q, want the settings before it", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("reading the settings waits for the change")
+	}
+	close(release)
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Cfg().Language; got != "ru" {
+		t.Errorf("after the change: %q", got)
+	}
+}
+
 func TestPlannedExitWindow(t *testing.T) {
 	if plannedExit(4*time.Hour, 0) {
 		t.Fatal("no countdown, no planned exit")

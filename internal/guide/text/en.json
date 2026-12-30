@@ -20,7 +20,7 @@
    ],
    "tips": [
     "Using the panel only on this PC needs no password. To open it from a phone or from another place, set a panel login first — in the first-run setup or in Settings → Panel login.",
-    "Almost every file editor refuses to save while the server is running — DayZ holds locks on its own files. Stop the server first; the panel tells you when this is the reason.",
+    "Settings can be saved at any time. While the server runs, a change is stored at once and applies at the next restart; the bar at the top shows what is waiting and can restart the server with a warning to the players. To lock the pages while the server runs, as in earlier versions, use Settings → General.",
     "When the computer goes to sleep, the DayZ server and the panel stop with it — it looks as if the manager closed by itself. While a server runs, the manager keeps the computer awake (Settings → General → Keep the computer awake); on a rented server, close the remote window instead of signing out."
    ]
   },
@@ -63,7 +63,7 @@
     },
     {
      "title": "Enable it for launch",
-     "body": "Installing is not the same as loading. Flip the Mods switch on a row to add it to -mod. Use the Server-side switch only for mods that clients must NOT have (admin tools)."
+     "body": "Installing is not the same as loading: only mods that are switched on go into -mod. The On switch in a row does both — it installs the mod if it is not there yet and switches it on. Use the Server-side switch only for mods that clients must NOT have (admin tools)."
     },
     {
      "title": "Mind the load order",
@@ -71,7 +71,7 @@
     }
    ],
    "tips": [
-    "Update copies the newer files from the mod source into the server. Turn on Update mods on every restart in Settings to keep them in sync automatically.",
+    "The strip at the top of the page shows the automatic check: when it last looked for new versions, what it found and what went wrong. With the check on, the panel downloads a new version while people play, warns them and restarts the server. Set it up in Settings → General.",
     "Uninstalling a mod only deletes its .bikey if no other installed mod uses the same key, so shared keys (Expansion) stay intact.",
     "If a mod ships loot, use Add mod loot on its row — it finds the mod's types.xml and registers it for you.",
     "On Linux the server only loads mods whose folders and files are in lowercase. The manager renames them on install and update, and the Mods page flags anything left in the wrong case.",
@@ -102,6 +102,7 @@
    ],
    "tips": [
     "Keep your own items in a custom types file rather than editing the vanilla types.xml — the manager registers it in cfgeconomycore.xml for you, and a game update cannot overwrite it.",
+    "The “New in DayZ” button shows what the game has gained since your types.xml was made, and the items of other maps. Tick what you want: the panel adds each item with its attachments and each vehicle with its places on the map.",
     "Run the Validator after any bulk edit. Its Auto-fix adds unknown usage/value/tag names into cfglimitsdefinition.xml, which is exactly what makes modded loot start spawning."
    ]
   },
@@ -149,7 +150,7 @@
    ],
    "tips": [
     "healthMin/healthMax are health fractions: 1.0 is pristine, 0.0 is ruined. Keep everything pristine so fresh spawns don't arrive in worn clothes.",
-    "The loadout is saved with the server stopped, like every config change — start the server again afterwards.",
+    "The loadout can be changed while the server runs; players get it after the next restart.",
     "A DayZ server update replaces cfggameplay.json and forgets your loadouts. The manager lists them again and turns the switch back on before the next start — and the page shows any file that is not connected.",
     "A weapon given a magazine spawns loaded, a round chambered — nobody has to press R; the Load button does it in one click. A bayonet and a suppressor exclude each other, and a weapon light needs a rail handguard: the editor warns and offers the fix.",
     "Fresh character, at the top of the page, sets how every new character starts — fed, watered and warm if you like. The panel applies it with its own server-side mod; players download nothing."
@@ -170,7 +171,7 @@
     },
     {
      "title": "Announce and schedule",
-     "body": "Scheduled announcements fire at a time of day; interval announcements repeat every N minutes. Both go out over RCon, so they need the password to be live."
+     "body": "Server messages → From the panel: a welcome for everyone who joins, messages at set times and every few minutes. They go out over RCon, so they need the password to be live."
     }
    ],
    "tips": [
@@ -184,25 +185,52 @@
   {
    "id": "messages",
    "title": "Server messages",
-   "intro": "db/messages.xml is DayZ's own message system: a welcome after joining, reminders on a timer, and the countdown that shuts the server down for a restart. The Server messages page edits it without XML.",
+   "intro": "What players read in the game: a welcome, reminders, the countdown to a restart. The page has two tabs because there are two ways: the panel sends messages itself through RCon, and DayZ shows the ones in its own file, db/messages.xml.",
    "steps": [
     {
      "title": "Welcome players",
-     "body": "Write what a player reads after joining — right away or a few minutes later. Several welcomes show one after another."
+     "body": "From the panel → When a player joins: only that player sees it, a minute or more after they appear in the world. Insert a value such as {player}, {online} or {restartIn}; the preview shows the text as it would arrive now."
     },
     {
      "title": "Reminders on a timer",
-     "body": "Rules, the Discord link, an event: a reminder repeats every N minutes while the server runs."
+     "body": "At set times and Every few minutes: rules, the Discord link, an event tonight. They are saved as you type and work at once, without a restart."
     },
     {
      "title": "The restart countdown",
-     "body": "Switch it on and set the minutes: DayZ warns the players and shuts the server down at the end. The panel knows that stop is a restart, starts the server again and does not count a crash."
+     "body": "On the messages.xml tab, switch it on and set the minutes: the players are warned, and at the end the server shuts down. The panel knows that stop is a restart, starts the server again and does not count a crash."
     }
    ],
    "tips": [
-    "These messages need no RCon: DayZ shows them itself.",
+    "The Linux server of DayZ 1.30 reads messages.xml but shows the players nothing — a bug of the game. There the panel sends these messages itself through RCon.",
     "Advanced shows one restart cycle on a timeline, every message with all its settings, and the file as XML — comments kept.",
-    "The panel's own announcements (RCon), further down this page, are the other way: at a time of day or every few minutes, sent while the server runs."
+    "A message whose value is not known at the moment — no wipe is planned, say — is skipped rather than sent with a gap."
+   ]
+  },
+  {
+   "id": "restarts",
+   "title": "Restarts and wipes",
+   "intro": "DayZ reads its files only when it starts, so most changes wait for a restart. The panel restarts the server on a schedule, warns the players first and puts in whatever was waiting: settings, mods, another map, a wipe.",
+   "steps": [
+    {
+     "title": "Set up the schedule",
+     "body": "Settings → Restarts & schedule: every few hours or at set times, on the weekdays you choose. There you also set when the players are warned and what they read."
+    },
+    {
+     "title": "Postpone a restart or call it off",
+     "body": "While a countdown runs, the bar at the top shows it. Its button moves the restart by 5 minutes to 2 hours or calls it off, and the players are told."
+    },
+    {
+     "title": "Plan the wipes",
+     "body": "Wipe: at the next restart, after a countdown or at once — or by itself, say on the first Thursday of every month. Reset everything, or only the world so that players keep their characters. The countdown tells the players that a wipe is coming."
+    },
+    {
+     "title": "Switch between whole setups",
+     "body": "A config profile is a complete set of settings under a name: more loot at the weekend, a special event. The chip beside the server's name shows which one is in use and switches to another, at the next restart or right away. A schedule can switch them too."
+    }
+   ],
+   "tips": [
+    "After a wipe the old world is only set aside: Wipe → Previous wipes puts it back while the server is stopped. You decide how many old worlds are kept.",
+    "After a crash the panel starts the server again, but a planned wipe does not go in then: it waits for a proper restart."
    ]
   },
   {
@@ -229,6 +257,29 @@
    ]
   },
   {
+   "id": "holidays",
+   "title": "Holidays",
+   "intro": "DayZ carries Christmas trees, Santa's sleighs, Easter eggs, bonfires and pumpkin heads in its files all year round, only switched off. The panel switches them on for the holiday and puts everything back afterwards. No mod is needed.",
+   "steps": [
+    {
+     "title": "Switch a holiday on",
+     "body": "On the Holidays page press On beside New Year, Halloween or another one. “Show what it brings” lists everything with the number of places on your map."
+    },
+    {
+     "title": "Or let it come every year",
+     "body": "Choose “Every year” and set the days. The holiday begins and ends by itself, with a restart of the server on those days."
+    },
+    {
+     "title": "Choose what comes",
+     "body": "Switch off the parts you do not want and set how many things lie around the map. The server's birthday works the same way, on a day of your own: gifts, party things and fireworks."
+    }
+   ],
+   "tips": [
+    "The panel remembers every number it changes and puts the old one back. A number you change yourself during the holiday stays as you set it.",
+    "On a map without places for Christmas trees the panel picks some in the middle of its towns. Event spawns shows where they stand."
+   ]
+  },
+  {
    "id": "maps",
    "title": "Maps, events and vehicles",
    "intro": "Everything that happens on the map lives in the mission folder. These pages read it directly: terrain, loot tiers, buildings and contaminated zones are drawn from your own mission files, so the map matches your server — modded maps included.",
@@ -248,8 +299,31 @@
    ],
    "tips": [
     "No map picture is bundled — the layers come from your mission files. For a photo-like map, load your own top-down image in the map settings.",
-    "Like the other editors, these pages save only while the server is stopped.",
+    "What you change on these pages while the server runs applies at its next restart.",
     "Every map has a ruler (measure distances, copy coordinates) and admin markers — notes such as a clan base or a trader that every admin of the server sees on every map. The Heatmap adds building, raids and stashes from the admin log; the Live map shows where each player went."
+   ]
+  },
+  {
+   "id": "objects",
+   "title": "Custom objects",
+   "intro": "A trader camp, a bridge, a whole military base: the game can place buildings and things that the standard map does not have. It reads them from files in the mission folder, and players download nothing.",
+   "steps": [
+    {
+     "title": "Build a place or take a ready one",
+     "body": "DayZ Editor, a free mod from the Workshop, lets you build right in the game world. The panel reads its projects, Expansion maps, the game's own .json lists and SpawnObject lines from init.c."
+    },
+    {
+     "title": "Add it to the server",
+     "body": "Custom objects → Add objects: drop the files or paste the lines. The panel converts them, puts them on the game's list in cfggameplay.json and says what had to be left out."
+    },
+    {
+     "title": "Check it on the map",
+     "body": "Every object is a dot on the map. Red ones have a problem: an unknown class, a place off the map, a repeat. Switch whole files on and off or remove single objects; the next restart brings the change."
+    }
+   ],
+   "tips": [
+    "Buildings that come from a mod appear only while that mod is switched on.",
+    "The “Custom objects” layer shows them on the other maps too: handy for placing event points and zones around a new place."
    ]
   },
   {
@@ -271,7 +345,7 @@
     }
    ],
    "tips": [
-    "Wipe deletes saved world state — players, vehicles, bases. Your loot tables and configs are untouched. Folders are moved aside first, so a mistaken wipe can be recovered by hand.",
+    "A wipe removes only the saved world — players, vehicles, bases; loot tables and settings stay. The old world is set aside and can be put back: see “Restarts and wipes”.",
     "Crash watchdog restarts the server if it exits on its own. After three crashes in five minutes it stops and shows a banner instead — a crash loop needs a human, not another restart.",
     "Settings → General → Startup starts the manager together with the computer, and each server can start with the manager — after a power cut everything comes back by itself.",
     "If the manager closes unexpectedly, its guardian starts it again in the tray (at most three times in 15 minutes) and the dashboard says so — with Windows' own crash record when there is one. Turn it off in Settings → General."
@@ -297,7 +371,7 @@
    ],
    "tips": [
     "The config-validity tile runs the full validator, which takes a moment on a big mission — it fills in a second or two after the other tiles.",
-    "Restoring a backup requires the server stopped, like every other config change."
+    "A single file can be rolled back at any time; a running server takes it at the next restart. Restoring a whole backup (.zip) needs the server stopped."
    ]
   },
   {
@@ -346,7 +420,7 @@
     }
    ],
    "tips": [
-    "Scaling and presets both write mission files, so the server must be stopped to save them."
+    "Scaling and presets both write mission files. A running server takes the new numbers at its next restart."
    ]
   },
   {
@@ -368,7 +442,7 @@
     }
    ],
    "tips": [
-    "Saving needs the server stopped; the file's old version goes into Config history first.",
+    "A running server takes the saved values at its next restart; the file's old version goes into Config history first.",
     "A DayZ update can bring new cfggameplay.json settings: the panel offers only those your server's build reads.",
     "The Server page shows the settings of serverDZ.cfg as pictures the same way."
    ]
@@ -416,7 +490,32 @@
    ],
    "tips": [
     "No admin log — no players: the history needs the -adminlog launch parameter (Server page → Launch parameters).",
-    "Bans → “Ban by ID” bans someone who is not on the server: paste the Steam64 ID from their Steam profile link, the player ID from the admin log, a BattlEye GUID or an IP address."
+    "Bans → “Ban by ID” bans someone who is not on the server: paste the Steam64 ID from their Steam profile link, the player ID from the admin log, a BattlEye GUID or an IP address.",
+    "The Queue priority tab puts the players you choose at the front of the queue to a full server, for good or until a date. It keeps no slot free for them.",
+    "Players can write to you from the game: #toadmin and the text, typed in the chat. It arrives in the Messages tab, on the dashboard and, if you switch it on, in Discord."
+   ]
+  },
+  {
+   "id": "admin",
+   "title": "Admin panel",
+   "intro": "See and manage the running game: where everyone is, what they carry, the vehicles, the time and the weather. The panel does it through its own small server-side mod — players download nothing.",
+   "steps": [
+    {
+     "title": "Switch it on",
+     "body": "Open Admin panel, press Switch on and restart the server. The page connects as soon as the map is loaded."
+    },
+    {
+     "title": "Help or hold a player",
+     "body": "Click a player on the map or in the list: heal, teleport, give an item or a loadout, freeze, look through the inventory. Tick several players to do it for all of them at once."
+    },
+    {
+     "title": "Commands in the game chat",
+     "body": "Name the admins by Steam ID. They type /heal, /tp or /car in the usual chat, and /help lists everything. Nobody else gets an answer."
+    }
+   ],
+   "tips": [
+    "“Separate window” leaves only this page: open it in the browser of the Steam overlay (Shift+Tab) and you have the panel inside the game.",
+    "Everything that is done is written to the Journal: who, when and to whom."
    ]
   },
   {
@@ -520,7 +619,7 @@
   "weather.dynamic": "Off pins the weather where you set it. On lets the server drift it on its own within the limits.",
   "weather.storm": "Only has an effect when rain and overcast are high enough for a storm to trigger at all.",
   "weather.transition": "How gradually weather changes. Smooth ramps over about half an hour in small steps, like vanilla DayZ. Fast can swing the full range in two minutes, which is what makes weather feel like a light switch.",
-  "wipe": "Deletes saved world state: players, vehicles, bases. Loot tables and configs are untouched. Folders are moved aside rather than erased, so a mistake can be undone by hand.",
+  "wipe": "Starts the server with a fresh world. “Everything” takes the characters too; “World only” leaves the players their characters and what they carry. Loot tables and settings are untouched, and the old world is set aside, so it can be put back.",
   "types.category": "Groups the item for the loot system (weapons, food, clothes…). The name must exist in cfglimitsdefinition.xml or DayZ drops the entry.",
   "types.tag": "Narrows where inside a building the item lands: floor, shelves, ground. An item with no tag can use any surface the usage allows.",
   "types.cost": "Spawn priority when the server has more candidates than slots. Higher wins. It is not money and players never see it.",
@@ -553,7 +652,7 @@
   "attach.damage": "Condition the item spawns in, 0.0 (pristine) to 1.0 (ruined). Leave both empty to keep the DayZ default.",
   "attach.tags": "Restricts where the entry applies, e.g. floor or shelves. Comma-separated. Most entries need none.",
   "diag": "Pattern-matched from the newest RPT and the manager's stdout log. It recognises the handful of failures that actually stop a DayZ server; anything it does not recognise still needs the raw log, so an empty result is not a clean bill of health.",
-  "wipe.undo": "A wipe moves the world folders into .dayz-manager/wipes/<timestamp>/ rather than deleting them, so it stays reversible — until the server rebuilds that state, at which point putting the old world back would bury the new one.",
+  "wipe.undo": "A wipe moves the world folders into .dayz-manager/wipes/<date>/ instead of deleting them. To put a world back, stop the server; the world that is there now is set aside first, so nothing is lost either way.",
   "diag.mod_missing.title": "A mod folder listed in -mod is not on the server",
   "diag.mod_missing.detail": "DayZ could not open {subject}. The mod is in the launch parameters but its folder is missing or incomplete — install or re-sync it on the Mods page, then start again.",
   "diag.mod_missing_generic.title": "A file the server needs is missing",
@@ -608,6 +707,8 @@
   "server.logFile": "The file in the profile folder where the server writes its console output (for example server_console.log). Empty: not written.",
   "server.motd": "Message of the day: these lines are shown in the chat one after another, motdInterval seconds apart, after a player joins. For timed reminders and a restart countdown use the Server messages page (messages.xml).",
   "srvupd": "SteamCMD downloads the DayZ server (Steam app 223350, the experimental one 1042420) into this server's folder. Before an update the panel takes your files aside — serverDZ.cfg, dayzsetting.xml, ban and whitelist, battleye configs and every mission's files except the world save — and after it puts back every one you had edited; Bohemia's new version is kept beside it to compare and take over. Files you never edited get Bohemia's new version. The server must be stopped while it updates.",
-  "srvupd.mode": "When Bohemia releases a big patch, mission files and mods often need changes before the server runs again: use \"Tell me\" then, update by hand when ready. \"Install automatically\" suits quiet weeks: the check finds the new build, the server restarts with the usual countdown and comes back on it. A failed update is not retried automatically for the same build."
+  "srvupd.mode": "When Bohemia releases a big patch, mission files and mods often need changes before the server runs again: use \"Tell me\" then, update by hand when ready. \"Install automatically\" suits quiet weeks: the check finds the new build, the server restarts with the usual countdown and comes back on it. A failed update is not retried automatically for the same build.",
+  "wipe.sched": "A wipe always comes with a restart. At its time the server restarts with the usual countdown and your own warning. If the server is off at that moment, the wipe waits for its next start; after a crash it keeps waiting too.",
+  "cfgprofiles.now": "The profile whose settings the server uses. What you change on any page belongs to it: save the changes into the profile, or discard them and get back what was saved."
  }
 }

@@ -116,11 +116,7 @@ func (s *Server) attach(a *app.App) *instance {
 	})
 	// Connects and disconnects: Discord joins/leaves, GUID linking.
 	a.RCon.SetEventSink(h.onRConEvent)
-	// Let the scheduler apply a config profile during a restart's down-window.
-	a.Server.ApplyProfile = func(slug string) error {
-		_, _, err := h.applyProfileBySlug(slug)
-		return err
-	}
+	h.wireServer()
 	mux := http.NewServeMux()
 	h.register(mux)
 	if a == s.app {
@@ -132,6 +128,7 @@ func (s *Server) attach(a *app.App) *instance {
 	s.insts[serverKey(a.ID)] = inst
 	ctx := s.ctx
 	s.mu.Unlock()
+	a.Supervise()
 	if ctx != nil {
 		s.startInstance(ctx, inst)
 	}
@@ -450,6 +447,7 @@ func (s *Server) startInstance(ctx context.Context, inst *instance) {
 	// Scheduled config backups (Settings → Automatic backups). Lives with the
 	// web server because the zip layout is defined by the handlers.
 	go util.SafeLoop(lg, "auto backup loop", func() { h.autoBackupLoop(ictx) })
+	go util.SafeLoop(lg, "holiday loop", func() { h.seasonLoop(ictx) })
 	// 30s CPU/RAM/players sampler for the dashboard performance charts.
 	go util.SafeLoop(lg, "metrics sampler", func() { h.metricsSampler(ictx) })
 	go util.SafeLoop(lg, "discord daily summary", func() { h.dailySummaryLoop(ictx) })

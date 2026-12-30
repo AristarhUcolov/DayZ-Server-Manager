@@ -44,3 +44,19 @@ func TestParseStatmRSSBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestParseProcessorTimes(t *testing.T) {
+	idle, total, ok := parseProcessorTimes("cpu  100 20 30 400 50 6 7 8 90 10\ncpu0 1 2 3 4 5 6 7 8 9 10\n")
+	if !ok || idle != 450 || total != 621 {
+		t.Errorf("idle %d of %d, %v", idle, total, ok)
+	}
+	// An old kernel's shorter line.
+	if idle, total, ok = parseProcessorTimes("cpu 1 2 3 4 5"); !ok || idle != 9 || total != 15 {
+		t.Errorf("short: idle %d of %d, %v", idle, total, ok)
+	}
+	for _, bad := range []string{"", "cpu0 1 2 3 4 5 6", "cpu 1 2 x 4 5 6", "cpu 1 2"} {
+		if _, _, ok := parseProcessorTimes(bad); ok {
+			t.Errorf("%q should fail to parse", bad)
+		}
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"os"
@@ -190,8 +191,7 @@ func (h *handlers) autoInstallModMissions(modNames []string) []autoMission {
 	if !h.app.Cfg().AutoInstallMissions || len(modNames) == 0 {
 		return nil
 	}
-	origins := h.loadMissionOrigins()
-	changed := false
+	copied := map[string]string{}
 	var out []autoMission
 	for _, mod := range modNames {
 		if mod == "" || strings.ContainsAny(mod, `/\`) {
@@ -209,15 +209,14 @@ func (h *handlers) autoInstallModMissions(modNames []string) []autoMission {
 				res.Error = err.Error()
 			} else {
 				res.Installed = true
-				origins[name] = mod
-				changed = true
+				copied[name] = mod
 				h.app.Log.Printf("mission %s copied from %s into mpmissions", name, mod)
 			}
 			out = append(out, res)
 		}
 	}
-	if changed {
-		h.saveMissionOrigins(origins)
+	if len(copied) > 0 {
+		h.changeMissionOrigins(func(origins map[string]string) { maps.Copy(origins, copied) })
 	}
 	return out
 }
@@ -226,11 +225,10 @@ func (h *handlers) autoInstallModMissions(modNames []string) []autoMission {
 // folder picker): every part is a file whose filename is its path relative to
 // the picked folder. Works from any machine that can open the panel.
 func (h *handlers) missionsImportFolder(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
-	if !ok {
+	// (The lock comes after the upload, as in missionsImport.)
+	if !h.requireEdit(w) {
 		return
 	}
-	defer unlock()
 	r.Body = http.MaxBytesReader(w, r.Body, maxMissionZip)
 	mr, err := r.MultipartReader()
 	if err != nil {
@@ -311,7 +309,16 @@ func (h *handlers) missionsImportFolder(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := h.installMission(src, name, fields["overwrite"] == "1"); err != nil {
+	unlock, ok := h.acquireEdit(w)
+	if !ok {
+		return
+	}
+	defer unlock()
+	overwrite := fields["overwrite"] == "1"
+	if overwrite && h.missionInUse(w, name) {
+		return
+	}
+	if err := h.installMission(src, name, overwrite); err != nil {
 		code := http.StatusInternalServerError
 		if errors.Is(err, errMissionExists) {
 			code = http.StatusConflict
@@ -319,12 +326,12 @@ func (h *handlers) missionsImportFolder(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), code)
 		return
 	}
-	activated := fields["activate"] == "1"
+	activated, staged := fields["activate"] == "1", false
 	if activated {
-		if err := h.activateMission(name); err != nil {
+		if staged, err = h.switchMission(name); err != nil {
 			http.Error(w, "installed, but activating failed: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}
-	writeJSON(w, map[string]interface{}{"status": "installed", "name": name, "activated": activated})
+	writeJSON(w, map[string]interface{}{"status": "installed", "name": name, "activated": activated, "staged": staged})
 }

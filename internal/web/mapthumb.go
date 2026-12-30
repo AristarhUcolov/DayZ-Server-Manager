@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"dayzmanager/internal/util"
 )
 
 // The map picture made small for a mission card: the full picture (a drawn
@@ -38,7 +40,7 @@ func (h *handlers) mapThumbFile(key, src string) string {
 	if strings.EqualFold(filepath.Ext(src), ".webp") {
 		return ""
 	}
-	f, err := os.Open(src)
+	f, err := util.Open(src)
 	if err != nil {
 		return ""
 	}
@@ -53,10 +55,8 @@ func (h *handlers) mapThumbFile(key, src string) string {
 		return ""
 	}
 	_ = os.MkdirAll(dir, 0o755)
-	if old, _ := filepath.Glob(filepath.Join(dir, sanitizeKey(key)+"-thumb-*.jpg")); old != nil {
-		for _, o := range old {
-			_ = os.Remove(o)
-		}
+	for _, o := range util.Match(dir, sanitizeKey(key)+"-thumb-*.jpg") {
+		_ = os.Remove(o)
 	}
 	if writeFileAtomic(out, buf.Bytes()) != nil {
 		return ""

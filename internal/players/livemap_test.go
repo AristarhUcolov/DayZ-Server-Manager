@@ -30,7 +30,7 @@ func ingestADM(t *testing.T, content string) *Store {
 	if err := os.WriteFile(filepath.Join(profiles, "DayZServer_x64.ADM"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st := Open(filepath.Join(dir, ".dayz-manager"))
+	st := Open(filepath.Join(dir, ".dayz-manager"), nil)
 	st.Ingest(profiles)
 	return st
 }

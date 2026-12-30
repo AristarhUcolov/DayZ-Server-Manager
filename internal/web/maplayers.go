@@ -37,6 +37,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"dayzmanager/internal/util"
 )
 
 type areaFlagsHeader struct {
@@ -52,7 +54,7 @@ type areaFlagsHeader struct {
 // layout from the file size (Chernarus/Sakhal store 8 bits per cell, Livonia
 // packs 4 — the size tells which).
 func readAreaFlagsHeader(path string) (*areaFlagsHeader, error) {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +103,7 @@ func renderAreaFlags(path, mode string, out int, valueNames []string) (image.Ima
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +235,7 @@ func landOutline(src image.Image) *image.NRGBA {
 // missionValueNames returns the value-flag names in cfglimitsdefinition.xml
 // order — the bit order areaflags.map uses.
 func missionValueNames(missionDir string) []string {
-	data, err := os.ReadFile(filepath.Join(missionDir, "cfglimitsdefinition.xml"))
+	data, err := util.ReadFile(filepath.Join(missionDir, "cfglimitsdefinition.xml"))
 	if err != nil {
 		return []string{"Tier1", "Tier2", "Tier3", "Tier4", "Unique"}
 	}
@@ -310,7 +312,8 @@ func (h *handlers) mapLayersInfo(w http.ResponseWriter, r *http.Request) {
 	mg, mgV := has("mapgrouppos.xml")
 	env, _ := has(filepath.Join("env", "zombie_territories.xml"))
 	eff, _ := has("cfgeffectarea.json")
-	out["layers"] = map[string]bool{"land": af, "tiers": af, "buildings": mg, "infected": env, "wildlife": env, "toxic": eff}
+	out["layers"] = map[string]bool{"land": af, "tiers": af, "buildings": mg, "infected": env, "wildlife": env, "toxic": eff,
+		"custom": h.cfgGameplayEnabled() && len(h.placedObjects(md)) > 0}
 	out["ver"] = map[string]int64{"areaflags": afV, "buildings": mgV}
 	out["tierNames"] = missionValueNames(md)
 	lang := r.URL.Query().Get("lang")
@@ -360,10 +363,8 @@ func (h *handlers) mapLayerImage(w http.ResponseWriter, r *http.Request) {
 		if err := enc.Encode(&buf, img); err == nil {
 			_ = os.MkdirAll(filepath.Dir(cache), 0o755)
 			// Drop stale renders of this mission/layer first.
-			if old, _ := filepath.Glob(filepath.Join(filepath.Dir(cache), sanitizeKey(mission)+"-"+mode+"-*.png")); old != nil {
-				for _, o := range old {
-					_ = os.Remove(o)
-				}
+			for _, o := range util.Match(filepath.Dir(cache), sanitizeKey(mission)+"-"+mode+"-*.png") {
+				_ = os.Remove(o)
 			}
 			_ = writeFileAtomic(cache, buf.Bytes())
 		}
@@ -393,7 +394,7 @@ func buildingKind(name string) string {
 // as flat [x, z, x, z…] integer lists per kind (compact: ~11k buildings).
 func (h *handlers) mapBuildings(w http.ResponseWriter, r *http.Request) {
 	md := h.activeMissionDir()
-	data, err := os.ReadFile(filepath.Join(md, "mapgrouppos.xml"))
+	data, err := util.ReadFile(filepath.Join(md, "mapgrouppos.xml"))
 	if md == "" || err != nil {
 		http.NotFound(w, r)
 		return
@@ -428,9 +429,9 @@ func (h *handlers) mapZones(w http.ResponseWriter, r *http.Request) {
 		Kind string  `json:"k"`
 	}
 	infected, wildlife, toxic := []zone{}, []zone{}, []zone{}
-	files, _ := filepath.Glob(filepath.Join(md, "env", "*_territories.xml"))
+	files := util.Match(filepath.Join(md, "env"), "*_territories.xml")
 	for _, p := range files {
-		data, err := os.ReadFile(p)
+		data, err := util.ReadFile(p)
 		if err != nil {
 			continue
 		}
@@ -447,7 +448,7 @@ func (h *handlers) mapZones(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if data, err := os.ReadFile(filepath.Join(md, "cfgeffectarea.json")); err == nil {
+	if data, err := util.ReadFile(filepath.Join(md, "cfgeffectarea.json")); err == nil {
 		var doc struct {
 			Areas []struct {
 				AreaName string `json:"AreaName"`

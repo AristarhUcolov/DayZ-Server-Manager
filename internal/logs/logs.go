@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"dayzmanager/internal/util"
 )
 
 type Source struct {
@@ -60,37 +62,60 @@ var reRunStamp = regexp.MustCompile(`(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d
 // Discover returns the four sources with the latest-by-mtime file per kind.
 // Pass profilesDir absolute or relative to serverDir.
 func Discover(serverDir, profilesDir string) []Source {
-	if !filepath.IsAbs(profilesDir) {
-		profilesDir = filepath.Join(serverDir, profilesDir)
+	dir := absProfiles(serverDir, profilesDir)
+	return discover(serverDir, dir, logFiles(dir))
+}
+
+// discover picks the sources from the files of the profiles folder.
+func discover(serverDir, dir string, all []os.FileInfo) []Source {
+	newest := func(ext, prefix, none string) string {
+		if fs := filesOf(all, ext, prefix); len(fs) > 0 {
+			return filepath.Join(dir, fs[0].Name())
+		}
+		return none
 	}
-	stdout := filepath.Join(serverDir, ".dayz-manager", "server.stdout.log")
 	return []Source{
-		fillStat(Source{ID: "stdout", Label: "Manager stdout", Path: stdout}),
-		fillStat(Source{ID: "rpt", Label: "DayZ RPT", Path: newestByExt(profilesDir, ".rpt")}),
-		fillStat(Source{ID: "adm", Label: "Admin log (ADM)", Path: newestByExt(profilesDir, ".adm")}),
-		fillStat(Source{ID: "script", Label: "Script log", Path: scriptLog(profilesDir)}),
+		fillStat(Source{ID: "stdout", Label: "Manager stdout", Path: filepath.Join(serverDir, ".dayz-manager", "server.stdout.log")}),
+		fillStat(Source{ID: "rpt", Label: "DayZ RPT", Path: newest(".rpt", "", "")}),
+		fillStat(Source{ID: "adm", Label: "Admin log (ADM)", Path: newest(".adm", "", "")}),
+		// DayZ writes a script_<time>.log per launch; some versions keep one
+		// scripts/scripts.log.
+		fillStat(Source{ID: "script", Label: "Script log", Path: newest(".log", "script", filepath.Join(dir, "scripts", "scripts.log"))}),
 	}
 }
 
-// scriptLog is the newest script_<time>.log DayZ writes per launch, else the
-// single scripts/scripts.log some versions keep.
-func scriptLog(profilesDir string) string {
-	if fs := filesByPrefix(profilesDir, ".log", "script"); len(fs) > 0 {
-		return filepath.Join(profilesDir, fs[0].Name())
-	}
-	return filepath.Join(profilesDir, "scripts", "scripts.log")
-}
-
-// filesByPrefix is filesByAge narrowed to names starting with prefix (any
-// case); an empty prefix keeps every file.
-func filesByPrefix(dir, ext, prefix string) []os.FileInfo {
-	all := filesByAge(dir, ext)
-	if prefix == "" {
-		return all
+// logFiles are the logs in a folder, newest first (by last write, then by name
+// — the name carries the start time). The folder is read once for all kinds:
+// a server that restarts six times a day has thousands of them after a year.
+func logFiles(dir string) []os.FileInfo {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
 	}
 	var out []os.FileInfo
+	for _, e := range entries {
+		switch strings.ToLower(filepath.Ext(e.Name())) {
+		case ".rpt", ".adm", ".log":
+			if info, err := e.Info(); err == nil && !e.IsDir() {
+				out = append(out, info)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].ModTime().Equal(out[j].ModTime()) {
+			return out[i].ModTime().After(out[j].ModTime())
+		}
+		return out[i].Name() > out[j].Name()
+	})
+	return out
+}
+
+// filesOf keeps the files with an extension whose names start with prefix (any
+// case).
+func filesOf(all []os.FileInfo, ext, prefix string) []os.FileInfo {
+	var out []os.FileInfo
 	for _, f := range all {
-		if strings.HasPrefix(strings.ToLower(f.Name()), prefix) {
+		if strings.EqualFold(filepath.Ext(f.Name()), ext) && strings.HasPrefix(strings.ToLower(f.Name()), prefix) {
 			out = append(out, f)
 		}
 	}
@@ -101,8 +126,9 @@ func filesByPrefix(dir, ext, prefix string) []os.FileInfo {
 // the crash reports, newest first and up to PrevRuns per kind, as
 // "rpt:<file>" / "adm:<file>" / "script:<file>" / "crash:<file>".
 func WithPrevious(serverDir, profilesDir string) []Source {
-	out := Discover(serverDir, profilesDir)
 	dir := absProfiles(serverDir, profilesDir)
+	all := logFiles(dir)
+	out := discover(serverDir, dir, all)
 	for _, k := range prevKinds {
 		cur := ""
 		for _, s := range out {
@@ -111,7 +137,7 @@ func WithPrevious(serverDir, profilesDir string) []Source {
 			}
 		}
 		n := 0
-		for _, f := range filesByPrefix(dir, k.ext, k.prefix) {
+		for _, f := range filesOf(all, k.ext, k.prefix) {
 			if n == PrevRuns {
 				break
 			}
@@ -159,31 +185,6 @@ func absProfiles(serverDir, profilesDir string) string {
 	return profilesDir
 }
 
-// filesByAge lists the files in dir with a matching extension, newest first
-// (by last write, then by name — the name carries the start time).
-func filesByAge(dir, ext string) []os.FileInfo {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var out []os.FileInfo
-	for _, e := range entries {
-		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ext) {
-			continue
-		}
-		if info, err := e.Info(); err == nil {
-			out = append(out, info)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if !out[i].ModTime().Equal(out[j].ModTime()) {
-			return out[i].ModTime().After(out[j].ModTime())
-		}
-		return out[i].Name() > out[j].Name()
-	})
-	return out
-}
-
 // runStarted is when the run that wrote a log started: the stamp in its name,
 // else the file's last write.
 func runStarted(f os.FileInfo) int64 {
@@ -210,44 +211,6 @@ func fillStat(s Source) Source {
 	return s
 }
 
-// newestByExt returns the newest-mtime file in dir with a matching extension
-// (case-insensitive). Empty string if none.
-func newestByExt(dir, ext string) string {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return ""
-	}
-	var best os.FileInfo
-	var bestPath string
-	for _, e := range entries {
-		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ext) {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		if best == nil || info.ModTime().After(best.ModTime()) {
-			best = info
-			bestPath = filepath.Join(dir, e.Name())
-		}
-	}
-	if bestPath == "" {
-		// sort by name desc as a fallback (DayZ timestamps in filename)
-		names := []string{}
-		for _, e := range entries {
-			if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ext) {
-				names = append(names, e.Name())
-			}
-		}
-		sort.Sort(sort.Reverse(sort.StringSlice(names)))
-		if len(names) > 0 {
-			bestPath = filepath.Join(dir, names[0])
-		}
-	}
-	return bestPath
-}
-
 // ---------------------------------------------------------------------------
 // Tail.
 
@@ -270,7 +233,7 @@ func Tail(ctx <-chan struct{}, path string, tailBytes int64, out func([]byte) er
 // the client already shows ended, so nothing is sent twice. An offset past the
 // end means the file was replaced since, so it starts over from the top.
 func TailFrom(ctx <-chan struct{}, path string, offset int64, out func([]byte) error) error {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return err
 	}
@@ -306,7 +269,7 @@ func TailFrom(ctx <-chan struct{}, path string, offset int64, out func([]byte) e
 			// Detect rotation: new file size < our current position.
 			cur, _ := f.Seek(0, io.SeekCurrent)
 			if st2, serr := os.Stat(path); serr == nil && st2.Size() < cur {
-				nf, nerr := os.Open(path)
+				nf, nerr := util.Open(path)
 				if nerr != nil {
 					time.Sleep(500 * time.Millisecond)
 					continue

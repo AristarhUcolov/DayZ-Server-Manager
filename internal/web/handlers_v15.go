@@ -230,7 +230,7 @@ func (h *handlers) spawnableItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Mutating from here on — DayZ holds locks on mission files while running.
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

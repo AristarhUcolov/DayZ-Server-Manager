@@ -28,6 +28,7 @@ import (
 
 	"dayzmanager/internal/config"
 	"dayzmanager/internal/i18n"
+	"dayzmanager/internal/util"
 )
 
 // ArenaDir is the mod's folder under the server's profiles folder.
@@ -442,15 +443,7 @@ func modJSON(v interface{}) ([]byte, error) {
 }
 
 func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return util.WriteFile(path, data, 0o644)
 }
 
 // ArenaWorldScript is the mod's 4_World script: the settings and score

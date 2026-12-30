@@ -84,7 +84,7 @@ func jobPC(src string) (blockEnd, pcStart, pcEnd int) {
 // readJobs reads maxcores and reservedcores (DayZ's defaults when absent).
 func readJobs(path string) (maxCores, reserved int, found bool) {
 	maxCores, reserved = 2, 1
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return
 	}
@@ -139,7 +139,9 @@ func recommendJobs(cores int) (int, int) {
 	return cores, 1
 }
 
-func (h *handlers) jobSettingsPath() string { return filepath.Join(h.app.ServerDir, "dayzsetting.xml") }
+const jobSettingsFile = "dayzsetting.xml"
+
+func (h *handlers) jobSettingsPath() string { return filepath.Join(h.app.ServerDir, jobSettingsFile) }
 
 // serverJobs: GET the job system settings, POST {maxcores, reservedcores}.
 func (h *handlers) serverJobs(w http.ResponseWriter, r *http.Request) {
@@ -157,12 +159,12 @@ func (h *handlers) serverJobs(w http.ResponseWriter, r *http.Request) {
 			authError(w, http.StatusBadRequest, "perf.jobs.bad", nil)
 			return
 		}
-		unlock, ok := h.acquireWrite(w)
+		unlock, ok := h.acquireEdit(w)
 		if !ok {
 			return
 		}
 		defer unlock()
-		data, err := os.ReadFile(path)
+		data, err := util.ReadFile(path)
 		if err != nil && !os.IsNotExist(err) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

@@ -11,7 +11,7 @@ Views.chathistory = async (root) => {
     h('button', { type: 'button', class: 'secondary', i18n: 'chathistory.openLive', onclick: () => navigate('chat') }),
   ]));
   const isoDay = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-  const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
+  const daysAgo = (n) => { const d = serverNow(); d.setDate(d.getDate() - n); return isoDay(d); };
 
   const words = h('input', { type: 'search', placeholder: t('chathistory.words'), 'aria-label': t('chathistory.words') });
   const player = h('input', { type: 'search', placeholder: t('chathistory.player'), 'aria-label': t('chathistory.player'), list: 'chh-players' });
@@ -64,13 +64,13 @@ Views.chathistory = async (root) => {
     return h('div', { class: 'chat-line' + (mine ? ' mine' : '') + (admin ? ' admin' : '') }, [
       h('span', { class: 'chat-time', text: fmtTime(m.at) }),
       m.channel ? h('span', { class: 'chat-ch', text: m.channel }) : null,
-      key ? h('span', { class: 'chat-player player-link', text: who, title: t('chat.openProfile'), onclick: () => openPlayerProfile(key) })
+      key ? nameLink({ class: 'chat-player', text: who, title: t('chat.openProfile'), onclick: () => openPlayerProfile(key) })
         : h('span', { class: 'chat-player', text: who }),
       h('span', { class: 'chat-text', text: m.text || '' }),
     ]);
   };
   const dayTitle = (ms) => {
-    try { return new Date(ms).toLocaleDateString(State.lang || undefined, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }); }
+    try { return new Date(ms).toLocaleDateString(uiLocale(), { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }); }
     catch { return isoDay(new Date(ms)); }
   };
 

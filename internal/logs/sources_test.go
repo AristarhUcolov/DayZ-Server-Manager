@@ -35,6 +35,16 @@ func TestWithPreviousRuns(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(prof, "notes.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(prof, "folder.ADM"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// No script log and no admin log of its own yet: where they would be.
+	for _, s := range Discover(server, prof) {
+		if want := map[string]string{"rpt": filepath.Join(prof, names[7]), "adm": "", "script": filepath.Join(prof, "scripts", "scripts.log"),
+			"stdout": filepath.Join(server, ".dayz-manager", "server.stdout.log")}[s.ID]; s.Path != want || s.Exists != (s.ID == "rpt") {
+			t.Errorf("%+v, want %q", s, want)
+		}
+	}
 
 	srcs := WithPrevious(server, "profiles")
 	var cur string

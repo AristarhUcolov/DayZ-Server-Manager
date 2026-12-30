@@ -49,7 +49,7 @@ func (h *handlers) spawnPoints(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) spawnPointsSave(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

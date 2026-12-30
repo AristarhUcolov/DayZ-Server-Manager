@@ -64,7 +64,7 @@ function authCard() {
         h('p', { class: 'warning-bar', i18n: 'auth.card.off' }),
         h('div', { class: 'grid-3' }, [labeled('auth.user', user), labeled('auth.password', p1), labeled('auth.password2', p2)]),
         h('div', { class: 'actions' }, [
-          h('button', { class: 'primary', i18n: 'auth.enable', onclick: (e) => withBusy(e.currentTarget, async () => {
+          onEnter(h('button', { class: 'primary', i18n: 'auth.enable', onclick: (e) => withBusy(e.currentTarget, async () => {
             const bad = checkNewPassword(user.value, p1.value, p2.value);
             if (bad) { toast(t(bad), 'error'); return; }
             try {
@@ -74,7 +74,7 @@ function authCard() {
               toast(t('auth.enabled.msg'), 'ok');
               render();
             } catch (err) { handleErr(err); }
-          }) }),
+          }) }), user, p1, p2),
         ]),
         h('small', { class: 'hint', i18n: 'auth.fr.hint' }),
       );
@@ -104,7 +104,7 @@ function authCard() {
       h('h4', { i18n: 'auth.change.title', style: { marginTop: '16px' } }),
       h('div', { class: 'grid-2' }, [labeled('auth.current', cur), labeled('auth.newUser', nu), labeled('auth.newPassword', np1), labeled('auth.password2', np2)]),
       h('div', { class: 'actions' }, [
-        h('button', { class: 'primary', i18n: 'auth.change.button', onclick: (e) => withBusy(e.currentTarget, async () => {
+        onEnter(h('button', { class: 'primary', i18n: 'auth.change.button', onclick: (e) => withBusy(e.currentTarget, async () => {
           if (!cur.value) { toast(t('auth.current'), 'error'); cur.focus(); return; }
           if (np1.value || np2.value) {
             const bad = checkNewPassword(nu.value, np1.value, np2.value);
@@ -116,7 +116,7 @@ function authCard() {
             toast(t('auth.changed'), 'ok');
             render();
           } catch (err) { handleErr(err); cur.value = ''; }
-        }) }),
+        }) }), cur, nu, np1, np2),
       ]),
     );
 

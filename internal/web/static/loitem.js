@@ -74,88 +74,6 @@ function loItemKind(info) {
   return 'box';
 }
 
-// loItemArt draws the item; the parts named in on (a Set) are shown
-// attached, the rest as faint outlines. Original line art.
-function loItemArt(kind, on) {
-  const p = (id, svg) => `<g class="li-part li-${id}${on.has(id) ? ' on' : ''}">${svg}</g>`;
-  if (kind === 'rifle') {
-    return `<svg viewBox="0 0 320 124" class="li-svg" aria-hidden="true">
-  ${p('stock', '<path d="M8 50 L72 46 L76 70 L60 88 L14 88 Q4 70 8 50 Z"/>')}
-  <path class="li-body" d="M72 44 L188 40 L192 66 L152 70 L128 70 L120 66 L76 70 Z"/>
-  <path class="li-body" d="M118 66 L128 70 L120 96 L106 93 Z"/>
-  ${p('hand', '<path d="M188 42 L250 42 L250 62 L192 64 Z"/>')}
-  <rect class="li-body" x="250" y="48" width="44" height="7" rx="2"/>
-  ${p('muzzle', '<rect x="292" y="45" width="24" height="13" rx="3"/>')}
-  ${p('bayonet', '<path d="M244 64 L304 72 L244 72 Z"/>')}
-  ${p('optic', '<rect x="128" y="18" width="58" height="15" rx="6"/><path d="M146 33 v8 M168 33 v8" class="li-stroke"/>')}
-  ${p('light', '<rect x="214" y="28" width="24" height="11" rx="3"/>')}
-  ${p('mag', '<path d="M152 70 L172 70 L182 112 L160 115 Z"/>')}
-  ${p('wrap', '<path d="M198 44 l8 20 M212 43 l8 20 M226 43 l8 20" class="li-stroke"/>')}
-</svg>`;
-  }
-  if (kind === 'pistol') {
-    return `<svg viewBox="0 0 240 150" class="li-svg" aria-hidden="true">
-  <path class="li-body" d="M40 42 L178 42 L178 66 L40 66 Z"/>
-  <path class="li-body" d="M48 66 L94 66 L86 128 L56 128 Z"/>
-  <path class="li-stroke" d="M94 66 Q106 88 122 68"/>
-  ${p('muzzle', '<rect x="178" y="46" width="48" height="16" rx="4"/>')}
-  ${p('optic', '<rect x="100" y="24" width="42" height="13" rx="5"/>')}
-  ${p('light', '<rect x="128" y="70" width="38" height="13" rx="3"/>')}
-  ${p('mag', '<path d="M58 124 L84 124 L82 142 L60 142 Z"/>')}
-</svg>`;
-  }
-  if (kind === 'vest') {
-    return `<svg viewBox="0 0 220 200" class="li-svg" aria-hidden="true">
-  <path class="li-body" d="M50 22 L80 14 L110 32 L140 14 L170 22 L178 182 L42 182 Z"/>
-  <path class="li-stroke" d="M58 72 H162 M58 112 H162"/>
-  ${p('holster', '<path d="M20 120 L46 116 L50 170 L28 172 Z"/>')}
-  ${p('pouch', '<rect x="72" y="126" width="76" height="40" rx="6"/>')}
-  ${p('grenade', '<circle cx="190" cy="98" r="12"/><circle cx="190" cy="130" r="12"/>')}
-  ${p('backpouch', '<rect x="80" y="2" width="60" height="16" rx="5"/>')}
-  ${p('radio', '<rect x="56" y="40" width="16" height="28" rx="3"/>')}
-  ${p('knife', '<path d="M154 40 L164 40 L160 92 Z"/>')}
-</svg>`;
-  }
-  if (kind === 'pack') {
-    return `<svg viewBox="0 0 200 200" class="li-svg" aria-hidden="true">
-  <path class="li-body" d="M50 42 Q50 18 100 18 Q150 18 150 42 L156 182 L44 182 Z"/>
-  <rect class="li-stroke" x="66" y="112" width="68" height="50" rx="8"/>
-  ${p('chem', '<rect x="158" y="70" width="10" height="34" rx="4"/>')}
-  ${p('radio', '<rect x="22" y="70" width="18" height="40" rx="3"/>')}
-  ${p('knife', '<path d="M28 124 L38 124 L34 180 Z"/>')}
-</svg>`;
-  }
-  if (kind === 'helmet') {
-    return `<svg viewBox="0 0 200 160" class="li-svg" aria-hidden="true">
-  <path class="li-body" d="M30 112 Q30 30 100 30 Q170 30 170 112 Z"/>
-  <path class="li-stroke" d="M24 112 H176"/>
-  ${p('nvg', '<rect x="80" y="10" width="40" height="22" rx="5"/>')}
-  ${p('visor', '<path d="M42 78 Q100 58 158 78 L154 104 Q100 88 46 104 Z"/>')}
-  ${p('light', '<rect x="162" y="64" width="26" height="12" rx="3"/>')}
-  ${p('mask', '<rect x="62" y="116" width="76" height="22" rx="8"/>')}
-</svg>`;
-  }
-  if (kind === 'scope') {
-    return `<svg viewBox="0 0 240 110" class="li-svg" aria-hidden="true">
-  <path class="li-body" d="M16 34 H58 L70 42 H170 L182 34 H224 V70 H182 L170 62 H70 L58 70 H16 Z"/>
-  <rect class="li-body" x="96" y="62" width="48" height="16" rx="3"/>
-  <path class="li-stroke" d="M40 40 V64 M200 40 V64"/>
-  ${p('battery', '<rect x="150" y="16" width="24" height="18" rx="3"/>')}
-</svg>`;
-  }
-  if (kind === 'torch') {
-    return `<svg viewBox="0 0 240 110" class="li-svg" aria-hidden="true">
-  <path class="li-body" d="M24 40 H150 L186 26 V84 L150 70 H24 Z"/>
-  <path class="li-stroke" d="M186 34 V76"/>
-  ${p('battery', '<rect x="44" y="46" width="70" height="18" rx="4"/>')}
-</svg>`;
-  }
-  return `<svg viewBox="0 0 200 140" class="li-svg" aria-hidden="true">
-  <rect class="li-body" x="40" y="24" width="120" height="92" rx="12"/>
-  <path class="li-stroke" d="M40 52 H160"/>
-</svg>`;
-}
-
 // loPips: a dot under the drawing for every slot it has no part for (a
 // mod's, a holster's pistol, a hat's hook), lit when filled — so a filled
 // slot always shows on the item.
@@ -396,7 +314,7 @@ function loItemEditor(item, info, ctx) {
         h('span', { class: 'li-tile-item' + (c ? '' : ' empty'), text: c ? ci.n : (fits ? '+ ' + t('li.choose') : t('li.nothingFits')) }),
         c && (c.complexChildrenTypes || []).length ? h('span', { class: 'li-tile-sub', text: tn('li.inner', { n: c.complexChildrenTypes.length }) }) : null,
         key ? h('span', { class: 'li-tile-key', text: t('lo.hotbar.key').replace('{n}', String((c.quickBarSlot + 1) % 10)) }) : null,
-        off ? h('span', { class: 'li-tile-off', text: '⚠ ' + off }) : null,
+        off ? h('span', { class: 'li-tile-off' }, icoText('i-warn', off, 12)) : null,
       ])];
       if (c) {
         // Rounds loaded into an internal magazine take no condition or amount.

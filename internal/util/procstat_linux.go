@@ -52,7 +52,9 @@ func ProcessStats(pid uint32) (cpuPercent float64, memBytes uint64, err error) {
 	cpuSamplesLinux[pid] = cpuSampleLinux{ticks: ticks, wall: now}
 	cpuSampleMuLinux.Unlock()
 
-	if ok && now.After(prev.wall) {
+	// Less time used than before is another process that was given the number of
+	// one that has ended: there is nothing to compare with yet.
+	if ok && now.After(prev.wall) && ticks >= prev.ticks {
 		cpuSec := float64(ticks-prev.ticks) / float64(linuxUserHZ)
 		wallSec := now.Sub(prev.wall).Seconds()
 		if wallSec > 0 {
@@ -60,4 +62,14 @@ func ProcessStats(pid uint32) (cpuPercent float64, memBytes uint64, err error) {
 		}
 	}
 	return cpuPercent, memBytes, nil
+}
+
+// processorTimes returns the time the computer's cores have been idle and all
+// of their time since it started, in units of its own.
+func processorTimes() (idle, total uint64, ok bool) {
+	data, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, 0, false
+	}
+	return parseProcessorTimes(string(data))
 }

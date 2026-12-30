@@ -97,8 +97,9 @@ func (h *handlers) onRConEvent(ev rcon.ServerEvent) {
 	}
 }
 
-// onAdmEvent handles the live tail of the admin log: PvP kills, watched
-// players connecting, and — without RCon — joins and leaves.
+// onAdmEvent handles the live tail of the admin log: PvP kills, messages to
+// the admins, blocked exploits, watched players connecting, and — without
+// RCon — joins and leaves.
 func (h *handlers) onAdmEvent(le players.LiveEvent) {
 	ev := le.Event
 	switch ev.Type {
@@ -106,6 +107,8 @@ func (h *handlers) onAdmEvent(le players.LiveEvent) {
 		if ev.Target != "" && ev.Target != ev.Player {
 			h.app.Notify("kill", ev.Target+"\x1f"+ev.Player+"\x1f"+ev.Weapon+"\x1f"+ev.Distance)
 		}
+	case "report", "exploit":
+		h.app.Notify(ev.Type, ev.Player+"\x1f"+ev.Message)
 	case "connect":
 		if le.Player.Watch {
 			h.app.Notify("watch", ev.Player)

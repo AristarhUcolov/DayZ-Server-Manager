@@ -78,27 +78,27 @@ func (h *handlers) srvStatePath() string {
 func (h *handlers) loadSrvState() srvUpdState {
 	srvStateMu.Lock()
 	defer srvStateMu.Unlock()
-	return h.loadSrvStateLocked()
+	s, _ := h.loadSrvStateLocked()
+	return s
 }
 
-func (h *handlers) loadSrvStateLocked() srvUpdState {
+func (h *handlers) loadSrvStateLocked() (srvUpdState, error) {
 	var s srvUpdState
-	if data, err := os.ReadFile(h.srvStatePath()); err == nil {
-		_ = json.Unmarshal(data, &s)
-	}
-	return s
+	err := util.LoadJSON(h.srvStatePath(), &s, h.app.Log.Printf)
+	return s, err
 }
 
 // updateSrvState changes the state file under its lock.
 func (h *handlers) updateSrvState(fn func(s *srvUpdState)) srvUpdState {
 	srvStateMu.Lock()
 	defer srvStateMu.Unlock()
-	s := h.loadSrvStateLocked()
+	s, err := h.loadSrvStateLocked()
 	fn(&s)
-	if data, err := json.MarshalIndent(s, "", "  "); err == nil {
-		if err := writeFileAtomic(h.srvStatePath(), data); err != nil {
-			h.app.Log.Printf("server update state: %v", err)
-		}
+	if err == nil {
+		err = writeJSONFile(h.srvStatePath(), s)
+	}
+	if err != nil {
+		h.app.Log.Printf("server update state: %v", err)
 	}
 	return s
 }
@@ -465,7 +465,7 @@ func (h *handlers) srvUpdTake(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

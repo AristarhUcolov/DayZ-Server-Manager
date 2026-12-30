@@ -11,11 +11,10 @@ package web
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"dayzmanager/internal/config"
+	"dayzmanager/internal/util"
 )
 
 func (h *handlers) registerWhitelist(mux *http.ServeMux) {
@@ -32,17 +31,10 @@ func (h *handlers) serverCfgPath() string {
 }
 
 // whitelistEnabled reads enableWhitelist from serverDZ.cfg.
-func (h *handlers) whitelistEnabled() bool {
-	sc, err := config.LoadServerCfg(h.serverCfgPath())
-	if err != nil {
-		return false
-	}
-	v, ok := sc.Get("enableWhitelist")
-	return ok && strings.Trim(strings.TrimSpace(v), `";`) == "1"
-}
+func (h *handlers) whitelistEnabled() bool { return h.cfgSwitchOn("enableWhitelist") }
 
 func (h *handlers) whitelistList(w http.ResponseWriter, r *http.Request) {
-	data, _ := os.ReadFile(h.whitelistPath())
+	data, _ := util.ReadFile(h.whitelistPath())
 	names := h.namesByID()
 	banned := h.bannedAccounts()
 	type entry struct {
@@ -91,7 +83,11 @@ func (h *handlers) whitelistAdd(w http.ResponseWriter, r *http.Request) {
 		}
 		id, name = p.ID, p.Name
 	} else {
-		t := strings.TrimSpace(req.Target)
+		t, err := steam64Of(r.Context(), req.Target)
+		if err != nil {
+			steamLinkError(w, err)
+			return
+		}
 		switch {
 		case reSteam64.MatchString(t):
 			id = dayzIDFromSteam64(t)
@@ -145,32 +141,5 @@ func (h *handlers) whitelistRemove(w http.ResponseWriter, r *http.Request) {
 // whitelistEnable switches enableWhitelist in serverDZ.cfg (read at the next
 // server start).
 func (h *handlers) whitelistEnable(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		On bool `json:"on"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	// serverDZ.cfg is read at start only, so it may change under a running
-	// server (the switch then applies on the next start) — but never while
-	// another panel write is in progress.
-	h.app.WriteMu.Lock()
-	defer h.app.WriteMu.Unlock()
-	path := h.serverCfgPath()
-	sc, err := config.LoadServerCfg(path)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	v := 0
-	if req.On {
-		v = 1
-	}
-	sc.Set("enableWhitelist", v)
-	if err := sc.Save(path); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, map[string]interface{}{"ok": true, "enabled": req.On, "restartNeeded": h.app.ServerIsRunning()})
+	h.cfgSwitch(w, r, "enableWhitelist", 1, h.whitelistEnabled)
 }

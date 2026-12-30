@@ -35,6 +35,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dayzmanager/internal/util"
 )
 
 // ServerUpdateHooks are the web layer's SteamCMD server update (it owns
@@ -161,7 +163,7 @@ func adminFiles(serverDir string) (map[string]string, error) {
 }
 
 func hashFile(p string) (string, error) {
-	f, err := os.Open(p)
+	f, err := util.Open(p)
 	if err != nil {
 		return "", err
 	}
@@ -176,7 +178,7 @@ func hashFile(p string) (string, error) {
 // copyFileAtomic copies src to dst (folders made), through a temporary file
 // so a crash never leaves half a config.
 func copyFileAtomic(src, dst string) error {
-	in, err := os.Open(src)
+	in, err := util.Open(src)
 	if err != nil {
 		return err
 	}
@@ -198,7 +200,7 @@ func copyFileAtomic(src, dst string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := util.Rename(tmp, dst); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -256,7 +258,7 @@ func RecordServerInstall(serverDir, appID, build string, started time.Time) erro
 
 func (a *App) loadVanilla(app string) vanillaRecord {
 	var v vanillaRecord
-	data, err := os.ReadFile(a.vanillaPath())
+	data, err := util.ReadFile(a.vanillaPath())
 	if err == nil {
 		_ = json.Unmarshal(data, &v)
 	}
@@ -272,11 +274,7 @@ func (a *App) saveVanilla(v vanillaRecord) error {
 	if err != nil {
 		return err
 	}
-	tmp := a.vanillaPath() + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, a.vanillaPath())
+	return util.WriteFile(a.vanillaPath(), data, 0o644)
 }
 
 // ServerUpdateReport is what one install or update did.
@@ -474,11 +472,7 @@ func (a *App) saveUpdateReport(r ServerUpdateReport) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, "report.json.tmp")
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, "report.json"))
+	return util.WriteFile(filepath.Join(dir, "report.json"), data, 0o644)
 }
 
 // ServerUpdateReports are the update reports, newest first.
@@ -492,7 +486,7 @@ func (a *App) ServerUpdateReports() []ServerUpdateReport {
 		if !e.IsDir() {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(a.ServerUpdatesDir(), e.Name(), "report.json"))
+		data, err := util.ReadFile(filepath.Join(a.ServerUpdatesDir(), e.Name(), "report.json"))
 		if err != nil {
 			continue
 		}

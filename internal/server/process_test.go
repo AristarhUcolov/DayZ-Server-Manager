@@ -32,6 +32,27 @@ func TestShiftHHMM(t *testing.T) {
 	}
 }
 
+// Windows may take seconds to check the server's program before it runs. The
+// start keeps the controller locked meanwhile, and the status polls of the open
+// pages must not wait for it (they would call the manager offline).
+func TestStatusDoesNotWaitForAStart(t *testing.T) {
+	c := NewController(t.TempDir(), &config.Manager{}, log.New(io.Discard, "", 0))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		_, _, _, _ = c.PID(), c.StartedAt(), c.Uptime(), c.Adopted()
+		_, _, _, _ = c.IsRunning(), c.IsStopping(), c.LoopPaused(), c.NextRestart()
+		_, _ = c.NextWipe()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the status waits for the start of the server")
+	}
+}
+
 func TestMaxWarnMinutes(t *testing.T) {
 	cases := []struct {
 		in   []int

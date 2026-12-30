@@ -77,6 +77,7 @@ function modSourceCard(c, F, detectBtn) {
     folderRow.hidden = v !== 'folder';
     serverRow.hidden = v !== 'server';
     steamcmdRow.hidden = v !== 'steamcmd';
+    document.dispatchEvent(new CustomEvent('dzm:modsource', { detail: v })); // the update hints below
     inspect();
   };
   radios.forEach(r => r.addEventListener('change', sync));
@@ -118,7 +119,7 @@ function restartBehaviourCard(c, F, onChange) {
   kickSel.value = kickVal;
   const lock = h('input', { type: 'checkbox', class: 'switch' });
   lock.checked = c.restartLock !== false;
-  const graceful = h('input', { type: 'number', min: '0', max: '600', value: c.gracefulStopSeconds ?? 30, style: { width: '110px' } });
+  const graceful = h('input', { type: 'number', min: '0', max: '600', value: c.gracefulStopSeconds ?? 30, 'aria-label': t('settings.graceful'), style: { width: '110px' } });
 
   F.restartWarnMessage = msg;
   F.restartKickMessage = kickMsg;
@@ -150,7 +151,7 @@ function restartBehaviourCard(c, F, onChange) {
     // Anchor on the next scheduled HH:MM when there is one, else a relative T.
     const times = F.scheduledRestarts ? F.scheduledRestarts.value : (c.scheduledRestarts || []);
     let base = null;
-    const now = new Date();
+    const now = serverNow();
     for (const tm of times) {
       const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(tm || '');
       if (!m) continue;
@@ -164,7 +165,7 @@ function restartBehaviourCard(c, F, onChange) {
         const mm = Math.floor(offSec / 60), ss = offSec % 60;
         return 'T−' + mm + ':' + String(ss).padStart(2, '0');
       }
-      return new Date(base.getTime() - offSec * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: kick % 60 ? '2-digit' : undefined });
+      return new Date(base.getTime() - offSec * 1000).toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit', second: kick % 60 ? '2-digit' : undefined });
     };
     // Empty = the server's built-in English default, so preview exactly that.
     const text = msg.value.trim() || 'Server restart in {m} min';
@@ -240,9 +241,9 @@ function jobsBlock() {
       const ok = m >= 1 && r >= 0 && r < m;
       workers.textContent = ok ? t('perf.jobs.workers').replace('{n}', m - r) : t('perf.jobs.bad');
       workers.classList.toggle('warn-text', !ok);
-      save.disabled = !ok || j.running || (m === saved.m && r === saved.r);
+      save.disabled = !ok || editLocked() || (m === saved.m && r === saved.r);
       rec.hidden = m === j.recMax && r === j.recReserved;
-      note.textContent = j.running ? t('perf.jobs.running') : !j.found ? t('perf.jobs.missing') : '';
+      note.textContent = editLocked() ? t('guard.serverRunning') : !j.found ? t('perf.jobs.missing') : j.running ? t('pending.note') : '';
     };
     maxIn.addEventListener('input', paint);
     resIn.addEventListener('input', paint);
@@ -350,6 +351,19 @@ function performanceCard(c, F) {
 // svgIcon returns an inline sprite icon (the h() helper can't build SVG).
 function svgIcon(id, size = 16) {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#${id}"/></svg>`;
+}
+// icoText: a line of text with one of the panel's icons in front of it.
+const icoText = (id, text, size = 14) => [h('span', { class: 'ico-in', 'aria-hidden': 'true', html: svgIcon(id, size) }), h('span', { text })];
+// eyeBtn shows or hides what is typed into a password field.
+function eyeBtn(input) {
+  const btn = h('button', { type: 'button', class: 'icon-btn eye-btn', title: t('rcon.showPassword'), 'aria-label': t('rcon.showPassword'), 'aria-pressed': 'false', html: svgIcon('i-eye', 17) });
+  btn.onclick = () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.innerHTML = svgIcon(show ? 'i-eye-off' : 'i-eye', 17);
+    btn.setAttribute('aria-pressed', String(show));
+  };
+  return btn;
 }
 
 // revealBtn — "Open folder": opens Explorer / the file manager at a file or
@@ -496,8 +510,8 @@ const round2 = (v) => Math.round(v * 100) / 100;
 Views.eventmap = async (root) => {
   const myNav = _navSeq;
   root.append(pageHeader('nav.eventmap', 'eventmap.subtitle', [revealBtn({ kind: 'missionfile', path: 'cfgeventspawns.xml' })]));
-  const running = !!State.serverStatus.running;
-  if (running) root.append(runningBanner());
+  const locked = editLocked();
+  if (State.serverStatus.running) root.append(runningBanner());
 
   let d;
   try { d = await api.get('/api/eventspawns'); }
@@ -559,7 +573,7 @@ Views.eventmap = async (root) => {
   // One unsaved-changes bar for the page: Ctrl+S saves, Ctrl+Z undoes.
   const barText = h('span');
   const undoBtn = h('button', { type: 'button', class: 'secondary small', i18n: 'map.undo', title: t('map.undo.hint'), onclick: () => undoStep() });
-  const saveBtn = h('button', { type: 'button', class: 'primary small', i18n: 'eventmap.save', disabled: running, onclick: (e) => save(e.currentTarget) });
+  const saveBtn = h('button', { type: 'button', class: 'primary small', i18n: 'eventmap.save', disabled: locked, onclick: (e) => save(e.currentTarget) });
   const bar = h('div', { class: 'sticky-save', hidden: true }, [
     barText, h('span', { class: 'grow' }), undoBtn,
     h('button', { type: 'button', class: 'secondary small', i18n: 'action.discard', onclick: async () => {
@@ -1000,8 +1014,8 @@ Views.vehicles = async (root) => {
     h('button', { type: 'button', class: 'secondary', onclick: () => navigate('eventmap') }, [h('span', { html: svgIcon('i-eventmap', 15) }), h('span', { text: ' ' + t('nav.eventmap') })]),
     revealBtn({ kind: 'missionfile', path: 'db/events.xml' }),
   ]));
-  const running = !!State.serverStatus.running;
-  if (running) root.append(runningBanner());
+  const locked = editLocked();
+  if (State.serverStatus.running) root.append(runningBanner());
   let d;
   try { d = await api.get('/api/vehicles'); }
   catch (e) { handleErr(e); return; }
@@ -1017,7 +1031,7 @@ Views.vehicles = async (root) => {
       h('div', { class: 'es-icon', html: svgIcon('i-vehicles', 34) }),
       h('div', { class: 'es-hint', i18n: 'vehicles.none' }),
     ])));
-    vehiclesFromMods(modsHost, myNav, running, list);
+    vehiclesFromMods(modsHost, myNav, locked, list);
     return;
   }
 
@@ -1086,7 +1100,7 @@ Views.vehicles = async (root) => {
   ]), h('p', { class: 'hint veh-intro', i18n: 'vehicles.intro' }),
   // Once for the page, not in every card: fuel and radiator need nothing installed.
   h('p', { class: 'hint veh-intro veh-tweaks-note' }, [h('span', { html: svgIcon('i-fuel', 13) }), h('span', { i18n: 'veh.cond.hint' })]), modsHost, tabs);
-  vehiclesFromMods(modsHost, myNav, running, list);
+  vehiclesFromMods(modsHost, myNav, locked, list);
 
   // Unsaved vehicles: counted for the sticky bar, which saves them all.
   const dirtyCards = new Set();
@@ -1095,7 +1109,7 @@ Views.vehicles = async (root) => {
   const bar = h('div', { class: 'sticky-save', hidden: true }, [
     barText, h('span', { class: 'grow' }),
     h('button', { type: 'button', class: 'secondary small', i18n: 'action.discard', onclick: () => { dirtyCards.clear(); navigate('vehicles'); } }),
-    h('button', { type: 'button', class: 'primary small', i18n: 'vehicles.saveAll', disabled: running, onclick: (e) => withBusy(e.currentTarget, async () => {
+    h('button', { type: 'button', class: 'primary small', i18n: 'vehicles.saveAll', disabled: locked, onclick: (e) => withBusy(e.currentTarget, async () => {
       for (const card of [...dirtyCards]) { if (!(await card._save())) break; }
     }) }),
   ]);
@@ -1153,7 +1167,7 @@ Views.vehicles = async (root) => {
     const clearDirty = () => { dirtyCards.delete(card); saveBtn.classList.remove('pulse'); updateBar(); };
     const modOff = v.modActive === false;
     const num = (key, val, attrs = {}) => {
-      const inp = h('input', { type: 'number', value: val ?? '', ...attrs, disabled: running, 'aria-label': t('vehicles.f.' + key) });
+      const inp = h('input', { type: 'number', value: val ?? '', ...attrs, disabled: locked, 'aria-label': t('vehicles.f.' + key) });
       inp.addEventListener('input', setDirty);
       return inp;
     };
@@ -1166,7 +1180,7 @@ Views.vehicles = async (root) => {
     };
     // A switched-off mod's vehicles stay off: CE would try to spawn classes
     // that are not loaded.
-    const active = h('input', { type: 'checkbox', class: 'switch', disabled: running || modOff });
+    const active = h('input', { type: 'checkbox', class: 'switch', disabled: locked || modOff });
     active.checked = !modOff && (v.active ?? 1) !== 0;
     active.addEventListener('change', setDirty);
     const lifeHint = h('small', { class: 'hint', text: fmtLifetime(v.lifetime) });
@@ -1182,7 +1196,7 @@ Views.vehicles = async (root) => {
     const partBadges = [];
     kids.forEach(c => {
       const cell = (field, cls) => {
-        const inp = h('input', { type: 'number', class: 'inline-cell', value: c[field] ?? 0, disabled: running, 'aria-label': c.type + ' ' + field });
+        const inp = h('input', { type: 'number', class: 'inline-cell', value: c[field] ?? 0, disabled: locked, 'aria-label': c.type + ' ' + field });
         inp.addEventListener('input', () => { c[field] = Number(inp.value) || 0; setDirty(); tr.classList.toggle('never', !c.max && !c.min); updateCount(); });
         return h('td', { class: 'num' + (cls ? ' ' + cls : '') }, inp);
       };
@@ -1227,10 +1241,10 @@ Views.vehicles = async (root) => {
     // applies these (app.SyncServerTweaks).
     const isCar = !['boat', 'moto'].includes(kind);
     const fluidSel = (cur, opts, labelKey) => {
-      const sel = h('select', { class: 'veh-fluid-sel', disabled: running, 'aria-label': t(labelKey) },
+      const sel = h('select', { class: 'veh-fluid-sel', disabled: locked, 'aria-label': t(labelKey) },
         opts.map(([id]) => h('option', { value: id, text: t('veh.fluid.' + (id === 'default' && labelKey === 'veh.fuel' ? 'defaultFuel' : id)) })));
-      const minIn = h('input', { type: 'number', min: '0', max: '100', step: '5', class: 'veh-fluid-num', disabled: running, 'aria-label': 'min %' });
-      const maxIn = h('input', { type: 'number', min: '0', max: '100', step: '5', class: 'veh-fluid-num', disabled: running, 'aria-label': 'max %' });
+      const minIn = h('input', { type: 'number', min: '0', max: '100', step: '5', class: 'veh-fluid-num', disabled: locked, 'aria-label': 'min %' });
+      const maxIn = h('input', { type: 'number', min: '0', max: '100', step: '5', class: 'veh-fluid-num', disabled: locked, 'aria-label': 'max %' });
       const custom = h('span', { class: 'veh-fluid-custom' }, [minIn, h('span', { text: '–' }), maxIn, h('span', { text: '%' })]);
       let id = 'default';
       if (cur) {
@@ -1274,7 +1288,7 @@ Views.vehicles = async (root) => {
       const kidsMax = used.reduce((s, c) => s + (Number(c.max) || 0), 0);
       const kidsMin = used.reduce((s, c) => s + (Number(c.min) || 0), 0);
       const lines = [h('div', { class: 'veh-count-main', text: tn('veh.count.keep', { n }) })];
-      const warn = (text) => lines.push(h('div', { class: 'veh-count-warn', text: '⚠ ' + text }));
+      const warn = (text) => lines.push(h('div', { class: 'veh-count-warn' }, icoText('i-warn', text)));
       if (lo > n) warn(t('veh.count.minHigh').replace('{min}', lo).replace(/\{n\}/g, n));
       if (hi && n > hi) warn(t('veh.count.overMax').replace('{n}', n).replace(/\{max\}/g, hi));
       if (used.length && kidsMax < n) warn(t('veh.count.kidsMax').replace('{sum}', kidsMax).replace('{n}', n));
@@ -1319,10 +1333,10 @@ Views.vehicles = async (root) => {
         return true;
       } catch (err) { handleErr(err); return false; }
     }
-    const saveBtn = h('button', { class: 'primary', i18n: 'action.save', disabled: running, onclick: (e) => withBusy(e.currentTarget, save) });
+    const saveBtn = h('button', { class: 'primary', i18n: 'action.save', disabled: locked, onclick: (e) => withBusy(e.currentTarget, save) });
     // A modded vehicle can be deleted outright (switching it off keeps its
     // settings); the game's own ones only switched off.
-    const delBtn = isMod(v) ? h('button', { class: 'danger', i18n: 'vehicles.delete', disabled: running,
+    const delBtn = isMod(v) ? h('button', { class: 'danger', i18n: 'vehicles.delete', disabled: locked,
       onclick: async (e) => {
         const btn = e.currentTarget;
         if (!(await confirmModal(t('vehicles.delete.confirm').replace('{name}', vehicleDisplayName(v.name)), { danger: true, okText: t('vehicles.delete') }))) return;
@@ -1570,70 +1584,6 @@ function variantColor(cls, kind) {
   return (m && VEH_COLOR[m[1].toLowerCase()]) || VEH_DEFAULT[kind] || '#8a9099';
 }
 
-// vehicleArtSVG draws one kind as an inline SVG (viewBox 240 × 110).
-function vehicleArtSVG(kind, color) {
-  const wheel = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" class="va-tyre"/><circle cx="${x}" cy="${y}" r="${(r * 0.45).toFixed(1)}" class="va-rim"/>`;
-  const glass = 'class="va-glass"';
-  const body = (d) => `<path d="${d}" fill="${color}" class="va-body"/>`;
-  let s;
-  switch (kind) {
-    case 'boat':
-      s = `<path d="M4 90 Q30 84 60 90 T120 90 T180 90 T236 90" class="va-water"/>
-        <rect x="8" y="46" width="12" height="30" rx="3" class="va-dark"/>
-        ${body('M16 56 L220 56 Q212 78 186 84 L44 84 Q24 80 16 56 Z')}
-        <path d="M74 56 L88 38 L124 38 L130 56 Z" ${glass}/>
-        <path d="M16 62 L214 62" class="va-line"/>`;
-      break;
-    case 'moto':
-      s = `${wheel(58, 78, 22)}${wheel(178, 78, 22)}
-        <path d="M58 78 L98 52 L150 52 L178 78" class="va-frame"/>
-        ${body('M92 40 Q100 30 124 32 L150 40 L146 52 L98 52 Z')}
-        <path d="M150 40 L166 26 L176 28" class="va-frame"/>
-        <rect x="76" y="40" width="30" height="8" rx="4" class="va-dark"/>`;
-      break;
-    case 'truck':
-      s = `${body('M14 78 L14 52 Q16 42 28 40 L44 40 L52 22 L84 22 Q90 22 90 30 L90 78 Z')}
-        <path d="M56 28 L82 28 L82 44 L52 44 Z" ${glass}/>
-        <path d="M94 30 Q160 18 230 30 L230 72 L94 72 Z" class="va-tarp"/>
-        <path d="M118 26 V72 M146 22 V72 M174 22 V72 M202 24 V72" class="va-line"/>
-        <rect x="14" y="76" width="218" height="6" class="va-dark"/>
-        ${wheel(48, 86, 15)}${wheel(174, 86, 15)}${wheel(206, 86, 15)}`;
-      break;
-    case 'humvee':
-      s = `<path d="M100 28 L94 6" class="va-line"/>
-        ${body('M10 76 L10 54 Q10 48 18 48 L66 46 L74 28 L168 28 L174 46 L222 48 Q230 49 230 56 L230 76 Q230 80 224 80 L210 80 A22 22 0 0 0 166 80 L86 80 A22 22 0 0 0 42 80 L16 80 Q10 80 10 76 Z')}
-        <path d="M80 33 L118 33 L118 46 L76 46 Z M124 33 L162 33 L168 46 L124 46 Z" ${glass}/>
-        <path d="M121 48 V78 M176 50 V78" class="va-line"/>
-        <rect x="224" y="56" width="10" height="16" rx="2" class="va-dark"/>
-        ${wheel(64, 82, 20)}${wheel(188, 82, 20)}`;
-      break;
-    case 'suv':
-      s = `${body('M18 74 L18 52 Q20 46 30 46 L60 44 L74 24 L160 24 Q168 24 170 32 L176 44 Q184 46 184 54 L184 74 Q184 80 178 80 L168 80 A19 19 0 0 0 130 80 L78 80 A19 19 0 0 0 40 80 L24 80 Q18 80 18 74 Z')}
-        <path d="M80 30 L118 30 L118 44 L70 44 Z M124 30 L162 30 L168 44 L124 44 Z" ${glass}/>
-        <path d="M121 46 V78" class="va-line"/>
-        ${wheel(59, 82, 17)}${wheel(149, 82, 17)}`;
-      break;
-    case 'hatch':
-      s = `${body('M16 72 L20 56 Q26 50 46 48 L76 46 L98 28 L158 28 Q168 30 174 40 L186 56 Q190 60 190 72 Q190 78 184 78 L174 78 A18 18 0 0 0 138 78 L86 78 A18 18 0 0 0 50 78 L22 78 Q16 78 16 72 Z')}
-        <path d="M102 33 L130 33 L130 46 L84 46 Z M136 33 L160 33 Q166 36 170 46 L136 46 Z" ${glass}/>
-        <path d="M133 48 V76" class="va-line"/>
-        ${wheel(68, 80, 15)}${wheel(156, 80, 15)}`;
-      break;
-    case 'sarka':
-      s = `${body('M16 72 L18 60 Q22 54 40 52 L70 50 L90 34 L150 34 L170 50 L204 52 Q216 54 220 62 L222 72 Q222 78 216 78 L196 78 A16 16 0 0 0 164 78 L80 78 A16 16 0 0 0 48 78 L22 78 Q16 78 16 72 Z')}
-        <path d="M94 38 L118 38 L118 49 L80 49 Z M124 38 L148 38 L162 49 L124 49 Z" ${glass}/>
-        <path d="M121 51 V76" class="va-line"/>
-        ${wheel(64, 80, 14)}${wheel(180, 80, 14)}`;
-      break;
-    default: // sedan / generic car
-      s = `${body('M10 72 L14 58 Q20 52 40 50 L70 48 L92 30 Q96 28 104 28 L150 28 Q158 28 162 32 L180 48 L210 50 Q226 52 230 60 L232 72 Q232 78 226 78 L200 78 A20 20 0 0 0 160 78 L84 78 A20 20 0 0 0 44 78 L16 78 Q10 78 10 72 Z')}
-        <path d="M98 33 L126 33 L126 47 L82 47 Z M132 33 L154 33 L172 47 L132 47 Z" ${glass}/>
-        <path d="M129 49 V76" class="va-line"/>
-        ${wheel(64, 80, 16)}${wheel(180, 80, 16)}`;
-  }
-  return `<svg viewBox="0 0 240 110" class="va-svg" role="img" aria-hidden="true">${s}</svg>`;
-}
-
 // breakAtUnderscores lets a long class name wrap after an underscore
 // (Hatchback_02_Blue) instead of in the middle of a word.
 function breakAtUnderscores(name) {
@@ -1650,7 +1600,7 @@ function breakAtUnderscores(name) {
 // vehiclesFromMods fills host with the vehicles installed mods ship server
 // files for (events, spawn points, parts, types) that the mission does not
 // define yet, each mod with an "Add to the server" button.
-async function vehiclesFromMods(host, myNav, running, missionVehicles) {
+async function vehiclesFromMods(host, myNav, locked, missionVehicles) {
   let r;
   try { r = await api.get('/api/vehicles/mods'); } catch { return; }
   if (myNav !== _navSeq) return;
@@ -1670,7 +1620,7 @@ async function vehiclesFromMods(host, myNav, running, missionVehicles) {
     ]),
     h('p', { class: 'hint', i18n: r.auto ? 'vehicles.mods.hint.auto' : 'vehicles.mods.hint' }),
   ]);
-  if (running) card.append(h('p', { class: 'hint warn-text', i18n: 'vehicles.mods.stopFirst' }));
+  if (locked) card.append(h('p', { class: 'hint warn-text', i18n: 'vehicles.mods.stopFirst' }));
 
   for (const g of mods) {
     const group = h('div', { class: 'veh-mod-group' }, [
@@ -1686,7 +1636,7 @@ async function vehiclesFromMods(host, myNav, running, missionVehicles) {
         (v.variants || []).length ? h('span', { class: 'hint', text: ' — ' + v.variants.join(', ') }) : null,
         v.positions ? null : h('span', { class: 'badge warn', i18n: 'vehicles.mods.noPositions' }),
       ].filter(Boolean)))));
-      group.append(h('div', { class: 'actions' }, [h('button', { class: 'primary', i18n: 'vehicles.mods.add', disabled: running,
+      group.append(h('div', { class: 'actions' }, [h('button', { class: 'primary', i18n: 'vehicles.mods.add', disabled: locked,
         onclick: (e) => withBusy(e.currentTarget, async () => {
           try {
             const res = await api.post('/api/vehicles/import', { mod: g.mod, events: g.files.map(v => v.event) });
@@ -1701,7 +1651,7 @@ async function vehiclesFromMods(host, myNav, running, missionVehicles) {
         h('span', { class: 'mono', text: v.event }),
         h('span', { class: 'badge mute', i18n: 'vehicles.mods.removed' }),
         h('span', { class: 'grow' }),
-        h('button', { class: 'secondary small', i18n: 'vehicles.mods.addAgain', disabled: running,
+        h('button', { class: 'secondary small', i18n: 'vehicles.mods.addAgain', disabled: locked,
           onclick: (e) => withBusy(e.currentTarget, async () => {
             try {
               await api.post('/api/vehicles/import', { mod: g.mod, events: [v.event] });
@@ -1723,7 +1673,7 @@ async function vehiclesFromMods(host, myNav, running, missionVehicles) {
         ]),
         f.spawning
           ? h('span', { class: 'badge ok', i18n: 'vehicles.detected.spawning' })
-          : h('button', { class: 'primary small', i18n: 'vehicles.setup', disabled: running || !g.active,
+          : h('button', { class: 'primary small', i18n: 'vehicles.setup', disabled: locked || !g.active,
             title: !g.active ? t('vehicles.setup.modOff') : '',
             onclick: () => vehicleSetupDialog(g.mod, f, missionVehicles) }),
       ]);
@@ -1781,8 +1731,8 @@ async function withBusyAll(fn) {
 Views.missions = async (root) => {
   const myNav = _navSeq;
   root.append(pageHeader('nav.missions', 'missions.subtitle', [revealBtn({ kind: 'mpmissions' })]));
-  const running = !!State.serverStatus.running;
-  if (running) root.append(runningBanner());
+  const locked = editLocked();
+  if (State.serverStatus.running) root.append(runningBanner());
   let full, avail;
   try {
     [full, avail] = await Promise.all([api.get('/api/missions/full'), api.get('/api/missions/available')]);
@@ -1803,7 +1753,7 @@ Views.missions = async (root) => {
     installed.append(h('div', { class: 'map-grid' }, list.map(m => missionTile(m, { route: 'missions', extra: [
       revealBtn({ path: 'mpmissions/' + m.name }, { iconOnly: true }),
       m.active ? null : h('button', { type: 'button', class: 'danger icon-only', text: '×', title: t('action.delete'), 'aria-label': t('action.delete') + ' ' + m.name,
-        disabled: running, onclick: () => deleteMission(m) }),
+        disabled: locked, onclick: () => deleteMission(m) }),
     ] }))));
   }
   root.append(installed);
@@ -1851,7 +1801,7 @@ Views.missions = async (root) => {
         h('td', {}, [h('div', { class: 'mono', text: a.name }), h('small', { class: 'hint', text: a.zip ? a.path + (a.inner ? ' → ' + a.inner : '') : a.path })]),
         h('td', { text: a.world }),
         h('td', {}, h('div', { class: 'row', style: { gap: '8px', justifyContent: 'flex-end' } }, [
-          h('button', { class: a.installed ? 'secondary' : 'primary', i18n: a.installed ? 'missions.reinstall' : 'missions.install', disabled: running,
+          h('button', { class: a.installed ? 'secondary' : 'primary', i18n: a.installed ? 'missions.reinstall' : 'missions.install', disabled: locked,
             onclick: (e) => withBusy(e.currentTarget, () => installFromMod(a, activate.checked, a.installed)) }),
           h('label', { class: 'inline-switch' }, [activate, h('span', { i18n: 'missions.andActivate' })]),
         ])),
@@ -1865,8 +1815,9 @@ Views.missions = async (root) => {
   async function installFromMod(a, activate, overwrite) {
     if (overwrite && !(await confirmModal(t('missions.overwrite').replace('{name}', a.name), { danger: true }))) return;
     try {
-      await api.post('/api/missions/install', { mod: a.mod, path: a.path, zip: !!a.zip, inner: a.inner || '', activate, overwrite });
-      toast(t('missions.installed.ok').replace('{name}', a.name), 'ok');
+      const r = await api.post('/api/missions/install', { mod: a.mod, path: a.path, zip: !!a.zip, inner: a.inner || '', activate, overwrite });
+      toast(tn(r.staged ? 'missions.installed.staged' : 'missions.installed.ok', { name: a.name }), 'ok');
+      await refreshStatus();
       await navigate('missions');
     } catch (err) {
       if (/already exists/.test(err.message || '') && (await confirmModal(t('missions.overwrite').replace('{name}', a.name), { danger: true }))) {
@@ -1923,15 +1874,17 @@ Views.missions = async (root) => {
     await withBusy(btn, async () => {
       try {
         const r = await fetch(folder ? '/api/missions/import-folder' : '/api/missions/import', { method: 'POST', body: fd, headers: srvHeaders() });
-        const txt = await r.text();
-        if (r.status === 409 && !overwrite) {
+        if (!r.ok) {
+          const err = await apiError(r);
+          // (An answer with a key says why; the plain one: the name is taken.)
+          if (r.status !== 409 || overwrite || err.data) throw err;
           const shown = zipName.value.trim() || (folder ? folder.name : f.name);
           if (await confirmModal(t('missions.overwrite').replace('{name}', shown), { danger: true })) return doImport(btn, true);
           return;
         }
-        if (!r.ok) throw new Error(txt);
-        const res = JSON.parse(txt);
-        toast(t('missions.installed.ok').replace('{name}', res.name), 'ok');
+        const res = await r.json();
+        toast(tn(res.staged ? 'missions.installed.staged' : 'missions.installed.ok', { name: res.name }), 'ok');
+        await refreshStatus();
         await navigate('missions');
       } catch (err) { handleErr(err); }
     });
@@ -1947,7 +1900,7 @@ Views.missions = async (root) => {
     ]),
     h('div', { style: { marginTop: '10px', maxWidth: '520px' } }, [h('label', { i18n: 'missions.zip.name', for: assocId(zipName) }), zipName]),
     h('label', { class: 'inline-switch', style: { marginTop: '10px' } }, [zipActivate, h('span', { i18n: 'missions.andActivate' })]),
-    h('div', { class: 'actions' }, [h('button', { class: 'primary', i18n: 'missions.zip.import', disabled: running, onclick: (e) => doImport(e.currentTarget, false) })]),
+    h('div', { class: 'actions' }, [h('button', { class: 'primary', i18n: 'missions.zip.import', disabled: locked, onclick: (e) => doImport(e.currentTarget, false) })]),
   );
   root.append(importCard);
 
@@ -1976,7 +1929,7 @@ Views.missions = async (root) => {
           it.taken ? h('small', { class: 'hint warn-text', text: t('missions.trash.taken') }) : null,
         ].filter(Boolean)),
         h('div', { class: 'msn-trash-act' }, [
-          h('button', { type: 'button', class: 'secondary small', i18n: 'missions.trash.restore', disabled: running || it.taken,
+          h('button', { type: 'button', class: 'secondary small', i18n: 'missions.trash.restore', disabled: locked || it.taken,
             onclick: (e) => withBusy(e.currentTarget, () => restoreEntry(it.entry)) }),
           h('button', { type: 'button', class: 'danger small', i18n: 'missions.trash.purge', onclick: async (e) => {
             const btn = e.currentTarget;
@@ -2033,7 +1986,7 @@ async function uninstallModFlow(modName, btn) {
       // The mod went; its SteamCMD copy could not (the reason is SteamCMD's).
       if (r && r.downloadError) toast(t('msg.removed') + ' — ' + r.downloadError, 'warn');
       else toast(t(download ? 'mods.uninstall.allDone' : 'msg.removed'), 'ok');
-      await navigate('mods');
+      await refreshMods();
     } catch (err) { handleErr(err); }
   });
   if (ws && ws.download) {
@@ -2068,7 +2021,7 @@ function daylightHours(lat, date) {
 // parseServerTime: "SystemTime" or "YYYY/MM/DD/HH/MM" → { system, date, minutes }.
 function parseServerTime(v) {
   const m = /^\s*(\d{4})\/(\d{1,2})\/(\d{1,2})\/(\d{1,2})\/(\d{1,2})\s*$/.exec(v || '');
-  if (!m) return { system: true, date: new Date(), minutes: null };
+  if (!m) return { system: true, date: serverNow(), minutes: null };
   return { system: false, date: new Date(+m[1], +m[2] - 1, +m[3]), minutes: (+m[4]) * 60 + (+m[5]) };
 }
 
@@ -2086,7 +2039,7 @@ const clock = (gameMin) => {
 // next 24 h, from the Settings schedule (interval measured from a start now).
 function restartOffsets(cfg) {
   const out = [];
-  const now = new Date();
+  const now = serverNow();
   for (const tm of (cfg.scheduledRestarts || [])) {
     const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(tm || '');
     if (!m) continue;
@@ -2107,7 +2060,7 @@ function restartOffsets(cfg) {
 // the start time unless time is persistent (SystemTime restarts at wall time).
 function simulateDay(p) {
   const segs = [];
-  const now = new Date();
+  const now = serverNow();
   const realNow = now.getHours() * 60 + now.getMinutes();
   let g = p.start.system ? realNow : p.start.minutes;
   const isDay = (gm) => { const m = ((gm % 1440) + 1440) % 1440; return m >= p.sunrise && m < p.sunset; };
@@ -2143,34 +2096,6 @@ function restartEvery(cfg) {
   return n ? 1440 / n : 0;
 }
 
-// skySVG draws the sky at in-game minute m: the sun on its arc by day, the
-// moon by night, over a line of hills.
-function skySVG(m, sunrise, sunset) {
-  const day = m >= sunrise && m < sunset;
-  const frac = day ? (m - sunrise) / Math.max(1, sunset - sunrise)
-    : (((m - sunset) % 1440) + 1440) % 1440 / Math.max(1, 1440 - (sunset - sunrise));
-  const x = 70 + 860 * frac, y = 172 - 128 * Math.sin(Math.PI * frac);
-  // Low sun = dawn or dusk colours.
-  const alt = Math.sin(Math.PI * frac);
-  const phase = !day ? 'night' : alt < 0.28 ? 'dusk' : 'day';
-  const stars = [[90, 40], [180, 75], [260, 30], [340, 62], [420, 24], [520, 50], [600, 28], [690, 70], [760, 36], [850, 58], [930, 30], [140, 110], [880, 100]];
-  return `<svg class="dn-sky-svg ${phase}" viewBox="0 0 1000 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <defs>
-      <linearGradient id="dnSkyDay" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a78d4"/><stop offset="1" stop-color="#b9dcf7"/></linearGradient>
-      <linearGradient id="dnSkyDusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3f78"/><stop offset=".6" stop-color="#d9774a"/><stop offset="1" stop-color="#f6b56b"/></linearGradient>
-      <linearGradient id="dnSkyNight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#070b1d"/><stop offset="1" stop-color="#1c2550"/></linearGradient>
-      <radialGradient id="dnGlow"><stop offset="0" stop-color="#ffe7a3" stop-opacity=".85"/><stop offset="1" stop-color="#ffe7a3" stop-opacity="0"/></radialGradient>
-    </defs>
-    <rect width="1000" height="200" fill="url(#${phase === 'day' ? 'dnSkyDay' : phase === 'dusk' ? 'dnSkyDusk' : 'dnSkyNight'})"/>
-    ${!day ? stars.map(([sx, sy]) => `<circle cx="${sx}" cy="${sy}" r="1.6" fill="#fff" opacity=".75"/>`).join('') : ''}
-    <path d="M70 172 Q500 -84 930 172" fill="none" stroke="#fff" stroke-opacity=".22" stroke-dasharray="4 7"/>
-    ${day ? `<circle cx="${x}" cy="${y}" r="46" fill="url(#dnGlow)"/><circle cx="${x}" cy="${y}" r="16" fill="#ffd96b"/>`
-    : `<circle cx="${x}" cy="${y}" r="12" fill="#e7edf7"/><circle cx="${x + 6}" cy="${y - 4}" r="11" fill="#1a2350"/>`}
-    <path d="M0 168 Q110 138 230 158 T470 150 T720 164 T1000 146 V200 H0 Z" fill="#1b2a2a" opacity="${day ? '.55' : '.9'}"/>
-    <path d="M0 184 Q160 160 330 178 T660 176 T1000 170 V200 H0 Z" fill="#0f1a1a" opacity="${day ? '.75' : '1'}"/>
-  </svg>`;
-}
-
 // timeSummary is the Server page's view of serverDZ.cfg's time settings:
 // the sky at the start time, how long a day and a night last in real time
 // (and their share of a whole in-game day), where the clock starts — the
@@ -2183,12 +2108,12 @@ function timeSummary(values, link) {
   const dayH = daylightHours(45, start.date);
   const sunrise = (12 - dayH / 2) * 60, sunset = (12 + dayH / 2) * 60;
   const dayReal = dayH * 60 / a, nightReal = (24 - dayH) * 60 / (a * na);
-  const now = new Date();
+  const now = serverNow();
   const startMin = start.system ? now.getHours() * 60 + now.getMinutes() : start.minutes;
   let when = t('dn.start.system');
   if (!start.system) {
     let day = '';
-    try { day = start.date.toLocaleDateString(State.lang || undefined, { day: 'numeric', month: 'long' }); } catch {}
+    try { day = start.date.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long' }); } catch {}
     when = clock(start.minutes) + (day ? ' · ' + day : '');
   }
   const x = (n) => '×' + (Math.round(n * 10) / 10);
@@ -2228,13 +2153,13 @@ function timeSummary(values, link) {
 // serverNightTimeAcceleration, start time and persistence, with the real-time
 // length of day and night, a planner that works backwards from "I want X
 // minutes of day and Y of night", and a 24-hour timeline across restarts.
-function dayNightCard(tm, map, running) {
+function dayNightCard(tm, map, locked) {
   const lat = WORLD_LAT[(map && map.key) || ''] ?? 45;
-  const accel = h('input', { type: 'number', min: '0.1', max: '24', step: '0.1', value: tm.serverTimeAcceleration ?? '1', disabled: running });
-  const nAccel = h('input', { type: 'number', min: '0.1', max: '64', step: '0.1', value: tm.serverNightTimeAcceleration ?? '1', disabled: running });
-  const sTime = h('input', { type: 'text', value: tm.serverTime ?? 'SystemTime', style: { maxWidth: '220px' }, disabled: running });
+  const accel = h('input', { type: 'number', min: '0.1', max: '24', step: '0.1', value: tm.serverTimeAcceleration ?? '1', disabled: locked });
+  const nAccel = h('input', { type: 'number', min: '0.1', max: '64', step: '0.1', value: tm.serverNightTimeAcceleration ?? '1', disabled: locked });
+  const sTime = h('input', { type: 'text', value: tm.serverTime ?? 'SystemTime', style: { maxWidth: '220px' }, disabled: locked });
   const sTimeHint = h('small', { class: 'hint' });
-  const persist = h('input', { type: 'checkbox', class: 'switch', disabled: running });
+  const persist = h('input', { type: 'checkbox', class: 'switch', disabled: locked });
   persist.checked = String(tm.serverTimePersistent ?? '0') === '1';
   const snapshot = () => [accel.value, nAccel.value, sTime.value.trim(), persist.checked].join('|');
   let baseline = snapshot();
@@ -2251,8 +2176,8 @@ function dayNightCard(tm, map, running) {
   let scrub = null; // an in-game minute picked on the bar
   const DAY_MS = 16000; // one in-game day while playing
   // Sliders next to the number fields (the fields stay for exact values).
-  const accelR = h('input', { type: 'range', min: '0.1', max: '24', step: '0.1', value: accel.value, disabled: running, 'aria-label': t('weather.time.accel') });
-  const nAccelR = h('input', { type: 'range', min: '0.1', max: '64', step: '0.1', value: nAccel.value, disabled: running, 'aria-label': t('weather.time.nightAccel') });
+  const accelR = h('input', { type: 'range', min: '0.1', max: '24', step: '0.1', value: accel.value, disabled: locked, 'aria-label': t('weather.time.accel') });
+  const nAccelR = h('input', { type: 'range', min: '0.1', max: '64', step: '0.1', value: nAccel.value, disabled: locked, 'aria-label': t('weather.time.nightAccel') });
   accelR.addEventListener('input', () => { accel.value = accelR.value; planTouched = false; render(); });
   nAccelR.addEventListener('input', () => { nAccel.value = nAccelR.value; planTouched = false; render(); });
   const bar = h('div', { class: 'dn-bar' });
@@ -2260,7 +2185,7 @@ function dayNightCard(tm, map, running) {
   const legend = h('div', { class: 'dn-legend' });
 
   const num = (el, lo, hi, dflt) => { const v = Number(el.value); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt; };
-  const fmtNum = (n) => { try { return n.toLocaleString(State.lang || undefined, { maximumFractionDigits: 1 }); } catch { return n.toFixed(1); } };
+  const fmtNum = (n) => { try { return n.toLocaleString(uiLocale(), { maximumFractionDigits: 1 }); } catch { return n.toFixed(1); } };
 
   // "SystemTime" or "YYYY/MM/DD/HH/MM" in words.
   function describeStart() {
@@ -2270,7 +2195,7 @@ function dayNightCard(tm, map, running) {
     if (!m) { sTimeHint.textContent = t('dn.start.format'); return; }
     const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
     let day = '';
-    try { day = dt.toLocaleDateString(State.lang || undefined, { day: 'numeric', month: 'long' }); } catch { day = m[3] + '.' + m[2]; }
+    try { day = dt.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long' }); } catch { day = m[3] + '.' + m[2]; }
     sTimeHint.textContent = String(m[4]).padStart(2, '0') + ':' + String(m[5]).padStart(2, '0') + ' · ' + day;
   }
 
@@ -2316,9 +2241,9 @@ function dayNightCard(tm, map, running) {
     svg += '</svg>';
     bar.innerHTML = svg;
     axis.innerHTML = '';
-    const now = new Date();
+    const now = serverNow();
     for (let hh = 0; hh <= 24; hh += 3) {
-      const lbl = hh === 0 ? t('dn.now') : new Date(now.getTime() + hh * 3600000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const lbl = hh === 0 ? t('dn.now') : new Date(now.getTime() + hh * 3600000).toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' });
       axis.append(h('span', { class: 'dn-tick' + (hh % 6 ? ' odd' : ''), text: lbl }));
     }
     legend.innerHTML = '';
@@ -2370,6 +2295,9 @@ function dayNightCard(tm, map, running) {
     'aria-valuemin': '0', 'aria-valuemax': '1439' }, h('span', { class: 'dn-rb-knob' }));
   const rb = h('div', { class: 'dn-rb', title: t('dn.rb.hint') }, [rbDay, rbNight, rbNow]);
   const rbSunrise = h('span'), rbSunset = h('span'), rbCycle = h('span');
+  const riseTxt = h('span'), setTxt = h('span');
+  rbSunrise.append(h('span', { class: 'ico-in', html: svgIcon('i-sun', 13) }), riseTxt);
+  rbSunset.append(h('span', { class: 'ico-in', html: svgIcon('i-moon', 13) }), setTxt);
   realBar.append(rb, h('div', { class: 'dn-rb-legend' }, [rbSunrise, rbSunset, h('span', { class: 'grow' }), rbCycle]));
 
   // The in-game minute shown: playing, picked on the bar, live for a running
@@ -2378,7 +2306,7 @@ function dayNightCard(tm, map, running) {
     if (anim) return { m: (anim.m0 + (performance.now() - anim.from) / DAY_MS * 1440) % 1440, mode: 'play' };
     if (scrub != null) return { m: scrub, mode: 'scrub' };
     const st = State.serverStatus || {};
-    const now = new Date();
+    const now = serverNow();
     const wall = now.getHours() * 60 + now.getMinutes();
     if (st.running && st.uptimeSec >= 0) {
       const up = st.uptimeSec / 60;
@@ -2463,8 +2391,8 @@ function dayNightCard(tm, map, running) {
     rbNow.style.insetInlineStart = Math.min(100, Math.max(0, pos / p.cycle * 100)) + '%';
     rbNow.setAttribute('aria-valuenow', String(Math.round(m)));
     rbNow.setAttribute('aria-valuetext', clock(m));
-    rbSunrise.textContent = '☀ ' + t('dn.rb.sunrise').replace('{time}', clock(p.sunrise));
-    rbSunset.textContent = '☾ ' + t('dn.rb.sunset').replace('{time}', clock(p.sunset));
+    riseTxt.textContent = t('dn.rb.sunrise').replace('{time}', clock(p.sunrise));
+    setTxt.textContent = t('dn.rb.sunset').replace('{time}', clock(p.sunset));
     rbCycle.textContent = t('dn.rb.cycle').replace('{len}', fmtHM(p.cycle));
   }
   function tick() {
@@ -2490,7 +2418,7 @@ function dayNightCard(tm, map, running) {
     for (const [k, a, n] of FEEL) {
       const d = dayH * 60 / a, nn = (24 - dayH) * 60 / (a * n);
       const on = Math.abs(ca - a) < 0.05 && Math.abs(cn - n) < 0.05;
-      presetHost.append(h('button', { type: 'button', class: 'dn-feel-card' + (on ? ' on' : ''), disabled: running,
+      presetHost.append(h('button', { type: 'button', class: 'dn-feel-card' + (on ? ' on' : ''), disabled: locked,
         onclick: () => { planTouched = false; accel.value = a; nAccel.value = n; render(); } }, [
         h('b', { i18n: k }),
         h('span', { class: 'dn-feel-bar' }, [h('span', { class: 'd', style: { width: (d / (d + nn) * 100) + '%' } }), h('span', { class: 'n' })]),
@@ -2503,8 +2431,8 @@ function dayNightCard(tm, map, running) {
   // Planner: work backwards from the real-time day / night length wanted —
   // recalculated as you type.
   let planTouched = false;
-  const wantDay = h('input', { type: 'number', min: '1', step: '1', style: { width: '96px' }, disabled: running, 'aria-label': t('dn.plan.day') });
-  const wantNight = h('input', { type: 'number', min: '1', step: '1', style: { width: '96px' }, disabled: running, 'aria-label': t('dn.plan.night') });
+  const wantDay = h('input', { type: 'number', min: '1', step: '1', style: { width: '96px' }, disabled: locked, 'aria-label': t('dn.plan.day') });
+  const wantNight = h('input', { type: 'number', min: '1', step: '1', style: { width: '96px' }, disabled: locked, 'aria-label': t('dn.plan.night') });
   const planOut = h('div', { class: 'hint' });
   const plan = () => {
     planTouched = true;
@@ -2529,7 +2457,7 @@ function dayNightCard(tm, map, running) {
     ['weather.time.start.system', 'SystemTime'], ['weather.time.start.morning', '2024/7/1/8/0'],
     ['weather.time.start.noon', '2024/7/1/12/0'], ['weather.time.start.evening', '2024/7/1/19/0'],
     ['weather.time.start.night', '2024/7/1/0/0'],
-  ].map(([k, v]) => h('button', { class: 'pill', type: 'button', i18n: k, disabled: running, onclick: () => { sTime.value = v; render(); } }));
+  ].map(([k, v]) => h('button', { class: 'pill', type: 'button', i18n: k, disabled: locked, onclick: () => { sTime.value = v; render(); } }));
 
   [accel, nAccel].forEach(el => el.addEventListener('input', () => { planTouched = false; render(); }));
   sTime.addEventListener('input', render);
@@ -2556,10 +2484,10 @@ function dayNightCard(tm, map, running) {
       } catch (err) { handleErr(err); }
     });
   }
-  const save = h('button', { class: 'primary', i18n: 'weather.time.save', disabled: running, onclick: (e) => saveTime(e.currentTarget) });
+  const save = h('button', { class: 'primary', i18n: 'weather.time.save', disabled: locked, onclick: (e) => saveTime(e.currentTarget) });
   const saveBar = h('div', { class: 'sticky-save', hidden: true }, [
     h('span', { i18n: 'gameplay.unsaved' }), h('span', { class: 'grow' }),
-    h('button', { type: 'button', class: 'primary small', i18n: 'weather.time.save', disabled: running, onclick: (e) => saveTime(e.currentTarget) }),
+    h('button', { type: 'button', class: 'primary small', i18n: 'weather.time.save', disabled: locked, onclick: (e) => saveTime(e.currentTarget) }),
   ]);
 
   const fieldRow = (k, el, extra, target) => h('div', { class: 'dn-field' }, [h('label', { i18n: k, for: assocId(target || el) }), el, extra || null]);
@@ -2601,63 +2529,8 @@ function dayNightCard(tm, map, running) {
 // tree, bushes and grass that lean and sway with the wind (leaves fly off
 // in a gale). Built once; update() moves it with the sliders.
 function weatherScene() {
-  // A fixed pseudo-random spread, so drops and flakes keep their places.
-  let seed = 7;
-  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-  const drops = [], flakes = [], blades = [];
-  for (let i = 0; i < 70; i++) {
-    const x = Math.round(rnd() * 680) - 40, y = Math.round(rnd() * 260) - 260, d = (0.45 + rnd() * 0.35).toFixed(2), dl = (-rnd() * 2).toFixed(2);
-    drops.push(`<line x1="${x}" y1="${y}" x2="${x}" y2="${y + 16}" style="animation-duration:${d}s;animation-delay:${dl}s" class="wx-drop${i % 3 ? '' : ' far'}"/>`);
-  }
-  for (let i = 0; i < 60; i++) {
-    const x = Math.round(rnd() * 680) - 40, y = Math.round(rnd() * 260) - 260, r = (1.2 + rnd() * 1.8).toFixed(1), d = (3 + rnd() * 3).toFixed(2), dl = (-rnd() * 6).toFixed(2);
-    flakes.push(`<circle cx="${x}" cy="${y}" r="${r}" style="animation-duration:${d}s;animation-delay:${dl}s" class="wx-flake"/>`);
-  }
-  for (let x = 4; x < 600; x += 9) {
-    const hgt = 8 + Math.round(rnd() * 10), dl = (-rnd() * 2).toFixed(2);
-    blades.push(`<path d="M${x} 232 q${2 + Math.round(rnd() * 3)} ${-hgt / 2} ${1 + Math.round(rnd() * 3)} ${-hgt}" style="animation-delay:${dl}s; transform-origin:${x}px 232px" class="wx-blade"/>`);
-  }
-  const cloud = (i, x, y, k) => `<g class="wx-cloud" data-i="${i}" style="--cx:${x}px"><g transform="translate(${x} ${y}) scale(${k})">
-      <ellipse cx="0" cy="18" rx="62" ry="20"/><ellipse cx="-30" cy="8" rx="30" ry="22"/><ellipse cx="14" cy="-2" rx="38" ry="30"/><ellipse cx="46" cy="12" rx="26" ry="18"/></g></g>`;
-  const leaves = [0, 1, 2, 3, 4, 5, 6, 7].map(i => `<path class="wx-leaf" style="animation-delay:${(-i * 0.47).toFixed(2)}s; --ly:${40 + (i * 23) % 120}px" d="M0 0 q5 -5 10 0 q-5 5 -10 0z"/>`).join('');
   const el = h('div', { class: 'wx-scene', role: 'img', 'aria-label': t('wx.preview') });
-  el.innerHTML = `<svg viewBox="0 0 600 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <defs>
-      <linearGradient id="wxClear" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f7fd8"/><stop offset="1" stop-color="#a9d6ff"/></linearGradient>
-      <linearGradient id="wxGrey" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d6672"/><stop offset="1" stop-color="#a7aeb7"/></linearGradient>
-      <linearGradient id="wxDark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f252e"/><stop offset="1" stop-color="#4b525c"/></linearGradient>
-      <radialGradient id="wxSunGlow"><stop offset="0" stop-color="#fff3c4" stop-opacity=".9"/><stop offset="1" stop-color="#fff3c4" stop-opacity="0"/></radialGradient>
-      <linearGradient id="wxFogBand" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3e7ec" stop-opacity="0"/><stop offset="1" stop-color="#e3e7ec" stop-opacity="1"/></linearGradient>
-    </defs>
-    <rect width="600" height="260" fill="url(#wxClear)"/>
-    <rect class="wx-grey" width="600" height="260" fill="url(#wxGrey)"/>
-    <rect class="wx-dark" width="600" height="260" fill="url(#wxDark)"/>
-    <g class="wx-sun"><circle cx="478" cy="62" r="64" fill="url(#wxSunGlow)"/><circle cx="478" cy="62" r="24" fill="#ffd866"/></g>
-    <g class="wx-clouds">${cloud(0, 110, 50, 0.9)}${cloud(1, 330, 34, 1.1)}${cloud(2, 520, 70, 0.8)}${cloud(3, 220, 86, 1.25)}${cloud(4, 430, 98, 1.15)}${cloud(5, 40, 104, 1.3)}</g>
-    <path class="wx-bolt" d="M300 70 L282 128 L300 128 L284 184 L330 112 L308 112 L324 70 Z"/>
-    <path class="wx-hill far" d="M0 196 Q90 168 190 186 T400 178 T600 170 V260 H0 Z"/>
-    <path class="wx-hill" d="M0 222 Q140 200 300 216 T600 206 V260 H0 Z"/>
-    <path class="wx-snowcap" d="M0 222 Q140 200 300 216 T600 206 V214 Q450 216 300 224 T0 230 Z"/>
-    <g class="wx-bush" style="transform-origin:84px 226px"><ellipse cx="70" cy="218" rx="26" ry="16"/><ellipse cx="98" cy="214" rx="22" ry="18"/></g>
-    <g class="wx-bush b2" style="transform-origin:520px 222px"><ellipse cx="506" cy="214" rx="24" ry="15"/><ellipse cx="532" cy="211" rx="20" ry="17"/></g>
-    <g class="wx-tree" style="transform-origin:220px 228px">
-      <path class="wx-trunk" d="M213 228 L216 150 Q218 140 222 150 L226 228 Z"/>
-      <g class="wx-crown" style="transform-origin:219px 150px">
-        <circle cx="219" cy="112" r="40"/><circle cx="190" cy="132" r="28"/><circle cx="250" cy="130" r="30"/><circle cx="222" cy="84" r="26"/>
-      </g>
-    </g>
-    <g class="wx-tree small" style="transform-origin:396px 224px">
-      <path class="wx-trunk" d="M392 224 L394 176 Q396 170 398 176 L400 224 Z"/>
-      <g class="wx-crown" style="transform-origin:396px 176px"><circle cx="396" cy="152" r="26"/><circle cx="378" cy="166" r="17"/><circle cx="414" cy="166" r="18"/></g>
-    </g>
-    <g class="wx-grass">${blades.join('')}</g>
-    <g class="wx-leaves">${leaves}</g>
-    <g class="wx-rain">${drops.join('')}</g>
-    <g class="wx-snow">${flakes.join('')}</g>
-    <rect class="wx-fog" width="600" height="260"/>
-    <rect class="wx-fogband" y="140" width="600" height="120" fill="url(#wxFogBand)"/>
-    <rect class="wx-flash" width="600" height="260"/>
-  </svg>
+  el.innerHTML = `${weatherSceneSVG()}
   <div class="wx-scene-tags"><span class="wx-tag wx-tag-oc"></span><span class="wx-tag wx-tag-wind"></span></div>`;
   const tagOc = el.querySelector('.wx-tag-oc'), tagWind = el.querySelector('.wx-tag-wind');
   const clouds = [...el.querySelectorAll('.wx-cloud')];
@@ -2685,7 +2558,8 @@ function weatherScene() {
     el.classList.toggle('storm', storming);
     el.classList.toggle('windy', wind >= 9);
     el.classList.toggle('calm', wind < 0.5);
-    tagOc.textContent = '☁ ' + Math.round(oc * 100) + '%';
+    tagOc.innerHTML = svgIcon('i-cloud', 13);
+    tagOc.append(' ' + Math.round(oc * 100) + '%');
     tagWind.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
     tagWind.append(' ' + (Math.round(wind * 10) / 10) + ' ' + t('unit.mps'));
   }
@@ -2733,14 +2607,23 @@ function vtext(prefix, key, args, english) {
 const vIssueText = (is) => vtext('vmsg.', is.key || is.code, is.args, is.message);
 const vFixText = (x) => typeof x === 'string' ? x : vtext('vfix.', x.key, x.args, x.text);
 
+// Where a kind of problem is dealt with by hand, by its code.
+const VCODE_PAGE = [
+  [/^objects\./, 'objects', 'nav.objects'], [/^gear\./, 'loadout', 'nav.loadout'], [/^dzm\./, 'vehicles', 'nav.vehicles'],
+  [/^mods\./, 'mods', 'nav.mods'], [/^gameplay\./, 'gameplay', 'nav.gameplay'], [/^globals\./, 'globals', 'nav.globals'],
+  [/^events\./, 'events', 'nav.events'], [/^eventspawns\./, 'eventmap', 'nav.eventmap'], [/^types\./, 'types', 'nav.types'],
+  [/^moded\./, 'moded', 'nav.modedTypes'], [/^spawnable\./, 'attachments', 'nav.attach'], [/^presets\./, 'randompresets', 'nav.randompresets'],
+  [/^(cfg|jobs)\./, 'server', 'nav.server'],
+];
+
 // Validator — problems grouped by kind (stable issue codes), each with a
 // translated title, the affected files (open in the editor at the line, or the
 // folder), and a Fix button for kinds with a safe automatic repair.
 Views.validator = async (root) => {
   const myNav = _navSeq;
   root.append(pageHeader('nav.validator', 'validator.subtitle'));
-  const running = !!State.serverStatus.running;
-  if (running) root.append(runningBanner());
+  const locked = editLocked();
+  if (State.serverStatus.running) root.append(runningBanner());
   const host = h('div');
   const report = h('div');
   root.append(report, host);
@@ -2810,7 +2693,7 @@ Views.validator = async (root) => {
         issues.length ? h('button', { class: 'secondary', i18n: 'validator.copy', onclick: copyAll }) : null,
         // Counts the findings Auto-fix acts on: a group can also hold repeats
         // that differ, which stay for the admin to choose between.
-        fixable.length ? h('button', { class: 'primary', disabled: running, text: t('validator.fixAll').replace('{n}', issues.filter(i => i.fix).length),
+        fixable.length ? h('button', { class: 'primary', disabled: locked, text: t('validator.fixAll').replace('{n}', issues.filter(i => i.fix).length),
           'data-help': 'validator.autofix', onclick: (e) => fix(null, e.currentTarget) }) : null,
       ].filter(Boolean)),
       h('p', { class: 'hint', i18n: 'validator.fix.hint2' }),
@@ -2819,6 +2702,7 @@ Views.validator = async (root) => {
 
     for (const g of list) {
       const title = t('vcode.' + g.code);
+      const page = VCODE_PAGE.find(([re]) => re.test(g.code));
       const shown = 5;
       const body = h('div', { class: 'vgroup-items' });
       const renderItems = (all) => {
@@ -2828,7 +2712,7 @@ Views.validator = async (root) => {
           const where = (is.file || '').split(/[\\/]/).pop() + (is.line ? ':' + is.line : '');
           const acts = h('div', { class: 'vitem-acts' });
           if (is.rel && /\.(xml|json|cfg|c|txt)$/i.test(is.rel)) {
-            acts.append(h('button', { class: 'secondary icon-only', title: t('validator.openEditor'), 'aria-label': t('validator.openEditor'), text: '✎',
+            acts.append(h('button', { class: 'secondary icon-only', title: t('validator.openEditor'), 'aria-label': t('validator.openEditor'), html: svgIcon('i-edit', 15),
               onclick: () => { _filesTarget = { path: is.rel, line: is.line || 0 }; navigate('files'); } }));
           }
           if (is.file && is.file !== 'manager.json') acts.append(revealBtn({ path: is.file }, { iconOnly: true }));
@@ -2850,7 +2734,8 @@ Views.validator = async (root) => {
           h('h3', { text: title === 'vcode.' + g.code ? g.code : title }),
           h('span', { class: 'badge mute', text: '×' + g.items.length }),
           h('span', { class: 'grow' }),
-          g.fix ? h('button', { class: 'primary small', disabled: running, i18n: 'validator.fixThis', onclick: (e) => fix([g.fix], e.currentTarget) }) : null,
+          page ? h('button', { type: 'button', class: 'secondary small', i18n: page[2], onclick: () => navigate(page[1]) }) : null,
+          g.fix ? h('button', { class: 'primary small', disabled: locked, i18n: 'validator.fixThis', onclick: (e) => fix([g.fix], e.currentTarget) }) : null,
         ].filter(Boolean)),
         body,
       ]));
@@ -2878,11 +2763,15 @@ async function mapLayerData(kind, key) {
     if (!c.buildings) c.buildings = api.get('/api/map/buildings').catch(() => null);
     return c.buildings;
   }
+  if (kind === 'custom') {
+    if (!c.custom) c.custom = api.get('/api/map/objects').catch(() => null);
+    return c.custom;
+  }
   if (!c.zones) c.zones = api.get('/api/map/zones').catch(() => null);
   return c.zones;
 }
 
-const LAYER_KEYS = ['land', 'tiers', 'buildings', 'infected', 'wildlife', 'toxic'];
+const LAYER_KEYS = ['land', 'tiers', 'buildings', 'infected', 'wildlife', 'toxic', 'custom'];
 
 function layerPrefs() {
   try { return JSON.parse(localStorage.getItem('mapLayers') || '{}') || {}; } catch { return {}; }
@@ -3002,6 +2891,18 @@ function attachMapLayers(gm, map, opts = {}) {
     async infected() { return zones('infected', 'ov-zone ov-infected'); },
     async wildlife() { return zones('wildlife', 'ov-zone ov-wildlife'); },
     async toxic() { return zones('toxic', 'ov-zone ov-toxic'); },
+    // The admin's own objects (objects.js), one dot each.
+    async custom() {
+      const xz = ((await mapLayerData('custom', mapKey)) || {}).xz || [];
+      let path = '';
+      for (let i = 0; i + 1 < xz.length; i += 2) {
+        const [sx, sy] = gm.w2s(xz[i], xz[i + 1]);
+        path += 'M' + sx.toFixed(2) + ' ' + sy.toFixed(2) + 'h0';
+      }
+      const g = svgEl('g', { class: 'ov-custom' });
+      if (path) svgEl('path', { d: path }, g);
+      return g;
+    },
   };
   async function zones(key, cls) {
     const d = await mapLayerData('zones', mapKey);
@@ -3148,7 +3049,7 @@ function attachMapLayers(gm, map, opts = {}) {
 
   (async () => {
     const info = await mapLayerData('info', mapKey);
-    const avail = info.layers || {};
+    const avail = { ...info.layers };
     const tr = info.terrain || {};
     renderTerrain(tr);
     if (tr.state === 'drawing') { drawingNote(tr.phase || ''); watchDrawing(); }
@@ -3161,8 +3062,9 @@ function attachMapLayers(gm, map, opts = {}) {
     const landlocked = !!(shape && shape.coast === false);
     const defaults = {
       land: !hasImage && !landlocked, tiers: false,
-      buildings: !hasImage, infected: false, wildlife: false, toxic: false,
+      buildings: !hasImage, infected: false, wildlife: false, toxic: false, custom: true,
     };
+    if (opts.noCustom) avail.custom = false; // the page shows them itself
     const prefs = layerPrefs();
     const any = LAYER_KEYS.some(k2 => avail[k2]);
     layersHost.append(h('div', { class: 'gm-layers-title', i18n: 'layers.title' }));
@@ -3177,7 +3079,7 @@ function attachMapLayers(gm, map, opts = {}) {
       const cb = h('input', { type: 'checkbox', 'data-layer': key });
       cb.checked = key in prefs ? !!prefs[key] : defaults[key];
       cb.addEventListener('change', () => { saveLayerPref(key, cb.checked); setLayer(key, cb.checked, info); });
-      layersHost.append(h('label', { class: 'gm-layer-row' }, [cb, h('span', { class: 'gm-layer-swatch sw-' + key }), h('span', { i18n: 'layers.' + key })]));
+      layersHost.append(h('label', { class: 'gm-layer-row' }, [cb, h('span', { class: 'gm-layer-swatch sw-' + key }), h('span', { i18n: key === 'custom' ? 'nav.objects' : 'layers.' + key })]));
       if (key === 'tiers' && (info.tierNames || []).length) {
         layersHost.append(h('div', { class: 'gm-tier-legend' }, info.tierNames.map(n => h('span', { class: 'tier-' + n.toLowerCase(), text: n }))));
       }
@@ -3398,19 +3300,19 @@ function reportModMissions(r) {
   }
   const added = list.filter(x => x.installed);
   if (!added.length) return;
-  const running = !!(State.serverStatus && State.serverStatus.running);
   const m = openModal({ title: t('missions.auto.title') });
   m.body.append(h('p', { i18n: 'missions.auto.text' }));
   for (const a of added) {
     m.body.append(h('div', { class: 'row', style: { gap: '10px', alignItems: 'center', margin: '8px 0' } }, [
       h('span', { class: 'mono', style: { flex: '1' }, text: a.name }),
       h('span', { class: 'hint', text: a.mod }),
-      h('button', { class: 'primary', i18n: 'missions.activate', disabled: running, title: running ? t('mods.toggleRunning') : '',
+      h('button', { class: 'primary', i18n: 'missions.activate', disabled: editLocked(),
         onclick: (e) => withBusy(e.currentTarget, async () => {
           try {
-            await api.post('/api/missions/activate', { name: a.name });
-            toast(t('missions.activated').replace('{name}', a.name), 'ok');
+            const r = await api.post('/api/missions/activate', { name: a.name });
+            toast(tn(r.status === 'staged' ? 'missions.stagedToast' : 'missions.activated', { name: a.name }), 'ok');
             m.close();
+            refreshStatus();
           } catch (err) { handleErr(err); }
         }) }),
     ]));
@@ -3453,7 +3355,7 @@ function pendingModMissionsBanner() {
     for (const a of pending) {
       const line = h('div', { class: 'row', style: { gap: '10px', alignItems: 'center', flexWrap: 'wrap' } }, [
         h('span', { style: { flex: '1 1 260px' }, text: t('missions.pending.text').replace('{mod}', a.mod).replace('{name}', a.name) }),
-        h('button', { class: 'primary', i18n: 'missions.pending.copy', disabled: !!State.serverStatus.running,
+        h('button', { class: 'primary', i18n: 'missions.pending.copy', disabled: editLocked(),
           onclick: (e) => withBusy(e.currentTarget, async () => {
             try {
               await api.post('/api/missions/install', { mod: a.mod, path: a.path, zip: !!a.zip, inner: a.inner || '', activate: false, overwrite: false });

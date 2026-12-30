@@ -179,7 +179,8 @@ function glSections(rows, changed, disabled, label) {
       const end = Math.min(1, to);
       if (end <= prev) break;
       zones.append(h('div', { class: 'glx-cond-z', style: { left: (prev * 100) + '%', width: ((end - prev) * 100) + '%', background: col } }));
-      scale.append(h('span', { style: { left: (prev * 100) + '%', width: ((end - prev) * 100) + '%' }, text: t(key) }));
+      // The last level is one hundredth wide: its name has no room.
+      if (end - prev > 0.05) scale.append(h('span', { style: { left: (prev * 100) + '%', width: ((end - prev) * 100) + '%' }, title: t(key), text: t(key) }));
       prev = end;
       if (end >= 1) break;
     }

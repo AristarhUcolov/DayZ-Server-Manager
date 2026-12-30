@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -20,6 +19,7 @@ import (
 	"dayzmanager/internal/config"
 	"dayzmanager/internal/i18n"
 	"dayzmanager/internal/notify"
+	"dayzmanager/internal/server"
 	"dayzmanager/internal/util"
 )
 
@@ -44,6 +44,7 @@ var DiscordCatalog = []DiscordEvent{
 	{Key: "restartfailed", Group: "server", Default: true, Alert: true, Channel: "alerts"},
 	{Key: "crashloop", Group: "server", Default: true, Alert: true, Channel: "alerts"},
 	{Key: "modupdate", Group: "server", Default: true, Channel: "admin"},
+	{Key: "modupdatefail", Group: "server", Default: true, Alert: true, Channel: "alerts"},
 	{Key: "serverupdateavail", Group: "server", Default: true, Channel: "admin"},
 	{Key: "serverupdate", Group: "server", Default: true, Channel: "admin"},
 	{Key: "serverupdatefail", Group: "server", Default: true, Alert: true, Channel: "alerts"},
@@ -57,6 +58,8 @@ var DiscordCatalog = []DiscordEvent{
 	{Key: "watch", Group: "players", Default: true, Players: true, Channel: "players"},
 	{Key: "kill", Group: "players", Players: true, Channel: "kills"},
 	{Key: "chat", Group: "players", Players: true, Channel: "chat"},
+	{Key: "report", Group: "admin", Default: true, Channel: "admin"},
+	{Key: "exploit", Group: "admin", Default: true, Channel: "admin"},
 	{Key: "ban", Group: "admin", Default: true, Channel: "admin"},
 	{Key: "unban", Group: "admin", Default: true, Channel: "admin"},
 	{Key: "kick", Group: "admin", Channel: "admin"},
@@ -263,6 +266,23 @@ func dtext(lang, key string) string {
 	return key
 }
 
+// exploitKey is the text for why the game refused a code at a code lock
+// (CodeLockComponent.c of DayZ 1.30 writes the reasons in English). The panel's
+// exploitText (app.js) knows the same four.
+func exploitKey(reason string) string {
+	switch {
+	case strings.HasPrefix(reason, "invalid sender"):
+		return "exploit.sender"
+	case strings.HasPrefix(reason, "code submitted while"):
+		return "exploit.brute"
+	case strings.HasPrefix(reason, "attempted to set a code on a lock"):
+		return "exploit.bunker"
+	case strings.HasPrefix(reason, "attempted to set a PIN"):
+		return "exploit.pin"
+	}
+	return ""
+}
+
 func fill(s string, pairs ...string) string {
 	for i := 0; i+1 < len(pairs); i += 2 {
 		s = strings.ReplaceAll(s, "{"+pairs[i]+"}", pairs[i+1])
@@ -278,7 +298,8 @@ var eventColor = map[string]int{
 	"watch": notify.ColorWarn, "kill": notify.ColorError, "chat": notify.ColorInfo,
 	"ban": notify.ColorAdmin, "unban": notify.ColorOK, "kick": notify.ColorAdmin, "test": notify.ColorOK, "daily": notify.ColorInfo,
 	"arena": notify.ColorWarn, "serverupdateavail": notify.ColorWarn, "serverupdate": notify.ColorOK,
-	"serverupdatefail": notify.ColorError,
+	"serverupdatefail": notify.ColorError, "modupdatefail": notify.ColorError,
+	"report": notify.ColorWarn, "exploit": notify.ColorError,
 }
 
 // discordBase is the frame of every message: name/avatar override, footer
@@ -354,7 +375,7 @@ func (a *App) Notify(event, detail string) {
 	}
 	j := discordJob{webhook: hook, msg: m}
 	switch event {
-	case "chat", "join", "leave", "kill":
+	case "chat", "join", "leave", "kill", "report", "exploit":
 		// One line per event; the worker merges a burst into one message.
 		j.batch, j.line = event, desc
 		m.Embeds[0].Description = ""
@@ -444,7 +465,14 @@ func (a *App) discordTexts(b, event, detail string) (string, string) {
 			}
 		}
 		return title, strings.Join(lines, "\n")
-	case "restartfailed", "modupdate", "backup", "wipe", "serverupdatefail":
+	case "wipe":
+		// mode|map
+		desc := dtext(b, "wipe.mode."+at(0)+".sub")
+		if m := at(1); m != "" {
+			desc = "**" + esc(m) + "** · " + desc
+		}
+		return title, desc
+	case "restartfailed", "modupdate", "modupdatefail", "backup", "serverupdatefail":
 		return title, esc(at(0))
 	case "serverupdate":
 		// from|to|kept files (from empty: a fresh install)
@@ -475,6 +503,16 @@ func (a *App) discordTexts(b, event, detail string) (string, string) {
 			line += " (" + strings.Join(extra, ", ") + ")"
 		}
 		return title, line
+	case "report", "exploit":
+		// name|text
+		name, text := at(0), at(1)
+		if name == "" {
+			name = "?"
+		}
+		if key := exploitKey(text); event == "exploit" && key != "" {
+			text = dtext(b, key)
+		}
+		return title, fmt.Sprintf("**%s**: %s", esc(name), esc(truncRunes(text, 600)))
 	case "chat":
 		// channel|name|text
 		return title, fmt.Sprintf("`%s` **%s**: %s", esc(at(0)), esc(at(1)), esc(at(2)))
@@ -622,7 +660,7 @@ func (a *App) updateDiscordStatus(force bool) {
 		return
 	}
 	var st discordStatusFile
-	if data, err := os.ReadFile(a.statusPath()); err == nil {
+	if data, err := util.ReadFile(a.statusPath()); err == nil {
 		_ = json.Unmarshal(data, &st)
 	}
 	if st.Hook != hookHash(hook) {
@@ -640,7 +678,7 @@ func (a *App) updateDiscordStatus(force bool) {
 		if id, err = notify.PostWait(hook, m); err == nil {
 			st.MessageID = id
 			if data, e := json.Marshal(st); e == nil {
-				_ = os.WriteFile(a.statusPath(), data, 0o644)
+				_ = util.WriteFile(a.statusPath(), data, 0o644)
 			}
 		}
 	}
@@ -649,6 +687,15 @@ func (a *App) updateDiscordStatus(force bool) {
 		return
 	}
 	a.status.last, a.status.at = fp, time.Now()
+}
+
+// restartWhen is the time of the next restart as Discord counts it down. One
+// that waits for an empty server has none.
+func restartWhen(b string, plan *server.RestartPlan) string {
+	if plan.WaitingEmpty {
+		return dtext(b, "restart.waitingEmpty")
+	}
+	return "<t:" + strconv.FormatInt(plan.At.Unix(), 10) + ":R>"
 }
 
 // statusMessage builds the live status embed and a fingerprint of what it
@@ -683,9 +730,9 @@ func (a *App) statusMessage(cfg *config.Manager, b string) (notify.Message, stri
 				Value: "<t:" + strconv.FormatInt(time.Now().Add(-up).Unix(), 10) + ":R>", Inline: true})
 		}
 		if plan := a.Server.NextRestart(); plan != nil {
-			e.Fields = append(e.Fields, notify.EmbedField{Name: dtext(b, "discord.status.restart"),
-				Value: "<t:" + strconv.FormatInt(plan.At.Unix(), 10) + ":R>", Inline: true})
-			fp += "|r" + strconv.FormatInt(plan.At.Unix(), 10)
+			when := restartWhen(b, plan)
+			e.Fields = append(e.Fields, notify.EmbedField{Name: dtext(b, "discord.status.restart"), Value: when, Inline: true})
+			fp += "|r" + when
 		}
 	}
 	e.Fields = append(e.Fields, notify.EmbedField{Name: dtext(b, "discord.status.updated"),

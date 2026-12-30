@@ -20,9 +20,10 @@ package types
 import (
 	"bytes"
 	"encoding/xml"
-	"os"
 	"strconv"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 type PresetItem struct {
@@ -44,7 +45,7 @@ type RandomPresetsDoc struct {
 }
 
 func LoadRandomPresets(path string) (*RandomPresetsDoc, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

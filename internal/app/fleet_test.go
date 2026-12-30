@@ -206,3 +206,37 @@ func TestPortClashesAndFreePorts(t *testing.T) {
 		t.Errorf("portRanges = %q", got)
 	}
 }
+
+// The list of servers is never written over when it could not be read: the
+// others in it would be gone.
+func TestFleetFileThatCannotBeRead(t *testing.T) {
+	primary := newPrimary(t)
+	path := filepath.Join(primary.ManagerDir, "servers.json")
+	if err := os.Mkdir(path, 0o755); err != nil { // there, and no file to read
+		t.Fatal(err)
+	}
+	f := OpenFleet(primary)
+	if _, err := f.Add(fakeServer(t, "hostname = \"Second\";\n"), "Second"); err == nil {
+		t.Error("a server was added over a list that could not be read")
+	}
+	closeAll(t, f)
+	if st, err := os.Stat(path); err != nil || !st.IsDir() {
+		t.Errorf("servers.json was replaced (%v)", err)
+	}
+
+	// A broken one is kept beside the new list.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"servers":[{"id":"s2"`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f = OpenFleet(primary)
+	if _, err := f.Add(fakeServer(t, "hostname = \"Third\";\n"), "Third"); err != nil {
+		t.Errorf("adding after a broken list: %v", err)
+	}
+	closeAll(t, f)
+	if kept, _ := filepath.Glob(path + ".corrupt-*"); len(kept) != 1 {
+		t.Errorf("kept: %v", kept)
+	}
+}

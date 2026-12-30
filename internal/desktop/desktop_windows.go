@@ -18,6 +18,7 @@ import (
 	"github.com/jchv/go-webview2/webviewloader"
 
 	"dayzmanager/internal/launcher"
+	"dayzmanager/internal/util"
 )
 
 var (
@@ -489,7 +490,7 @@ func (s *shell) restorePlacement() {
 	if path == "" {
 		return
 	}
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return
 	}

@@ -15,6 +15,7 @@ import (
 
 	"dayzmanager/internal/pbo"
 	dztypes "dayzmanager/internal/types"
+	"dayzmanager/internal/util"
 )
 
 // cfggameplay.json settings DayZ does not read are ignored without a word:
@@ -129,7 +130,7 @@ func checkGameplayKeys(o Options) []Issue {
 		return nil
 	}
 	path := filepath.Join(dztypes.MissionDir(o.ServerDir, o.Mission), "cfggameplay.json")
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil
 	}

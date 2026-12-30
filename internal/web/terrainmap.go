@@ -97,7 +97,7 @@ func (h *handlers) terrainAutoPath(key string) string {
 }
 
 func (h *handlers) readTerrainMeta(key string) *terrainMeta {
-	data, err := os.ReadFile(h.terrainMetaPath(key))
+	data, err := util.ReadFile(h.terrainMetaPath(key))
 	if err != nil {
 		return nil
 	}

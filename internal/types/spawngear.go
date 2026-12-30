@@ -32,12 +32,15 @@
 package types
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 // GearAttributes is the health/quantity range an item spawns with. Pointers so
@@ -83,7 +86,7 @@ type GearPreset struct {
 // LoadGearPreset reads and parses one preset file, keeping unknown top-level
 // keys for round-tripping.
 func LoadGearPreset(path string) (*GearPreset, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +313,7 @@ func FindGearPresetFiles(missionDir string) []string {
 			if st, err := e.Info(); err != nil || st.Size() > 4<<20 {
 				continue
 			}
-			data, err := os.ReadFile(full)
+			data, err := util.ReadFile(full)
 			if err != nil || !LooksLikeGearPreset(data) {
 				continue
 			}
@@ -442,57 +445,60 @@ func quick(cls string, slot int) GearItem {
 // relative to the mission folder. Missing file or field yields an empty list,
 // not an error.
 func RegisteredGearFiles(gameplayPath string) ([]string, error) {
-	data, err := os.ReadFile(gameplayPath)
+	return GameplayList(gameplayPath, "PlayerData", "spawnGearPresetFiles")
+}
+
+// SetRegisteredGearFiles rewrites PlayerData.spawnGearPresetFiles to exactly
+// the given list.
+func SetRegisteredGearFiles(gameplayPath string, files []string) error {
+	return SetGameplayList(gameplayPath, "PlayerData", "spawnGearPresetFiles", files)
+}
+
+// GameplayList reads a list of files from a section of cfggameplay.json:
+// spawnGearPresetFiles, objectSpawnersArr, playerRestrictedAreaFiles. A
+// missing file or key is an empty list, not an error.
+func GameplayList(gameplayPath, section, key string) ([]string, error) {
+	data, err := util.ReadFile(gameplayPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	var doc struct {
-		PlayerData struct {
-			SpawnGearPresetFiles []string `json:"spawnGearPresetFiles"`
-		} `json:"PlayerData"`
-	}
-	if err := json.Unmarshal(data, &doc); err != nil {
+	doc := map[string]json.RawMessage{}
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &doc); err != nil {
 		return nil, fmt.Errorf("parse cfggameplay.json: %w", err)
 	}
-	return doc.PlayerData.SpawnGearPresetFiles, nil
+	sec := map[string]json.RawMessage{}
+	if raw, ok := doc[section]; ok {
+		if err := json.Unmarshal(raw, &sec); err != nil {
+			return nil, fmt.Errorf("parse cfggameplay.json: %s: %w", section, err)
+		}
+	}
+	var list []string
+	if raw, ok := sec[key]; ok {
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("parse cfggameplay.json: %s.%s: %w", section, key, err)
+		}
+	}
+	return list, nil
 }
 
-// SetRegisteredGearFiles rewrites PlayerData.spawnGearPresetFiles to exactly
-// the given list, creating cfggameplay.json (with a version) if absent and
-// leaving every other field untouched.
-func SetRegisteredGearFiles(gameplayPath string, files []string) error {
-	root := map[string]interface{}{}
-	if data, err := os.ReadFile(gameplayPath); err == nil {
-		if err := json.Unmarshal(data, &root); err != nil {
-			return fmt.Errorf("parse cfggameplay.json: %w", err)
-		}
-	} else if !os.IsNotExist(err) {
-		return err
+// SetGameplayList writes such a list and leaves every other byte of the file
+// as it is; a file that is not there is created (with a version).
+func SetGameplayList(gameplayPath, section, key string, files []string) error {
+	data, err := util.ReadFile(gameplayPath)
+	if os.IsNotExist(err) {
+		data, err = []byte("{\n    \"version\": 1\n}\n"), nil
 	}
-	if _, ok := root["version"]; !ok {
-		root["version"] = 1
-	}
-	pd, _ := root["PlayerData"].(map[string]interface{})
-	if pd == nil {
-		pd = map[string]interface{}{}
-	}
-	// json.MarshalIndent renders []string cleanly; store as []interface{} to
-	// keep the surrounding map homogeneous.
-	arr := make([]interface{}, 0, len(files))
-	for _, f := range files {
-		arr = append(arr, f)
-	}
-	pd["spawnGearPresetFiles"] = arr
-	root["PlayerData"] = pd
-
-	pretty, err := json.MarshalIndent(root, "", "    ")
 	if err != nil {
 		return err
 	}
-	return writeAtomic(gameplayPath, pretty)
+	out, err := util.SetJSONStrings(data, []string{section, key}, files)
+	if err != nil {
+		return fmt.Errorf("parse cfggameplay.json: %w", err)
+	}
+	return writeAtomic(gameplayPath, out)
 }
 
 // GearFileName sanitises a preset name into a mission-relative json filename.

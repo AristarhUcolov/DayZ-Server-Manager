@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
+
+	"dayzmanager/internal/util"
 )
 
 // Manager is the manager's own configuration (stored next to the exe under
@@ -95,6 +98,9 @@ type Manager struct {
 	// Scheduled daily restarts ("HH:MM" local time, 24h). Runs in addition
 	// to AutoRestartSeconds — both can be enabled.
 	ScheduledRestarts []string `json:"scheduledRestarts"`
+	// ScheduledRestartDays limits a time of the list to weekdays (0 = Sunday
+	// … 6 = Saturday); a time that is not in it is for every day.
+	ScheduledRestartDays map[string][]int `json:"scheduledRestartDays,omitempty"`
 
 	// Minutes before a scheduled/auto restart to broadcast via RCon.
 	// Default [5, 3, 1]. Set empty to disable warnings.
@@ -134,8 +140,37 @@ type Manager struct {
 	// while the server is running (e.g. every 30 min: "Join our Discord").
 	IntervalAnnouncements []IntervalAnnouncement `json:"intervalAnnouncements"`
 
+	// JoinAnnouncements go over RCon to a player who has joined, to them only.
+	JoinAnnouncements []JoinAnnouncement `json:"joinAnnouncements"`
+
+	// MessagesBy says who shows the messages of the mission's messages.xml:
+	// "game" DayZ, "panel" the panel over RCon, "" DayZ where it does so — its
+	// Linux server (1.30) reads the file and stays silent, the panel steps in.
+	MessagesBy string `json:"messagesBy,omitempty"`
+
 	// Config-profile swaps on a daily schedule (applied inside a restart).
 	ScheduledProfiles []ScheduledProfile `json:"scheduledProfiles"`
+
+	// Wipes on a schedule, each inside a restart of its own (or one that
+	// comes within ten minutes of it). WipeWarnMessage is the countdown text
+	// of such a restart ("{m}": the minutes left; empty: the English default).
+	// WipeKeep is how many wiped worlds stay in .dayz-manager/wipes after a
+	// scheduled wipe, the newest first; 0 = all of them.
+	ScheduledWipes  []ScheduledWipe `json:"scheduledWipes"`
+	WipeWarnMessage string          `json:"wipeWarnMessage,omitempty"`
+	WipeKeep        int             `json:"wipeKeep,omitempty"`
+
+	// Seasons are the holidays (internal/season): which ones are on, or on
+	// which days of the year they come by themselves.
+	Seasons []SeasonPlan `json:"seasons"`
+	// ProfileDropEdits: switching to another config profile leaves what was
+	// changed since out of the profile that was active. By default those
+	// edits are saved into it first (its state before that is kept).
+	ProfileDropEdits bool `json:"profileDropEdits,omitempty"`
+	// LockWhileRunning: the configuration can be edited only with the server
+	// stopped. Off (the default): edits are saved at any time and apply at the
+	// next restart, which is how DayZ reads its files anyway.
+	LockWhileRunning bool `json:"lockWhileRunning,omitempty"`
 
 	// Saved quick broadcast messages ("announcement presets") — one-click sends
 	// from the RCon page. Persisted here so they survive a manager restart.
@@ -305,6 +340,26 @@ type Manager struct {
 	// Safe is the safe zones and the protection of a fresh character, run by
 	// the same mod (the Safe zones page); nil until set up.
 	Safe *SafeZones `json:"safeZones,omitempty"`
+
+	// Admin is the Admin panel page's link with the running game, scripts of
+	// the same mod (internal/app/admin.go); nil until it is set up.
+	Admin *AdminPanel `json:"admin,omitempty"`
+}
+
+// AdminPanel switches the game's side of the Admin panel on. Chat lets the
+// Admins (Steam64 IDs) type commands in the game chat; Quiet stops telling
+// players what an admin did to them.
+type AdminPanel struct {
+	Enabled bool        `json:"enabled"`
+	Chat    bool        `json:"chat"`
+	Quiet   bool        `json:"quiet"`
+	Admins  []AdminUser `json:"admins"`
+}
+
+// AdminUser is one admin of the game chat commands.
+type AdminUser struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // ArenaPoint is a place on the map in metres; Team 1 or 2 is a team's spawn
@@ -452,11 +507,13 @@ type VehicleTweak struct {
 	Coolant *FluidRange `json:"coolant,omitempty"`
 }
 
-// ScheduledAnnouncement fires once a day at Time (HH:MM, local) when Enabled.
+// ScheduledAnnouncement fires at Time (HH:MM, local) when Enabled: every day,
+// or on Days (0 = Sunday … 6 = Saturday).
 type ScheduledAnnouncement struct {
 	Time    string `json:"time"` // "HH:MM"
 	Message string `json:"message"`
 	Enabled bool   `json:"enabled"`
+	Days    []int  `json:"days,omitempty"`
 }
 
 // IntervalAnnouncement repeats Message every IntervalMinutes while the server
@@ -467,13 +524,71 @@ type IntervalAnnouncement struct {
 	Enabled         bool   `json:"enabled"`
 }
 
-// ScheduledProfile applies a saved config profile at a daily HH:MM time. The
-// swap runs inside a restart (announced with the usual countdown), so it only
-// fires while the server is running — e.g. a "Weekend" profile Friday evening.
+// JoinAnnouncement goes to a player DelayMinutes after they appeared in the
+// world.
+type JoinAnnouncement struct {
+	Enabled      bool   `json:"enabled"`
+	DelayMinutes int    `json:"delayMinutes"`
+	Message      string `json:"message"`
+}
+
+// MessagesByPanel reports whether the panel has to show the messages of
+// messages.xml.
+func (m *Manager) MessagesByPanel() bool { return messagesByPanel(m.MessagesBy, runtime.GOOS) }
+
+func messagesByPanel(by, goos string) bool {
+	switch by {
+	case "panel":
+		return true
+	case "game":
+		return false
+	}
+	return goos != "windows"
+}
+
+// ScheduledProfile applies a saved config profile at an HH:MM time, every day
+// or on Days (0 = Sunday … 6 = Saturday). The swap runs inside a restart
+// (announced with the usual countdown), so it only fires while the server is
+// running — e.g. a "Weekend" profile Friday evening.
 type ScheduledProfile struct {
 	Time    string `json:"time"`    // "HH:MM"
 	Profile string `json:"profile"` // profile slug (see /api/config-profiles)
 	Enabled bool   `json:"enabled"`
+	Days    []int  `json:"days,omitempty"`
+}
+
+// How often a scheduled wipe comes.
+const (
+	WipeOnce     = "once"     // on Date
+	WipeWeekly   = "week"     // every Weekday
+	WipeTwoWeeks = "2weeks"   // every other week, counted from Date
+	WipeMonthly  = "month"    // the 1st … 4th or last (5) Weekday of a month
+	WipeMonthDay = "monthday" // on Day of a month, or its last day if it is shorter
+)
+
+// SeasonPlan is how the admin wants one holiday.
+type SeasonPlan struct {
+	ID   string `json:"id"`
+	Mode string `json:"mode"`           // "" off, "on", "days": every year from From to To
+	From string `json:"from,omitempty"` // "12-15"
+	To   string `json:"to,omitempty"`
+	// Amount is how many things it puts on the map, in percent; 0 – the usual.
+	Amount int      `json:"amount,omitempty"`
+	Off    []string `json:"off,omitempty"` // parts left out
+}
+
+// ScheduledWipe takes the saved world away at Time (HH:MM, local) on the days
+// Repeat tells. Mode "all": everything; "world": the players keep their
+// characters.
+type ScheduledWipe struct {
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"`
+	Repeat  string `json:"repeat"`
+	Time    string `json:"time"`
+	Weekday int    `json:"weekday"`        // 0 = Sunday … 6 = Saturday
+	Week    int    `json:"week,omitempty"` // 1 … 4, 5 = the last one
+	Day     int    `json:"day,omitempty"`  // 1 … 31
+	Date    string `json:"date,omitempty"` // "2027-01-31"
 }
 
 func defaultManager() *Manager {
@@ -510,7 +625,7 @@ func defaultManager() *Manager {
 }
 
 func LoadManager(path string) (*Manager, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		c := defaultManager()
 		if err := SaveManager(path, c); err != nil {
@@ -531,7 +646,7 @@ func LoadManager(path string) (*Manager, error) {
 		// manager from starting at all: set the file aside for recovery and
 		// start with defaults. The caller logs the RecoveredError.
 		backup := path + ".corrupt-" + time.Now().Format("20060102-150405")
-		if rerr := os.Rename(path, backup); rerr != nil {
+		if rerr := util.Rename(path, backup); rerr != nil {
 			return nil, fmt.Errorf("parse manager config: %w", err)
 		}
 		c = defaultManager()
@@ -555,6 +670,10 @@ func (e *RecoveredError) Error() string {
 }
 
 func SaveManager(path string, c *Manager) error {
+	if path == "" {
+		// Otherwise a stray ".tmp" would appear in the working directory.
+		return errors.New("manager.json: no path to save to")
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -562,11 +681,7 @@ func SaveManager(path string, c *Manager) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return util.WriteFile(path, data, 0o644)
 }
 
 // Clone returns a deep copy: no slice or map is shared with m. The app hands
@@ -584,7 +699,25 @@ func (m Manager) Clone() Manager {
 	c.CPUAffinity = cloneSlice(m.CPUAffinity)
 	c.ScheduledAnnouncements = cloneSlice(m.ScheduledAnnouncements)
 	c.IntervalAnnouncements = cloneSlice(m.IntervalAnnouncements)
+	c.JoinAnnouncements = cloneSlice(m.JoinAnnouncements)
 	c.ScheduledProfiles = cloneSlice(m.ScheduledProfiles)
+	c.ScheduledWipes = cloneSlice(m.ScheduledWipes)
+	c.Seasons = cloneSlice(m.Seasons)
+	for i := range c.Seasons {
+		c.Seasons[i].Off = cloneSlice(c.Seasons[i].Off)
+	}
+	for i := range c.ScheduledProfiles {
+		c.ScheduledProfiles[i].Days = cloneSlice(c.ScheduledProfiles[i].Days)
+	}
+	for i := range c.ScheduledAnnouncements {
+		c.ScheduledAnnouncements[i].Days = cloneSlice(c.ScheduledAnnouncements[i].Days)
+	}
+	if m.ScheduledRestartDays != nil {
+		c.ScheduledRestartDays = make(map[string][]int, len(m.ScheduledRestartDays))
+		for k, v := range m.ScheduledRestartDays {
+			c.ScheduledRestartDays[k] = cloneSlice(v)
+		}
+	}
 	c.BroadcastPresets = cloneSlice(m.BroadcastPresets)
 	c.WorkshopCollections = cloneSlice(m.WorkshopCollections)
 	if m.VehicleTweaks != nil {
@@ -640,6 +773,11 @@ func (m Manager) Clone() Manager {
 		sz := *m.Safe
 		sz.Zones = cloneSlice(m.Safe.Zones)
 		c.Safe = &sz
+	}
+	if m.Admin != nil {
+		ad := *m.Admin
+		ad.Admins = cloneSlice(m.Admin.Admins)
+		c.Admin = &ad
 	}
 	if m.MapSizes != nil {
 		c.MapSizes = make(map[string]int, len(m.MapSizes))

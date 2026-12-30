@@ -557,6 +557,21 @@ func (s *Server) runClone(src *app.App, dir, name string, files []cloneFile, por
 	if err := config.SaveManager(filepath.Join(dir, ".dayz-manager", "manager.json"), &cfg); err != nil {
 		return "", err
 	}
+	// What the missions looked like before a holiday and before a loot boost:
+	// the copied files hold both, and the copy has to be able to go back.
+	for _, name := range []string{"seasons.json", "loot-baseline"} {
+		from, to := filepath.Join(src.ManagerDir, name), filepath.Join(dir, ".dayz-manager", name)
+		if st, err := os.Stat(from); err != nil {
+			continue
+		} else if st.IsDir() {
+			err = copyDirTree(from, to)
+			if err != nil {
+				return "", fmt.Errorf("copy %s: %w", name, err)
+			}
+		} else if _, err := copyOne(from, to, 0, buf); err != nil {
+			return "", fmt.Errorf("copy %s: %w", name, err)
+		}
+	}
 	// steamQueryPort: two servers on one query port hide each other in the
 	// server browser.
 	cfgPath := filepath.Join(dir, cfg.ServerCfg)
@@ -598,7 +613,7 @@ func copyOne(from, to string, mode fs.FileMode, buf []byte) (int64, error) {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return 0, err
 	}
-	in, err := os.Open(from)
+	in, err := util.Open(from)
 	if err != nil {
 		return 0, err
 	}

@@ -27,6 +27,7 @@ func TestEventSpawnsChecksOnlyFlagEventsThatNeedPoints(t *testing.T) {
 		ev("InfectedCity", "player", 50, 1)+
 		ev("TrajectoryApple", "player", 140, 1)+
 		ev("StaticChristmasTree", "uniform", 13, 1)+
+		ev("StaticSeasonal", "uniform", 5, 1)+
 		ev("AnimalCow", "fixed", 7, 1)+
 		ev("AmbientHen", "fixed", 3, 1)+
 		ev("Mammoth", "fixed", 2, 1)+
@@ -42,6 +43,7 @@ func TestEventSpawnsChecksOnlyFlagEventsThatNeedPoints(t *testing.T) {
 	put(t, filepath.Join(m, "cfgeventspawns.xml"), `<eventposdef>
 	<event name="VehicleCivilianSedan"><pos x="100" z="200" a="0"/></event>
 	<event name="VehicleTransitBus"></event>
+	<event name="StaticChristmasTree"><pos x="100" z="200" a="0"/></event>
 	<event name="OldEvent"><pos x="1" z="2" a="0"/></event>
 </eventposdef>`)
 
@@ -68,7 +70,7 @@ func TestEventSpawnsChecksOnlyFlagEventsThatNeedPoints(t *testing.T) {
 		t.Errorf("orphans = %v, want %v", out.Orphans, want)
 	}
 	for name, mode := range map[string]string{
-		"InfectedCity": "player", "StaticChristmasTree": "uniform", "AnimalCow": "territory",
+		"InfectedCity": "player", "StaticChristmasTree": "points", "StaticSeasonal": "uniform", "AnimalCow": "territory",
 		"AmbientHen": "territory", "Mammoth": "territory", "StaticHeliCrash": "points",
 	} {
 		if got := out.Info[name].Mode; got != mode {

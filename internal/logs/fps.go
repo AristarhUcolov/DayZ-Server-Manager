@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"dayzmanager/internal/util"
 )
 
 // With logAverageFps = N in serverDZ.cfg (and the -doLogs launch flag) the
@@ -55,7 +57,7 @@ func LastServerFPS(path string) (fps float64, written time.Time, ok bool) {
 }
 
 func scanFPS(path string, size int64) (float64, bool) {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return 0, false
 	}

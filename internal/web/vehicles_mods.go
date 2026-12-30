@@ -250,14 +250,12 @@ func xmlRoot(data []byte) string {
 func scanModServerFiles(dir string) modServerFiles {
 	f := modServerFiles{events: map[string]string{}, eventDefs: map[string]dztypes.Event{},
 		positions: map[string][]posSource{}, spawnable: map[string]spawnableEntry{}, typesSrc: map[string]typeSrc{}}
-	if r, err := filepath.EvalSymlinks(dir); err == nil && r != "" {
-		dir = r
-	}
+	dir = mods.RealDir(dir)
 	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info == nil || info.IsDir() || !strings.EqualFold(filepath.Ext(p), ".xml") || info.Size() > 8<<20 {
 			return nil
 		}
-		data, err := os.ReadFile(p)
+		data, err := util.ReadFile(p)
 		if err != nil {
 			return nil
 		}
@@ -443,10 +441,10 @@ const dzmFolder = "dzm_vehicles"
 // vehiclesImport copies the server files a mod ships for the chosen vehicle
 // events into the mission (see importModVehicles).
 func (h *handlers) vehiclesImport(w http.ResponseWriter, r *http.Request) {
-	if !h.requireStopped(w) {
+	if !h.requireEdit(w) {
 		return
 	}
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -516,7 +514,7 @@ func (h *handlers) importModVehicles(mod string, events []string) (vehicleImport
 		if s, ok := readCache[p]; ok {
 			return s
 		}
-		b, _ := os.ReadFile(p)
+		b, _ := util.ReadFile(p)
 		readCache[p] = string(b)
 		return readCache[p]
 	}

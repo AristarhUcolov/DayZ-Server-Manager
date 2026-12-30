@@ -6,9 +6,12 @@
 // goes to SteamCMD only; it keeps its own login token), paste Workshop links.
 // The backend is internal/web/workshop_dl.go.
 
-// What was pasted into the links box: kept when the page redraws itself
-// after a download (the Mods table shows the new mods).
+// What was pasted into the links box: kept when the page redraws itself.
 let wsdlDraft = '';
+
+// Downloaded: on the server already, or going in at its restart because the
+// running server has the old version open.
+const arrived = (state) => state === 'done' || state === 'waiting';
 
 function workshopDownloadCard() {
   const card = h('div', { class: 'card wsdl', id: 'workshop-download' }, [
@@ -88,10 +91,14 @@ function workshopDownloadCard() {
     // A finished download: the mods table above shows the new mods.
     if (!running && st.job && (st.job.kind === 'download' || st.job.kind === 'sync') && card._watching) {
       card._watching = false;
-      const ok = (st.job.items || []).filter(i => i.state === 'done').length;
-      if (st.job.kind === 'sync' && !(st.job.items || []).length && !st.job.error) toast(t('wsdl.updates.none'), 'ok');
-      else if (st.job.kind === 'sync' && ok) { toast(tn('wsdl.updatedN', { n: ok }), 'ok'); setTimeout(() => navigate('mods'), 600); }
-      else if (ok) { toast(tn('wsdl.installedN', { n: ok }), 'ok'); setTimeout(() => navigate('mods'), 600); }
+      const items = st.job.items || [];
+      const ok = items.filter(i => i.state === 'done').length;
+      const later = items.filter(i => i.state === 'waiting').length;
+      if (st.job.kind === 'sync' && !items.length && !st.job.error) toast(t('wsdl.updates.none'), 'ok');
+      if (ok) toast(tn(st.job.kind === 'sync' ? 'wsdl.updatedN' : 'wsdl.installedN', { n: ok }), 'ok');
+      if (later) toast(tn('mods.stagedN', { n: later }), 'ok');
+      // The table above shows the new mods where the reader left it.
+      if (ok || later) { refreshMods({ flash: items.filter(i => i.mod).map(i => i.mod) }).catch(() => {}); refreshStatus(); }
     }
     if (!running && st.job && (st.job.kind === 'login' || st.job.kind === 'check') && card._watching) {
       card._watching = false;
@@ -112,13 +119,8 @@ function workshopDownloadCard() {
     h('div', { class: 'wsdl-step-main' }, [h('div', { class: 'wsdl-step-title', i18n: key }), ...content]),
   ]);
 
-  function render() {
-    const act = document.activeElement;
-    let keep = null;
-    if (act && body.contains(act) && (act.tagName === 'INPUT' || act.tagName === 'TEXTAREA')) {
-      keep = { el: act, s: null, e: null };
-      try { keep.s = act.selectionStart; keep.e = act.selectionEnd; } catch (e) { /* no caret */ }
-    }
+  function render() { keepTyping(body, drawAll); }
+  function drawAll() {
     body.innerHTML = '';
     const job = st.job || null;
     const busy = job && job.state === 'running';
@@ -220,7 +222,7 @@ function workshopDownloadCard() {
         onlyInstalled ? h('span') : h('label', { class: 'inline-switch' }, [serverSide, h('span', { i18n: 'wsdl.serverSide' })]),
         h('span', { class: 'grow' }),
         h('button', { class: 'linkish', i18n: 'wsdl.list.clear', disabled: busy, onclick: () => { found = []; picked.clear(); render(); } }),
-        h('button', { class: 'primary', disabled: busy || !picked.size || !signedIn || st.running,
+        h('button', { class: 'primary', disabled: busy || !picked.size || !signedIn,
           text: (onlyInstalled ? tn('wsdl.updateN', { n: picked.size }) : tn('wsdl.download', { n: picked.size })) + (total ? ' · ' + bytes(total) : ''),
           onclick: (e) => withBusy(e.currentTarget, () => watch(onlyInstalled
             ? api.post('/api/workshop/dl/update', { ids: sel.map(f => f.id) })
@@ -230,7 +232,6 @@ function workshopDownloadCard() {
             }))) }),
       ]));
       if (!signedIn) s3.push(h('small', { class: 'hint', i18n: 'wsdl.needLogin' }));
-      if (st.running) s3.push(h('small', { class: 'hint warn-text', i18n: 'wsdl.stopFirst' }));
     }
     // The download in progress (or just finished).
     if (job && (job.kind === 'download' || job.kind === 'sync')) {
@@ -245,9 +246,9 @@ function workshopDownloadCard() {
         items: [{ id: it.id, title: it.title, size: it.size }], serverSide: serverSide.checked })));
       const items = job.items || [];
       if (items.length > 1) {
-        const ready = items.filter(i => i.state === 'done').length;
+        const ready = items.filter(i => arrived(i.state)).length;
         const size = items.reduce((s, i) => s + (i.size || 0), 0);
-        const got = items.reduce((s, i) => s + (i.state === 'done' ? (i.size || i.bytes || 0) : Math.min(i.bytes || 0, i.size || i.bytes || 0)), 0);
+        const got = items.reduce((s, i) => s + (arrived(i.state) ? (i.size || i.bytes || 0) : Math.min(i.bytes || 0, i.size || i.bytes || 0)), 0);
         rows.append(h('div', { class: 'wsdl-job-sum' }, [
           h('b', { text: t('wsdl.job.progress').replace('{done}', ready).replace('{n}', items.length) }),
           size ? h('span', { class: 'hint mono', text: bytes(got) + ' / ' + bytes(size) }) : null,
@@ -255,14 +256,14 @@ function workshopDownloadCard() {
         ]));
       }
       for (const it of items) {
-        const pct = it.size ? Math.min(100, Math.round((it.bytes || 0) * 100 / it.size)) : (it.state === 'done' ? 100 : 0);
+        const pct = it.size ? Math.min(100, Math.round((it.bytes || 0) * 100 / it.size)) : (arrived(it.state) ? 100 : 0);
         const state = it.gone ? t('wsdl.state.gone').replace('{mod}', it.mod)
           : t('wsdl.state.' + it.state) + (it.mod ? ' → ' + it.mod : '') + (it.error ? ' · ' + itemErr(it.error) : '');
         rows.append(h('div', { class: 'wsdl-job-row ' + it.state + (it.gone ? ' gone' : '') }, [
           h('span', { class: 'wsdl-job-name', text: it.title || it.id }),
           h('span', { class: 'wsdl-job-state', text: state }),
-          it.gone ? h('button', { class: 'secondary small wsdl-job-bar', i18n: 'wsdl.again', disabled: busy || !signedIn || st.running, onclick: () => again(it) })
-            : h('div', { class: 'progress wsdl-job-bar' }, h('div', { class: 'progress-bar', style: { width: (it.state === 'done' ? 100 : pct) + '%' } })),
+          it.gone ? h('button', { class: 'secondary small wsdl-job-bar', i18n: 'wsdl.again', disabled: busy || !signedIn, onclick: () => again(it) })
+            : h('div', { class: 'progress wsdl-job-bar' }, h('div', { class: 'progress-bar', style: { width: (arrived(it.state) ? 100 : pct) + '%' } })),
           h('span', { class: 'hint mono wsdl-job-bytes', text: fmtB(it.bytes) + (it.size ? ' / ' + fmtB(it.size) : '') }),
           busy ? h('span', { class: 'wsdl-job-x' }) : h('button', { class: 'icon-x wsdl-job-x', text: '×', title: t('wsdl.list.remove'), 'aria-label': t('wsdl.list.remove') + ': ' + (it.title || it.id), onclick: () => clear(it.id) }),
         ]));
@@ -279,10 +280,6 @@ function workshopDownloadCard() {
       ? h('div', { class: 'wsdl-mods' }, [h('div', { class: 'wsdl-step-title', i18n: 'wsdl.step.mods' }), ...s3])
       : step(3, 'wsdl.step.mods', 'todo', s3));
     applyI18n();
-    if (keep && keep.el.isConnected && document.activeElement !== keep.el) {
-      keep.el.focus({ preventScroll: true });
-      try { if (keep.s != null) keep.el.setSelectionRange(keep.s, keep.e); } catch (e) { /* no caret */ }
-    }
   }
 
   // "Install & update mods" of the Steam Workshop source.

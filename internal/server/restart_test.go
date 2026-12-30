@@ -20,7 +20,7 @@ func modCountingController(t *testing.T, calls *atomic.Int32) *Controller {
 		ModsFolderPath:          t.TempDir(),
 	})
 	c.loopPaused.Store(true) // keeps the failed-start retry goroutine idle
-	c.UpdateMods = func(string) ([]string, error) {
+	c.UpdateMods = func(string, bool) ([]string, error) {
 		calls.Add(1)
 		time.Sleep(300 * time.Millisecond)
 		return nil, nil
@@ -92,7 +92,6 @@ func TestRestartWaitsForWriteLock(t *testing.T) {
 // some unrelated later restart to apply.
 func TestCancelledProfileCountdownDropsProfile(t *testing.T) {
 	c := quietController(t, &config.Manager{})
-	c.ApplyProfile = func(string) error { return nil }
 	fakeServer(t, c)
 	done := make(chan error, 1)
 	go func() {
@@ -145,4 +144,49 @@ func TestRestartYieldsToManualStart(t *testing.T) {
 	if n := calls.Load(); n != 0 {
 		t.Fatalf("mod update ran %d times under a running server", n)
 	}
+}
+
+// The schedule's profile goes in once, with what the admin chose, with the
+// server down.
+func TestScheduledProfileIsHandedOver(t *testing.T) {
+	c := quietController(t, &config.Manager{})
+	var got []string
+	c.ApplyStaged = func(_ bool, profile string) { got = append(got, profile) }
+	c.pendingProf = "weekend"
+	c.beforeRestart(false)
+	c.beforeRestart(false)
+	if len(got) != 2 || got[0] != "weekend" || got[1] != "" {
+		t.Fatalf("handed over %q", got)
+	}
+}
+
+// "Restart with a countdown" does not wait for an empty server, and ends the
+// waiting of a restart that does.
+func TestCountdownRestartDoesNotWaitForPlayers(t *testing.T) {
+	cfg := &config.Manager{RestartOnlyWhenEmpty: true, RestartWarnMinutes: []int{1}}
+	c := quietController(t, cfg)
+	c.PlayerCount = func() int { return 5 }
+	if err := c.RestartWithCountdown("changes"); err == nil {
+		t.Fatal("no error with the server down")
+	}
+	fakeServer(t, c)
+	go func() { _ = c.restartAt(time.Now(), "scheduled") }()
+	waitFor(t, "the wait for an empty server", func() bool { p := c.NextRestart(); return p != nil && p.WaitingEmpty })
+	if err := c.RestartWithCountdown("changes"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the countdown", func() bool { p := c.NextRestart(); return p != nil && p.Active && !p.WaitingEmpty })
+	if d := time.Until(c.NextRestart().At); d < 50*time.Second || d > 61*time.Second {
+		t.Fatalf("restart in %v, want the full warning time", d)
+	}
+	c.runGen.Add(1) // stopped by hand
+	waitFor(t, "the end of the countdown", func() bool { return !c.restarting.Load() && !c.dontWait.Load() })
+
+	// And one asked for with nothing running counts down at once.
+	if err := c.RestartWithCountdown("changes"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the countdown", func() bool { p := c.NextRestart(); return p != nil && p.Active && p.Reason == "changes" })
+	c.runGen.Add(1)
+	waitFor(t, "the end of the countdown", func() bool { return !c.restarting.Load() })
 }

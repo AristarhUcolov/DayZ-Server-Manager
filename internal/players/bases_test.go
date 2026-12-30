@@ -57,13 +57,13 @@ func TestBasesSeededFromLogsReadBefore(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(mgr, "players.json"), old, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	st := Open(mgr)
+	st := Open(mgr, nil)
 	st.Ingest(profiles)
 	if n := len(st.Bases()); n != 3 {
 		t.Fatalf("seeded %d base events, want 3", n)
 	}
 	// Seeding runs once: a reopened store keeps the same three.
-	st2 := Open(mgr)
+	st2 := Open(mgr, nil)
 	st2.Ingest(profiles)
 	if n := len(st2.Bases()); n != 3 {
 		t.Fatalf("after reopening: %d, want 3", n)

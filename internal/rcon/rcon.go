@@ -28,6 +28,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"dayzmanager/internal/util"
 )
 
 var (
@@ -85,7 +87,7 @@ func dial(addr, password string, onMessage func(string)) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	// IMPORTANT: use an UNCONNECTED socket (ListenUDP + WriteToUDP/ReadFromUDP)
+	// IMPORTANT: use an UNCONNECTED socket (ListenUDP + WriteToUDP/ReadUDP)
 	// rather than a connected one (DialUDP). On Windows a *connected* UDP socket
 	// that received an ICMP "port unreachable" (e.g. a packet sent in the brief
 	// window the BattlEye RCon port wasn't listening yet) starts dropping all
@@ -117,7 +119,7 @@ func dial(addr, password string, onMessage func(string)) (*Conn, error) {
 	}
 	_ = u.SetReadDeadline(time.Now().Add(readTimeout))
 	buf := make([]byte, 4096)
-	n, _, err := u.ReadFromUDP(buf)
+	n, err := util.ReadUDP(u, buf)
 	_ = u.SetReadDeadline(time.Time{})
 	if err != nil {
 		_ = u.Close()
@@ -241,7 +243,7 @@ func (c *Conn) readLoop() {
 		if c.closed.Load() {
 			return
 		}
-		n, _, err := c.udp.ReadFromUDP(buf)
+		n, err := util.ReadUDP(c.udp, buf)
 		if err != nil {
 			dbg("read error: %v", err)
 			c.readErr.Store(err)
@@ -256,7 +258,7 @@ func (c *Conn) readLoop() {
 		// parseHeader returns a slice that aliases the reusable read buffer.
 		// handleCommandReply hands the payload to another goroutine (the waiting
 		// Command) and stores multipart fragments for later assembly — both
-		// outlive this iteration, so the next ReadFromUDP would overwrite them.
+		// outlive this iteration, so the next read would overwrite them.
 		// Copy once here so every downstream owner has a private buffer.
 		pkt = append([]byte(nil), pkt...)
 		dbg("recv pkt type=0x%02x payloadLen=%d", pkt[0], len(pkt))

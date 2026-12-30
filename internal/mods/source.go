@@ -24,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dayzmanager/internal/util"
 )
 
 // ErrNoSource is returned when install/update/list needs a mod source but
@@ -291,7 +293,7 @@ func NormalizeForLinux(modDir string) (int, error) {
 			if _, err := os.Stat(target); err == nil && !sameFile(dir, target) {
 				return renamed, fmt.Errorf("both %s and %s exist in %s", e.Name(), low, root)
 			}
-			if err := os.Rename(dir, target); err != nil {
+			if err := util.Rename(dir, target); err != nil {
 				return renamed, err
 			}
 			renamed++
@@ -331,7 +333,7 @@ func lowerTree(dir string) (int, error) {
 		if _, err := os.Stat(target); err == nil && !sameFile(p, target) {
 			return n, fmt.Errorf("both %s and %s exist", p, target)
 		}
-		if err := os.Rename(p, target); err != nil {
+		if err := util.Rename(p, target); err != nil {
 			return n, err
 		}
 		n++

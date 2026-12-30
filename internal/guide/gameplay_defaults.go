@@ -10,8 +10,9 @@ package guide
 // The monthly temperatures (WorldsData.environmentMinTemps/MaxTemps) are left
 // out on purpose: they differ per map, and without them DayZ uses the map's
 // own. "version" is the format version DayZ writes. Defaults follow
-// scripts/3_Game/CfgGameplayDataJson.c of DayZ 1.29 (ExternalLockData,
-// SandstormData and bunkerBroadcastEnabled arrived with Nasdara;
+// scripts/3_Game/CfgGameplayDataJson.c of DayZ 1.30 (ExternalLockData,
+// SandstormData, bunkerBroadcastEnabled and the decay of motorbikes and cars
+// arrived with Nasdara;
 // disableColdAreaBuildingCheck became disableColdAreaPlacementCheck).
 const GameplayDefaults = `{
 	"version": 130,
@@ -112,6 +113,8 @@ const GameplayDefaults = `{
 	},
 	"VehicleData": {
 		"boatDecayMultiplier": 1,
+		"motorbikeDecayMultiplier": 1,
+		"carDecayMultiplier": 0,
 		"canDetachAttachedCarWheels": true,
 		"canDamageAttachedCarWheels": true,
 		"canDetachAttachedBikeWheels": true,

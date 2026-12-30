@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"dayzmanager/internal/config"
+	"dayzmanager/internal/util"
 )
 
 // WorldBackupDir is where the world backups are kept.
@@ -133,6 +134,10 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
+// WorldPatience is how long moving a world waits for its files: on Windows
+// those of a server that ended a moment ago can still be held for a while.
+const WorldPatience = 6 * time.Second
+
 // zipDir writes the folder src into a zip at dst, its files under the
 // folder's own name.
 func zipDir(src, dst string) error {
@@ -161,7 +166,7 @@ func zipDir(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		in, err := os.Open(p)
+		in, err := util.Open(p)
 		if err != nil {
 			return err
 		}
@@ -181,7 +186,7 @@ func zipDir(src, dst string) error {
 		os.Remove(tmp)
 		return werr
 	}
-	return os.Rename(tmp, dst)
+	return util.Rename(tmp, dst)
 }
 
 // backupMission reads the mission out of a backup's name; false for names
@@ -218,14 +223,14 @@ func (a *App) RestoreWorld(name string) (string, error) {
 	aside := ""
 	if _, err := os.Stat(dst); err == nil {
 		aside = dst + ".before-restore-" + time.Now().Format("20060102-150405")
-		if err := os.Rename(dst, aside); err != nil {
+		if err := util.RenameWithin(WorldPatience, dst, aside); err != nil {
 			return "", err
 		}
 	}
 	undo := func() {
 		os.RemoveAll(dst)
 		if aside != "" {
-			os.Rename(aside, dst)
+			util.RenameWithin(WorldPatience, aside, dst)
 		}
 	}
 	for _, zf := range zr.File {
@@ -278,5 +283,5 @@ func (a *App) DeleteWorldBackup(name string) error {
 	if name == "" || strings.ContainsAny(name, `/\`) || !strings.HasSuffix(strings.ToLower(name), ".zip") {
 		return fmt.Errorf("not a world backup: %q", name)
 	}
-	return os.Remove(filepath.Join(a.WorldBackupDir(), name))
+	return util.Remove(filepath.Join(a.WorldBackupDir(), name))
 }

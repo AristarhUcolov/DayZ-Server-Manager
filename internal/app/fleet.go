@@ -56,6 +56,7 @@ type Fleet struct {
 	mu      sync.Mutex
 	members []*Member // the primary first, then added servers in order
 	path    string    // servers.json in the primary's manager folder
+	unread  error     // it is there and could not be read: it is left alone
 }
 
 type fleetEntry struct {
@@ -75,13 +76,9 @@ func OpenFleet(primary *App) *Fleet {
 	f.members = []*Member{{ID: PrimaryID, Name: primary.Label(), Dir: primary.ServerDir, App: primary}}
 	primary.Server.PreStart = func() error { return f.beforeStart(primary) }
 
-	data, err := os.ReadFile(f.path)
-	if err != nil {
-		return f
-	}
 	var ff fleetFile
-	if err := json.Unmarshal(data, &ff); err != nil {
-		primary.Log.Printf("servers.json is unreadable (%v) — only this server is shown", err)
+	if f.unread = util.LoadJSON(f.path, &ff, primary.Log.Printf); f.unread != nil {
+		primary.Log.Printf("servers.json cannot be read (%v) — only this server is shown until the manager is started again", f.unread)
 		return f
 	}
 	seen := map[string]bool{PrimaryID: true}
@@ -234,6 +231,7 @@ func (f *Fleet) Add(dir, name string) (*App, error) {
 	f.members = append(f.members, m)
 	if err := f.saveLocked(); err != nil {
 		m.App.Detach()
+		m.App.CloseLog()
 		f.members = f.members[:len(f.members)-1]
 		return nil, err
 	}
@@ -375,6 +373,9 @@ func (f *Fleet) Move(id string, delta int) error {
 }
 
 func (f *Fleet) saveLocked() error {
+	if f.unread != nil { // the other servers in it would be lost
+		return fmt.Errorf("servers.json could not be read when the manager started (%w): start it again", f.unread)
+	}
 	ff := fleetFile{}
 	for _, m := range f.members {
 		e := fleetEntry{ID: m.ID, Name: m.Name}
@@ -387,11 +388,7 @@ func (f *Fleet) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := f.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, f.path)
+	return util.WriteFile(f.path, data, 0o644)
 }
 
 // Ports is what a server listens on: the game port and the three after it,
@@ -600,12 +597,12 @@ const ownerName = "owner.json"
 func ClaimOwner(managerDir, primaryManagerDir string, port int) {
 	data, _ := json.Marshal(ownerFile{PID: os.Getpid(), Port: port, Primary: primaryManagerDir,
 		At: time.Now().Format(time.RFC3339)})
-	_ = os.WriteFile(filepath.Join(managerDir, ownerName), data, 0o644)
+	_ = util.WriteFile(filepath.Join(managerDir, ownerName), data, 0o644)
 }
 
 // ReleaseOwner removes the mark when this manager stops running the server.
 func ReleaseOwner(managerDir string) {
-	data, err := os.ReadFile(filepath.Join(managerDir, ownerName))
+	data, err := util.ReadFile(filepath.Join(managerDir, ownerName))
 	if err != nil {
 		return
 	}
@@ -621,7 +618,7 @@ func ReleaseOwner(managerDir string) {
 // is gone (crash, reboot — the PID may even be reused) is ignored: the owner
 // must still answer on its port and list this folder.
 func OwnerOf(serverDir, self string) (string, bool) {
-	data, err := os.ReadFile(filepath.Join(serverDir, ".dayz-manager", ownerName))
+	data, err := util.ReadFile(filepath.Join(serverDir, ".dayz-manager", ownerName))
 	if err != nil {
 		return "", false
 	}

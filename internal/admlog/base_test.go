@@ -17,6 +17,13 @@ func TestBaseAction(t *testing.T) {
 		{`12:00:05 | Player "Eve" (id=E= pos=<4513.0, 10233.0, 235.0>) destroyed combination lock with Hacksaw`, "raid", "destroyed", "combination lock", ""},
 		{`12:00:06 | Player "Bob" (id=B= pos=<4512.3, 10234.5, 235.1>) has raised Flag_Chernarus on TerritoryFlag at <4512.1, 235.2, 10234.4>`, "build", "flag-up", "TerritoryFlag", "Flag_Chernarus"},
 		{`12:00:07 | Player "Bob" (id=B= pos=<4512.3, 10234.5, 235.1>)Player SurvivorM_Boris<5a2c1f80> Dug in UndergroundStash<3b1e0c40> at position <4512.0, 235.0, 10234.0>`, "stash", "dug-in", "UndergroundStash", ""},
+		{`12:00:08 | Player "Bob" (id=B= pos=<4512.3, 10234.5, 235.1>)Dismantled wall_base_down from Fence with Hammer`, "build", "dismantled", "Fence", "wall_base_down"},
+		{`12:00:09 | Player "Bob" (id=B= pos=<4512.3, 10234.5, 235.1>) repaired Watchtower with Hammer`, "build", "repaired", "Watchtower", ""},
+		{`12:00:10 | Player "Bob" (id=B= pos=<4512.3, 10234.5, 235.1>) folded Fence`, "build", "folded", "Fence", ""},
+		{`12:00:11 | Player "Bob" (id=B= pos=<4512.3, 10234.5, 235.1>) packed Medium Tent with Hands `, "build", "folded", "Medium Tent", ""},
+		{`12:00:12 | Player "Bob" (id=B= pos=<4512.3, 10234.5, 235.1>) built ShelterFabric with Hands `, "build", "placed", "ShelterFabric", "ShelterFabric"},
+		{`12:00:13 | Player "Bob" (id=B= pos=<4512.3, 10234.5, 235.1>)Player SurvivorM_Boris<5a2c1f80> Mounted BarbedWire on Fence`, "build", "wire-on", "Fence", ""},
+		{`12:00:14 | Player "Bob" (id=B= pos=<4512.3, 10234.5, 235.1>)Player SurvivorM_Boris<5a2c1f80> Unmounted BarbedWire from Fence`, "build", "wire-off", "Fence", ""},
 	}
 	for _, c := range cases {
 		ev, ok := ParseLine(c.line)

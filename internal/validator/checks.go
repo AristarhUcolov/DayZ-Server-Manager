@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	dztypes "dayzmanager/internal/types"
+	"dayzmanager/internal/util"
 )
 
 // ceFileTypes are the values DayZ accepts for <file type="…"> in
@@ -273,7 +274,7 @@ type spawnEntry struct {
 // eventSpawnEntries lists cfgeventspawns.xml's events with how many
 // positions each has.
 func eventSpawnEntries(path string) []spawnEntry {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -322,7 +323,7 @@ func modEventFiles(o Options) map[string]string {
 			if info, err := d.Info(); err != nil || info.Size() > 4<<20 {
 				return nil
 			}
-			data, err := os.ReadFile(p)
+			data, err := util.ReadFile(p)
 			if err != nil || !strings.Contains(string(data), "<events") {
 				return nil
 			}
@@ -386,7 +387,7 @@ func checkEventsFile(eventsPath string) []Issue {
 // event silently never spawns there. The 20000 ceiling clears every official
 // world (all ≤ 15360) with headroom, so this never fires on a stock mission.
 func checkEventSpawnBounds(spawnsPath string, worldSize float64) []Issue {
-	data, err := os.ReadFile(spawnsPath)
+	data, err := util.ReadFile(spawnsPath)
 	if err != nil {
 		return nil
 	}
@@ -428,7 +429,7 @@ func checkEventSpawnBounds(spawnsPath string, worldSize float64) []Issue {
 // for. Returns nothing if the file is absent or unreadable — a missing file is
 // not an error worth two reports.
 func eventSpawnNames(path string) []string {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -487,7 +488,7 @@ func checkSpawnable(missionDir string) []Issue {
 }
 
 func presetNames(path string) map[string]bool {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil
 	}

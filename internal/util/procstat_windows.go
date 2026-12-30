@@ -19,6 +19,7 @@ var (
 	procOpenProcess          = kernel32.NewProc("OpenProcess")
 	procCloseHandle          = kernel32.NewProc("CloseHandle")
 	procGetProcessTimes      = kernel32.NewProc("GetProcessTimes")
+	procGetSystemTimes       = kernel32.NewProc("GetSystemTimes")
 	psapi                    = syscall.NewLazyDLL("psapi.dll")
 	procGetProcessMemoryInfo = psapi.NewProc("GetProcessMemoryInfo")
 )
@@ -96,7 +97,9 @@ func ProcessStats(pid uint32) (cpuPercent float64, memBytes uint64, err error) {
 	cpuSamples[pid] = cpuSample{kernel: k, user: u, wall: now}
 	cpuSampleMu.Unlock()
 
-	if ok && now.After(prev.wall) {
+	// Less time used than before is another process that was given the number of
+	// one that has ended: there is nothing to compare with yet.
+	if ok && now.After(prev.wall) && k+u >= prev.kernel+prev.user {
 		// FILETIME is in 100-nanosecond intervals.
 		cpuNs := float64((k+u)-(prev.kernel+prev.user)) * 100.0
 		wallNs := float64(now.Sub(prev.wall).Nanoseconds())
@@ -106,4 +109,17 @@ func ProcessStats(pid uint32) (cpuPercent float64, memBytes uint64, err error) {
 		}
 	}
 	return cpuPercent, memBytes, nil
+}
+
+// processorTimes returns the time the computer's cores have been idle and all
+// of their time since it started, in units of its own.
+func processorTimes() (idle, total uint64, ok bool) {
+	var i, k, u syscall.Filetime
+	r, _, _ := procGetSystemTimes.Call(
+		uintptr(unsafe.Pointer(&i)), uintptr(unsafe.Pointer(&k)), uintptr(unsafe.Pointer(&u)))
+	if r == 0 {
+		return 0, 0, false
+	}
+	n := func(f syscall.Filetime) uint64 { return uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime) }
+	return n(i), n(k) + n(u), true // the kernel's time counts the idle time too
 }

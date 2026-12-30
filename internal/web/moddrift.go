@@ -111,9 +111,7 @@ func (h *handlers) collectModTypeNames(modName string) map[string]string {
 			}
 		}
 	}
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != "" {
-		dir = resolved
-	}
+	dir = mods.RealDir(dir)
 	names := map[string]string{} // lower -> original casing
 	const maxTypes = 5000
 	_ = filepath.Walk(dir, func(p string, info os.FileInfo, werr error) error {

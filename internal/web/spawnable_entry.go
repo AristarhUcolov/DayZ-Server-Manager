@@ -48,7 +48,7 @@ func (h *handlers) spawnableEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

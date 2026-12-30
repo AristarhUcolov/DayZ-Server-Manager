@@ -98,6 +98,7 @@ const Progress = {
 // everything else keeps the server's plain-text message. A 401 asking for a
 // login (session expired, password changed elsewhere) brings the login screen
 // back.
+const fillError = (msg, data) => msg.replace(/\{(\w+)\}/g, (m, k) => (k === 's' ? String(data.retryAfter ?? '') : data[k] == null ? m : String(data[k])));
 async function apiError(r) {
   const text = await r.text();
   let data = null;
@@ -113,7 +114,7 @@ async function apiError(r) {
   let msg = text;
   if (data && typeof data.error === 'string') {
     const k = data.error;
-    msg = (State.i18n[k] ? t(k) : (data.message || k)).replace('{s}', String(data.retryAfter ?? ''));
+    msg = fillError(State.i18n[k] ? t(k) : (data.message || k), data);
   }
   const err = new Error(msg || (r.status + ' ' + r.statusText));
   err.status = r.status;
@@ -153,15 +154,44 @@ const api = {
   del(p, b)    { return this.send(p, 'DELETE', b); },
 };
 
+// pollEvery asks again every ms milliseconds; only every half a minute while the
+// last answer is still on its way (over a slow connection the requests would
+// pile up and hold back a click) or the tab is hidden. clearInterval stops it.
+function pollEvery(ms, ask) {
+  let at = 0, asking = 0;
+  return setInterval(async () => {
+    if ((asking || document.hidden) && Date.now() - at < 30000) return;
+    const mine = asking = at = Date.now();
+    try { await ask(); } finally { if (asking === mine) asking = 0; }
+  }, ms);
+}
+
 // --------------------------------------------------------------------- i18n
 
+// uiLocale is what Intl writes dates and numbers in: the panel's language, in
+// the browser's own regional form of it where there is one (en-AU, de-AT,
+// pt-PT). "md" is the panel's code for Romanian as used in Moldova. English
+// chosen in a browser of another language keeps day before month and 24 hours,
+// and Arabic keeps the digits and the calendar of the game's files.
+function uiLocale() {
+  const lang = State.lang || 'en';
+  const fixed = { 'zh-tw': 'zh-Hant', zh: 'zh-Hans', ar: 'ar-u-ca-gregory-nu-latn' }[lang];
+  if (fixed) return fixed;
+  const code = lang === 'md' ? 'ro' : lang;
+  const own = (navigator.languages || []).find(l => l.toLowerCase().split('-')[0] === code);
+  return own || (code === 'en' ? 'en-GB' : code);
+}
+
+let _i18nAsked = 0;
 async function loadI18n(lang) {
+  const asked = ++_i18nAsked;
   const data = await api.get(`/api/i18n?lang=${encodeURIComponent(lang)}`);
+  if (asked !== _i18nAsked) return; // another language was picked meanwhile
   State.lang = data.locale;
   State.i18n = data.messages || {};
   State.help = data.help || {}; // hover-help travels with the bundle
   if (data.languages) State.languages = data.languages;
-  document.documentElement.lang = State.lang;
+  document.documentElement.lang = State.lang === 'md' ? 'ro' : State.lang;
   // Right-to-left languages (Arabic) mirror the whole layout.
   document.documentElement.dir = data.dir === 'rtl' ? 'rtl' : 'ltr';
   applyI18n();
@@ -191,13 +221,13 @@ const PLURAL_FORM_RE = /(=\d+|zero|one|two|few|many|other)\s*\{((?:[^{}]|\{\w+\}
 // fmtTime: a moment's clock time (chat lines).
 function fmtTime(ms) {
   if (!ms) return '';
-  try { return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+  try { return new Date(ms).toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
   catch { return ''; }
 }
 
 function fmtCount(n) {
   if (typeof n !== 'number') return String(n);
-  try { return n.toLocaleString(State.lang || undefined, { maximumFractionDigits: 2 }); } catch { return String(n); }
+  try { return n.toLocaleString(uiLocale(), { maximumFractionDigits: 2 }); } catch { return String(n); }
 }
 function tn(key, vars = {}) {
   let s = t(key).replace(PLURAL_RE, (m, name, body) => {
@@ -253,6 +283,9 @@ function applyI18n() {
   document.querySelectorAll('[data-i18n-aria]').forEach(el => {
     el.setAttribute('aria-label', t(el.dataset.i18nAria));
   });
+  // © 2026 — the year of the first release; later on up to the current one.
+  const year = new Date().getFullYear();
+  if (year > 2026) document.querySelectorAll('.copyright').forEach(el => { el.textContent = el.textContent.replace('2026', '2026–' + year); });
 }
 
 
@@ -410,11 +443,65 @@ async function withBusy(btn, fn) {
   // mistake once made "Uninstall mod" a silent no-op.
   if (!btn) return fn();
   if (btn.classList.contains('loading')) return;
+  const had = document.activeElement === btn;
   btn.classList.add('loading');
   btn.disabled = true;
   try { return await fn(); }
-  finally { btn.classList.remove('loading'); btn.disabled = false; }
+  finally {
+    btn.classList.remove('loading');
+    btn.disabled = false;
+    // A disabled button loses the keyboard focus: given back, unless something
+    // else — a dialog, a field to correct — has it now.
+    if (had && btn.isConnected && noFocus()) btn.focus({ preventScroll: true });
+  }
 }
+const noFocus = () => !document.activeElement || document.activeElement === document.body;
+
+// onEnter: Enter in one of these fields presses the button they belong to.
+function onEnter(btn, ...fields) {
+  for (const el of fields) {
+    el.onkeydown = (e) => {
+      if (e.key !== 'Enter' || e.isComposing || btn.disabled) return;
+      e.preventDefault();
+      btn.click();
+    };
+  }
+  return btn;
+}
+
+// What was pressed or chosen with the keyboard — a filter, a tab, a switch, a
+// day in a list — is often drawn anew with everything around it, and the focus
+// went to the top of the page with the old one. It goes to the new one instead.
+function keepFocus(el, kind) {
+  // The same one by its name; the numbers in it (how many match) may change.
+  const name = (x) => (x.getAttribute('aria-label') || x.textContent).replace(/\d+/g, '');
+  const label = name(el);
+  const same = (host) => [...host.querySelectorAll(kind)].filter(x => name(x) === label);
+  const places = [];
+  for (let p = el.parentElement; p; p = p.parentElement) places.push([p, same(p).indexOf(el)]);
+  const until = Date.now() + 3000;
+  // Until the reader has moved on: a page may be drawn twice, the second time
+  // with what the server answered.
+  const look = () => {
+    if (el.isConnected ? document.activeElement !== el && !el.disabled : !noFocus()) return;
+    if (!el.isConnected) {
+      const [host, n] = places.find(([p]) => p.isConnected);
+      const again = same(host)[n];
+      if (again) { el = again; el.focus({ preventScroll: true }); }
+    }
+    if (Date.now() < until) setTimeout(look, 100);
+  };
+  setTimeout(look);
+}
+document.addEventListener('click', (e) => {
+  const kind = 'button[aria-pressed], button[aria-checked], [role=tab]';
+  const btn = e.detail === 0 && e.target.closest && e.target.closest(kind); // 0: not a mouse
+  if (btn) keepFocus(btn, kind);
+}, true);
+document.addEventListener('change', (e) => {
+  const kind = 'select[aria-label], input[type=checkbox][aria-label]';
+  if (e.target.matches && e.target.matches(kind)) keepFocus(e.target, kind);
+}, true);
 
 // --------------------------------------------------------------------- router
 
@@ -446,17 +533,24 @@ function routeFromHash() {
   return Views[raw] ? raw : 'dashboard';
 }
 
-// _navSeq tags each navigation. If a newer navigate starts while an older one
-// is still awaiting its (async) view, the older one bails out on resume instead
-// of appending its content/footer into the new page — which is what produced
-// duplicate "Support" cards when switching sections quickly.
+// _navSeq tags each navigation, so a page can tell that a newer one has started
+// while it was waiting for its data (and stop its timers). Whatever a page that
+// was left still draws lands in its own container, see navigate.
 let _navSeq = 0;
 
 // _route is the full route being shown, sub-tab included ('settings/access').
 // The sidebar only marks the base section, so it can't answer this itself.
 let _route = 'dashboard';
 
-async function navigate(name) {
+// freshConfig reads the settings again: another browser, a config profile or
+// the panel itself may have changed them since this tab was opened.
+let _configAt = 0;
+async function freshConfig() {
+  if (!State.config || Date.now() - _configAt < 1500) return;
+  try { State.config = await api.get('/api/config', { timeout: 8000 }); _configAt = Date.now(); } catch {}
+}
+
+async function navigate(name, opts) {
   // Unsaved edits on the page being left: ask first.
   const cur = document.getElementById('view');
   if (cur && typeof cur._isDirty === 'function' && cur._isDirty()) {
@@ -467,6 +561,9 @@ async function navigate(name) {
     cur._isDirty = null;
   }
   const myNav = ++_navSeq;
+  // The page that is open, drawn again (after an action, a language change):
+  // it stays where the reader left it. Another page starts at its top.
+  const keepY = _route === (Views[name] ? name : 'dashboard') && !(opts && opts.top) ? window.scrollY : 0;
   _route = Views[name] ? name : 'dashboard';
   setActiveRoute(name);
   // The Guide and Sponsors pages end with their own support call — no second
@@ -477,19 +574,35 @@ async function navigate(name) {
   // route already updated and becomes a no-op (avoids a double render).
   if (routeFromHash() !== name) location.hash = name;
   const view = Views[name] || Views.dashboard;
-  const root = document.getElementById('view');
-  if (root._teardown) { try { root._teardown(); } catch {} root._teardown = null; }
-  root._save = null; // stale Ctrl+S handlers must not survive navigation
-  // Same for the unsaved-changes hooks Refresh consults; a page that never sets
-  // them would otherwise inherit the previous page's prompt.
-  root._isDirty = null;
-  root._beforeRefresh = null;
-  root.innerHTML = '';
-  window.scrollTo(0, 0); // a new section always starts at the top
+  const old = document.getElementById('view');
+  const leave = (el) => { if (el._teardown) { try { el._teardown(); } catch {} el._teardown = null; } };
+  leave(old);
+  // Every page gets a container of its own. A page that is still waiting for
+  // its data when another one opens (a second click, a language change) goes on
+  // drawing into the old container: it used to end up below or inside the new
+  // page, and its Ctrl+S and clean-up hooks replaced the new page's.
+  const root = old.cloneNode(false);
+  // (Kept at its height while it is empty, or the window would jump up.)
+  clearTimeout(old._heightTimer);
+  root.style.minHeight = keepY ? old.offsetHeight + 'px' : '';
+  old.replaceWith(root);
+  if (!keepY) window.scrollTo(0, 0);
+  // A page that waits for its data says so; hidden by the first thing it draws.
+  setTimeout(() => {
+    if (myNav === _navSeq && root.isConnected && !root.childElementCount) {
+      root.append(h('div', { class: 'page-loading', role: 'status' }, [h('span', { class: 'page-loading-ico', 'aria-hidden': 'true' }), h('span', { text: t('msg.loading') })]));
+    }
+  }, 400);
   try {
+    await freshConfig();
+    if (myNav !== _navSeq) return;
     await view(root);
-    if (myNav !== _navSeq) return; // superseded by a newer navigation
+    if (myNav !== _navSeq) { leave(root); return; } // superseded by a newer navigation
     applyI18n();
+    if (keepY) {
+      window.scrollTo(0, keepY);
+      root._heightTimer = setTimeout(() => { root.style.minHeight = ''; }, 1200);
+    }
   } catch (err) {
     if (myNav !== _navSeq) return;
     handleErr(err);
@@ -514,7 +627,7 @@ function renderSupportFooter() {
 
 document.addEventListener('click', e => {
   const a = e.target.closest('.nav a');
-  if (a && a.dataset.route) { e.preventDefault(); navigate(a.dataset.route); }
+  if (a && a.dataset.route) { e.preventDefault(); navigate(a.dataset.route, { top: true }); }
 });
 
 // Closing or reloading the tab with unsaved edits: the browser asks.
@@ -597,16 +710,24 @@ const h = (tag, attrs = {}, children = []) => {
   return el;
 };
 
+// decimals writes a number with d digits after the separator of the panel's
+// language: 58,7 in Russian, 58.7 in English.
+function decimals(n, d) {
+  try { return Number(n).toLocaleString(uiLocale(), { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false }); }
+  catch { return Number(n).toFixed(d); }
+}
+// Sizes use the units the texts of the language use.
+const BYTE_UNITS = {
+  ru: ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'],
+  fr: ['o', 'Ko', 'Mo', 'Go', 'To'],
+  ar: ['بايت', 'كيلوبايت', 'ميغابايت', 'غيغابايت', 'تيرابايت'],
+};
 function bytes(n) {
   if (n == null) return '';
-  const u = ['B','KB','MB','GB','TB'];
+  const u = BYTE_UNITS[State.lang] || ['B', 'KB', 'MB', 'GB', 'TB'];
   let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return `${n.toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
-}
-
-function runningBanner() {
-  return h('div', { class: 'warning-bar', i18n: 'guard.serverRunning' });
+  return decimals(n, i === 0 ? 0 : 1) + '\u00a0' + u[i];
 }
 
 // adminLogWarning returns a warning bar for ADM-backed pages (players, live map,
@@ -699,6 +820,31 @@ const CM = {
 
 // --------------------------------------------------------------------- status
 
+// The clock of the server's computer, from the last answer about its state: how
+// far the browser's is behind it, and the time zone in minutes east of UTC.
+function noteServerClock(s) {
+  if (Number.isFinite(s.serverTime)) State.clockSkew = s.serverTime - Date.now();
+  if (Number.isFinite(s.serverZone)) State.serverZone = s.serverZone;
+}
+
+// serverNow is a Date whose day and hours are those on the server's computer.
+// Schedules and the game's "SystemTime" go by them, and the browser may be in
+// another time zone.
+function serverNow() {
+  const now = new Date(Date.now() + (State.clockSkew || 0));
+  if (!Number.isFinite(State.serverZone)) return now;
+  return new Date(now.getTime() + (State.serverZone + now.getTimezoneOffset()) * 60000);
+}
+
+// serverClockNote says, beside times that go by the server's clock, what time it
+// is there; null when it is the same time here.
+function serverClockNote() {
+  const there = serverNow();
+  if (Math.abs(there - Date.now()) < 10 * 60000) return null;
+  const now = there.toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' });
+  return h('p', { class: 'hint clock-note' }, [h('span', { class: 'ico-in', html: svgIcon('i-clock', 14) }), h('span', { text: t('clock.server').replace('{t}', now) })]);
+}
+
 let _statusFails = 0;
 async function refreshStatus() {
   const chip = document.getElementById('server-indicator');
@@ -707,8 +853,8 @@ async function refreshStatus() {
     const s = await api.get('/api/server/status', { timeout: 10000 });
     State.serverStatus = s;
     _statusFails = 0;
-    if (Number.isFinite(s.serverTime)) State.clockSkew = s.serverTime - Date.now();
-    chip.classList.remove('offline');
+    noteServerClock(s);
+    chip.classList.remove('offline', 'unknown');
     chip.removeAttribute('title');
     // "Starting…" until the server answers the Steam query (mission loaded).
     const loading = s.running && !s.stopping && !!s.loading;
@@ -717,13 +863,16 @@ async function refreshStatus() {
     chip.classList.toggle('stopped', !s.running);
     txt.dataset.i18n = s.stopping ? 'status.stopping' : (loading ? 'status.loading' : (s.running ? 'status.running' : 'status.stopped'));
     txt.textContent = t(txt.dataset.i18n);
+    renderPendingBar();
+    updateProfileChip();
+    updateReportsBadge();
   } catch (err) {
     // After a few consecutive failures the manager itself is unreachable —
     // show that instead of freezing on the last known Running/Stopped forever.
     if (err && err.status === 401) return; // the login screen is taking over
     if (++_statusFails >= 3 && chip) {
       chip.classList.remove('running', 'stopped');
-      chip.classList.add('offline');
+      chip.classList.add('offline'); chip.classList.remove('unknown');
       txt.dataset.i18n = 'status.offline';
       txt.textContent = t('status.offline');
       // The usual reason on a phone: the LAN address only works at home.
@@ -909,16 +1058,16 @@ async function ensureFirstRunDone() {
       const list = (r && r.missions) || [];
       if (list.length === 0) return;
       missionsHost.classList.remove('hidden');
-      missionsHost.append(h('div', { class: 'missions-title',
-        text: t('firstRun.missions.title') || 'Missions detected in server dir:' }));
+      missionsHost.append(h('div', { class: 'missions-title', i18n: 'firstRun.missions.title' }));
       const ul = h('ul', { class: 'missions-list' });
       for (const m of list) {
         ul.append(h('li', { class: m.active ? 'active' : '' }, [
           h('span', { text: m.name }),
-          m.active ? h('span', { class: 'badge ok', text: t('missions.active') || 'active' }) : null,
+          m.active ? h('span', { class: 'badge ok', i18n: 'missions.active' }) : null,
         ]));
       }
       missionsHost.append(ul);
+      applyI18n();
     } catch {}
   }
   refreshMissionsPreview();
@@ -938,16 +1087,17 @@ async function ensureFirstRunDone() {
   frSyncLogin();
 
   // No DayZ server in this folder: the next step installs one (Server updates).
-  let frNoServer = false;
+  let frNoServer = false, frDir = '';
+  const frDrawNoServer = () => {
+    const box = document.getElementById('fr-noserver');
+    if (!box || !frNoServer) return;
+    box.replaceChildren(h('b', { text: t('srvupd.fr.title') }), h('span', { text: ' ' + t('srvupd.fr.hint').replace('{dir}', frDir) }));
+    box.classList.remove('hidden');
+  };
   try {
     const su = await api.get('/api/serverupdate/status');
-    frNoServer = !su.exe;
-    const box = document.getElementById('fr-noserver');
-    if (box && frNoServer) {
-      box.replaceChildren(h('b', { i18n: 'srvupd.fr.title' }), h('span', { text: ' ' + t('srvupd.fr.hint').replace('{dir}', su.dir) }));
-      box.classList.remove('hidden');
-      applyI18n();
-    }
+    frNoServer = !su.exe; frDir = su.dir;
+    frDrawNoServer();
   } catch {}
 
   document.getElementById('fr-finish').onclick = (e) => withBusy(e.currentTarget, async () => {
@@ -983,6 +1133,7 @@ async function ensureFirstRunDone() {
   document.getElementById('fr-lang').addEventListener('change', async e => {
     localStorage.setItem('lang', e.target.value); // reload mid-wizard keeps the picked language
     await loadI18n(e.target.value);
+    frDrawNoServer();
   });
 }
 
@@ -1062,16 +1213,21 @@ function managerNotices() {
       card.querySelector('.mgr-notice-head').append(close('exit', card));
       host.append(card);
     }
-    if (d.sleep) {
+    if (d.sleeps && d.sleeps.length) {
       const card = h('div', { class: 'card mgr-notice is-sleep' });
-      card.append(
+      const [last, ...before] = d.sleeps.slice().reverse(); // the newest first
+      card.append(...[
         h('div', { class: 'mgr-notice-head' }, [
           h('span', { class: 'mgr-notice-icon', html: svgIcon('i-clock', 18) }),
           h('b', { i18n: 'mgr.sleep.title' }), h('span', { class: 'grow' }),
         ]),
-        h('p', { text: t('mgr.sleep.text').replace('{from}', fmtWhen(d.sleep.from)).replace('{to}', fmtWhen(d.sleep.to)) }),
-        h('div', { class: 'actions' }, [awakeBtn()]),
-      );
+        h('p', { text: tn('mgr.sleep.text', { from: fmtWhen(last.from), to: fmtWhen(last.to) }) }),
+        before.length ? h('ul', { class: 'mgr-notice-tips' }, before.map(s => h('li', {
+          text: fmtWhen(s.from) + ' – ' + fmtWhen(s.to) + ' · ' + fmtMinutes((new Date(s.to) - new Date(s.from)) / 60000) }))) : null,
+        // The lid or a button: the manager's own setting would not have helped.
+        d.sleeps.some(s => s.lid) ? h('p', { i18n: 'mgr.sleep.lid' }) : null,
+        d.sleeps.some(s => !s.lid) ? h('div', { class: 'actions' }, [awakeBtn()]) : null,
+      ].filter(Boolean));
       card.querySelector('.mgr-notice-head').append(close('sleep', card));
       host.append(card);
     }
@@ -1097,11 +1253,13 @@ Views.dashboard = async (root) => {
   // 1s local tick for the restart countdown between 5s metric polls.
   timers.cd = setInterval(() => document.querySelectorAll('.restart-countdown').forEach(updateRestartCountdown), 1000);
   await refreshStatus();
-  // Start/Stop/Restart live in the Server card below — no duplicate set in the
-  // header (was confusing to have two).
-  root.append(pageHeader('nav.dashboard', 'dashboard.subtitle'));
+  // The head: the server's land and state, its buttons and main figures.
+  const hero = heroCard();
+  root.append(hero.el);
   root.append(managerNotices());
   root.append(serverUpdateNotice());
+  root.append(seasonNotice());
+  root.append(newDayzNotice());
   // Open to the internet without a login: the most dangerous setting there is.
   if (State.config && State.config.exposure === 'internet' && !(State.info && State.info.auth && State.info.auth.enabled)) {
     root.append(h('div', { class: 'warning-bar' }, [
@@ -1140,14 +1298,24 @@ Views.dashboard = async (root) => {
   const cpuHist = [];
   const memHist = [];
   const pushHist = (buf, v) => { buf.push(v); if (buf.length > 60) buf.shift(); };
+  // The panel keeps a sample every 30 s: the two small charts open already
+  // filled with the last five minutes instead of starting from nothing.
+  const seeded = api.get('/api/metrics/history?seconds=330').then((d) => {
+    const all = d.samples || [];
+    const run = all.slice(all.map(x => x.running && x.mem > 0).lastIndexOf(false) + 1);
+    const per = Math.max(1, Math.round((d.stepSeconds || 30) / 5));
+    run.forEach((x, k) => {
+      const next = run[k + 1] || x;
+      for (let i = 0; i < per; i++) {
+        pushHist(cpuHist, x.cpu + (next.cpu - x.cpu) * i / per);
+        pushHist(memHist, x.mem + (next.mem - x.mem) * i / per);
+      }
+    });
+  }).catch(() => {});
 
   const render = (m) => {
     metricsHost.innerHTML = '';
-    const s = {
-      running: m.running, pid: m.pid, port: m.port,
-      // Localized ("2 h 5 min", "2 ч 5 мин"); a stopped server has no uptime.
-      uptime: m.running ? fmtAge(m.uptimeSec) : '',
-    };
+    const s = { running: m.running, pid: m.pid, port: m.port };
     // No count yet (the first mods walk is still running): '—', not a false 0.
     const mods = m.mods || null;
     const disk = m.diskFreeBytes != null ? bytes(m.diskFreeBytes) : '—';
@@ -1157,7 +1325,7 @@ Views.dashboard = async (root) => {
     const rconDown = !!(s.running && m.rconError);
     // Without RCon the Steam query still knows how many players are on.
     const q = m.query || null;
-    const qPlayers = rconDown && q && q.ok && q.info ? q.info.players : null;
+    const qPlayers = (rconDown || m.playerCount == null) && q && q.ok && q.info ? q.info.players : null;
     // Who would a Stop / Restart throw out? RCon's count, else the query's.
     const online = qPlayers != null ? qPlayers : (Number.isFinite(players) ? players : 0);
     const recent = Array.isArray(m.recentAdm) ? m.recentAdm : [];
@@ -1166,11 +1334,14 @@ Views.dashboard = async (root) => {
       pushHist(cpuHist, proc.cpuPercent || 0);
       pushHist(memHist, proc.memBytes || 0);
     }
-    if (Number.isFinite(m.serverTime)) State.clockSkew = m.serverTime - Date.now();
+    noteServerClock(m);
     const nextRestart = nextRestartNode(m);
 
-    if (m.adopted && s.running) {
-      metricsHost.append(h('div', { class: 'info-bar', text: t('dashboard.adopted').replace('{pid}', s.pid) }));
+    if (State.serverStatus.reports) {
+      metricsHost.append(h('div', { class: 'info-bar bar-action' }, [
+        h('span', { class: 'bar-text', text: tn('reports.badge', { n: State.serverStatus.reports }) }),
+        h('button', { i18n: 'reports.open', onclick: openReports }),
+      ]));
     }
     if (State.serverStatus.loopPaused) {
       metricsHost.append(h('div', { class: 'warning-bar bar-action' }, [
@@ -1217,34 +1388,37 @@ Views.dashboard = async (root) => {
         onclick: (e) => withBusy(e.currentTarget, async () => { try { await api.post('/api/server/start'); await navigate('dashboard'); } catch (err) { handleErr(err); } }) }));
     }
 
+    const slots = (m.scene && m.scene.slots) || (q && q.info && q.info.maxPlayers) || 0;
+    const of = slots ? h('small', { text: '/ ' + slots }) : null;
+    hero.update(m, {
+      badge: stateBadge,
+      actions: serverActions,
+      players: qPlayers != null
+        ? h('span', { title: t('dashboard.playersViaQuery') }, [h('b', { text: String(qPlayers) }), ' ', of,
+            rconDown ? h('small', { class: 'rcon-down', i18n: m.rconConfigured === false ? 'chat.needRcon.badge' : 'dashboard.rconDown' }) : null])
+        : rconDown
+        ? h('small', { class: 'rcon-down', title: m.rconError, i18n: m.rconConfigured === false ? 'chat.needRcon.badge' : 'dashboard.rconDown' })
+        : h('span', {}, [h('b', { text: String(players) }), ' ', of]),
+      // Server FPS from the RPT log (logAverageFps + -dologs).
+      fps: m.serverFps != null
+        ? h('span', { class: 'fps-val ' + (m.serverFps >= 20 ? 'ok' : m.serverFps >= 10 ? 'warn' : 'bad'), text: decimals(m.serverFps, m.serverFps % 1 ? 1 : 0) })
+        : h('button', { class: 'fps-none link-btn', type: 'button', text: '—', title: t('status.serverFps.off'),
+            'aria-label': t('status.serverFps.off'), onclick: () => focusTarget('server', '[data-key="logAverageFps"]') }),
+      restart: nextRestart,
+    });
+
     metricsHost.append(
       h('div', { class: 'grid-3 dash-grid' }, [
         h('div', { class: 'card dash-server' }, [
-          h('div', { class: 'card-head' }, [cardTitle('i-server', 'nav.server'), stateBadge]),
+          cardTitle('i-server', 'nav.server'),
           h('div', { class: 'kv' }, [
             h('div', { class: 'k', i18n: 'status.pid' }),
             h('div', { text: s.pid || '—' }),
-            h('div', { class: 'k', i18n: 'status.uptime' }),
-            h('div', { text: s.uptime || '—' }),
             h('div', { class: 'k', i18n: 'status.port' }),
             h('div', { text: s.port }),
-            h('div', { class: 'k', i18n: 'status.players' }),
-            qPlayers != null
-              ? h('div', { title: t('dashboard.playersViaQuery') }, [
-                  h('span', { text: `${qPlayers} / ${q.info.maxPlayers} ` }),
-                  h('span', { class: 'rcon-down', i18n: m.rconConfigured === false ? 'chat.needRcon.badge' : 'dashboard.rconDown' }),
-                ])
-              : rconDown
-              ? h('div', { class: 'rcon-down', title: m.rconError },
-                  [h('span', { i18n: m.rconConfigured === false ? 'chat.needRcon.badge' : 'dashboard.rconDown' })])
-              : h('div', { text: String(players) }),
-            // Server FPS from the RPT log (logAverageFps + -dologs).
-            ...(s.running ? [
-              h('div', { class: 'k', i18n: 'status.serverFps' }),
-              m.serverFps != null
-                ? h('div', { class: 'fps-val ' + (m.serverFps >= 20 ? 'ok' : m.serverFps >= 10 ? 'warn' : 'bad'), text: String(m.serverFps) })
-                : h('div', {}, h('button', { class: 'fps-none link-btn', type: 'button', text: '—', title: t('status.serverFps.off'),
-                    'aria-label': t('status.serverFps.off'), onclick: () => focusTarget('server', '[data-key="logAverageFps"]') })),
+            ...(q && q.info && q.info.version ? [
+              h('div', { class: 'k', i18n: 'hero.version' }),
+              h('div', { text: q.info.version }),
             ] : []),
             ...(s.running && !m.stopping ? [
               h('div', { class: 'k', i18n: 'dashboard.browser', title: t('dashboard.browser.hint') }),
@@ -1257,13 +1431,12 @@ ${q.info.map} · ${q.info.version || ''}` : '' },
                 : h('div', { class: 'browser-bad', title: (q && q.error) || '',
                     text: t('dashboard.browser.noAnswer').replace('{port}', (q && q.port) || 27016) }),
             ] : []),
-            ...(nextRestart ? [
-              h('div', { class: 'k', i18n: 'status.nextRestart' }),
-              nextRestart,
-            ] : []),
           ]),
-          serverActions,
-        ]),
+          m.adopted && s.running ? h('p', { class: 'hint', text: t('dashboard.adopted').replace('{pid}', s.pid) }) : null,
+          h('div', { class: 'actions' }, [
+            h('button', { class: 'secondary', i18n: 'hero.settings', onclick: () => navigate('server') }),
+          ]),
+        ].filter(Boolean)),
         h('div', { class: 'card' }, [
           cardTitle('i-mods', 'dashboard.mods'),
           h('div', { class: 'kv' }, [
@@ -1286,7 +1459,7 @@ ${q.info.map} · ${q.info.version || ''}` : '' },
           ]),
           s.running ? h('div', { class: 'res-row' }, [
             h('div', {}, [
-              h('div', { class: 'metric-num', text: proc ? (Math.round(proc.cpuPercent * 10) / 10).toFixed(1) + ' %' : '—' }),
+              h('div', { class: 'metric-num', text: proc ? decimals(proc.cpuPercent, 1) + ' %' : '—' }),
               h('div', { class: 'metric-sub', i18n: 'dashboard.process.cpu' }),
             ]),
             sparkline(cpuHist, 100),
@@ -1340,7 +1513,7 @@ ${q.info.map} · ${q.info.version || ''}` : '' },
   const tick = async () => {
     if (timers.stopped) return;
     try {
-      const m = await api.get('/api/dashboard/metrics');
+      const [m] = await Promise.all([api.get('/api/dashboard/metrics'), seeded]);
       if (!timers.stopped) render(m);
     } catch {}
   };
@@ -1383,7 +1556,7 @@ ${q.info.map} · ${q.info.version || ''}` : '' },
         return;
       }
       perfHost.append(
-        perfChart(samples, { label: t('dashboard.process.cpu'), val: x => x.running ? x.cpu : null, fmt: v => v.toFixed(1) + '%' }),
+        perfChart(samples, { label: t('dashboard.process.cpu'), val: x => x.running ? x.cpu : null, fmt: v => decimals(v, 1) + '%' }),
         perfChart(samples, { label: t('dashboard.process.mem'), val: x => x.running ? x.mem : null, fmt: v => bytes(v) }),
         perfChart(samples, { label: t('perf.players'), val: x => x.players, fmt: v => String(Math.round(v)) }),
       );
@@ -1392,8 +1565,8 @@ ${q.info.map} · ${q.info.version || ''}` : '' },
   renderRangeButtons();
   loadPerf();
   timers.perf = setInterval(loadPerf, 60000);
-  timers.tick = setInterval(tick, 5000);
-  if (fleetCard && !timers.stopped) timers.fleet = setInterval(fleetCard.refresh, 10000);
+  timers.tick = pollEvery(5000, tick);
+  if (fleetCard && !timers.stopped) timers.fleet = pollEvery(10000, fleetCard.refresh);
   await tick();
   // After tick() so State.serverStatus is fresh; the card renders only when
   // the server is down and something was actually recognised.
@@ -1409,17 +1582,25 @@ function nextRestartNode(m) {
   const c = State.config || {};
   const configured = (Array.isArray(c.scheduledRestarts) && c.scheduledRestarts.length > 0) ||
     (!!c.autoRestartEnabled && (c.autoRestartSeconds || 0) > 0) ||
-    (Array.isArray(c.scheduledProfiles) && c.scheduledProfiles.some(p => p.enabled));
+    (Array.isArray(c.scheduledProfiles) && c.scheduledProfiles.some(p => p.enabled)) ||
+    (Array.isArray(c.scheduledWipes) && c.scheduledWipes.some(w => w.enabled));
   const plan = m.nextRestart || null;
   if (!plan && !configured) return null;
   if (!m.running) return h('div', { text: t('status.notRunning') || '—' });
   if (!plan) return h('div', { text: '—' });
+  const tags = [h('span', { class: 'badge mute', text: restartReason(plan.reason) })];
+  if (plan.wipe) tags.push(h('span', { class: 'badge err', i18n: 'restart.withWipe', title: t('wipe.mode.' + plan.wipe) }));
+  if (plan.waitingEmpty) {
+    // It can wait for hours. No countdown, which would stand at zero; the bar at
+    // the top of the page comes with the countdown only.
+    return h('div', { class: 'restart-next' }, [h('span', { class: 'badge warn', i18n: 'restart.waitingEmpty' }), ...tags,
+      h('button', { type: 'button', class: 'secondary small', i18n: 'restart.order', onclick: () => openRestartOrder() })]);
+  }
   const span = h('span', { class: 'restart-countdown mono', 'data-at': String(plan.at) });
   updateRestartCountdown(span);
-  const tags = [h('span', { class: 'badge mute', i18n: 'restart.reason.' + plan.reason })];
+  if (plan.postponed) tags.push(h('span', { class: 'badge info', i18n: 'restart.postponed' }));
   if (plan.kicking) tags.push(h('span', { class: 'badge err', i18n: 'restart.kicking' }));
   else if (plan.active) tags.push(h('span', { class: 'badge warn', i18n: 'restart.active' }));
-  if (plan.waitingEmpty) tags.push(h('span', { class: 'badge', i18n: 'restart.waitingEmpty' }));
   return h('div', { class: 'restart-next' }, [span, ...tags]);
 }
 
@@ -1433,7 +1614,7 @@ function updateRestartCountdown(el) {
   const pad = (n) => String(n).padStart(2, '0');
   const hrs = Math.floor(sec / 3600), mins = Math.floor((sec % 3600) / 60), secs = sec % 60;
   // The wall-clock moment, in the viewer's own timezone (same instant).
-  const when = new Date(at - (State.clockSkew || 0)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const when = new Date(at - (State.clockSkew || 0)).toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' });
   el.textContent = `${pad(hrs)}:${pad(mins)}:${pad(secs)} · ${when}`;
 }
 
@@ -1485,24 +1666,25 @@ function openCommandPalette() {
   const items = [
     ...[...document.querySelectorAll('.nav a[data-route]')].map(a => ({
       kind: 'route', label: a.textContent.trim(), route: a.dataset.route,
+      ico: ((a.querySelector('use') || { getAttribute: () => '' }).getAttribute('href') || '#i-chevron').slice(1),
     })),
-    { kind: 'action', label: (t('action.start') || 'Start server'),
+    { kind: 'action', ico: 'i-play', label: (t('action.start') || 'Start server'),
       run: async () => { try { await api.post('/api/server/start'); toast(t('msg.starting'), 'ok'); refreshStatus(); } catch (e) { handleErr(e); } } },
-    { kind: 'action', label: (t('action.stop') || 'Stop server'),
+    { kind: 'action', ico: 'i-power', label: (t('action.stop') || 'Stop server'),
       run: async () => {
         if (!(await confirmModal(t('servers.confirmStop').replace('{name}', (Srv.current() || {}).name || 'DayZ'), { danger: true, okText: t('action.stop') }))) return;
         try { await api.post('/api/server/stop'); toast(t('msg.stopping'), 'ok'); refreshStatus(); } catch (e) { handleErr(e); }
       } },
-    { kind: 'action', label: (t('action.restart') || 'Restart server'),
+    { kind: 'action', ico: 'i-refresh', label: (t('action.restart') || 'Restart server'),
       run: async () => {
         if (!(await confirmModal(t('servers.confirmRestart').replace('{name}', (Srv.current() || {}).name || 'DayZ'), { okText: t('action.restart') }))) return;
         try { await api.post('/api/server/restart'); toast(t('msg.restarting'), 'ok'); refreshStatus(); } catch (e) { handleErr(e); }
       } },
-    { kind: 'action', label: (t('action.theme.toggle') || 'Toggle theme'),
+    { kind: 'action', ico: 'i-moon', label: (t('action.theme.toggle') || 'Toggle theme'),
       run: () => { const cur = (localStorage.getItem('theme') || 'dark'); setTheme(cur === 'dark' ? 'light' : 'dark'); } },
     // Multi-server: jump to another server of the panel.
     ...(Srv.list.length > 1 ? Srv.list.filter(s => s.id !== Srv.id && !s.error).map(s => ({
-      kind: 'action', label: t('servers.switch') + ': ' + s.name, run: () => Srv.switchTo(s.id),
+      kind: 'action', ico: 'i-servers', label: t('servers.switch') + ': ' + s.name, run: () => Srv.switchTo(s.id),
     })) : []),
   ];
 
@@ -1549,7 +1731,7 @@ function openCommandPalette() {
     }
     filtered.forEach((it, i) => {
       const row = h('div', { class: 'cmdp-row' + (i === selected ? ' active' : '') }, [
-        h('span', { class: 'cmdp-kind ' + it.kind, text: it.kind === 'route' ? '→' : '⚡' }),
+        h('span', { class: 'cmdp-kind ' + it.kind, 'aria-hidden': 'true', html: svgIcon(it.ico || 'i-bolt', 16) }),
         h('span', { class: 'cmdp-label', text: it.label }),
       ]);
       row.onclick = () => { selected = i; trigger(); };
@@ -1568,8 +1750,8 @@ function openCommandPalette() {
     // name ("AKM") leads somewhere instead of "No matches".
     if (q.length >= 2) {
       filtered.push(
-        { kind: 'action', label: tn('cmdp.searchConfigs', { q }), run: () => { _lastSearch = q; return navigate('search'); } },
-        { kind: 'action', label: tn('cmdp.whereLoot', { q }), run: () => { _lastLoot = q; return navigate('lootwhere'); } },
+        { kind: 'action', ico: 'i-search', label: tn('cmdp.searchConfigs', { q }), run: () => { _lastSearch = q; return navigate('search'); } },
+        { kind: 'action', ico: 'i-lootwhere', label: tn('cmdp.whereLoot', { q }), run: () => { _lastLoot = q; return navigate('lootwhere'); } },
       );
     }
     selected = 0;
@@ -1668,8 +1850,9 @@ function openModal({ title, onClose, wide, cls, isDirty } = {}) {
   return { body, close };
 }
 
-// confirmModal replaces the native confirm() with a styled modal. Resolves to
-// true only when the confirm button is pressed; Esc / backdrop / Cancel → false.
+// confirmModal replaces the native confirm() with a styled modal. message is a
+// text or a node. Resolves to true only when the confirm button is pressed;
+// Esc / backdrop / Cancel → false.
 function confirmModal(message, opts = {}) {
   return new Promise((resolve) => {
     let result = false;
@@ -1679,7 +1862,7 @@ function confirmModal(message, opts = {}) {
       text: opts.okText || t('action.confirm'), onclick: () => done(true) });
     const cancelBtn = h('button', { i18n: 'action.cancel', onclick: () => done(false) });
     m.body.append(
-      h('p', { text: message, style: { marginBottom: '4px' } }),
+      message instanceof Node ? message : h('p', { text: message, style: { marginBottom: '4px' } }),
       h('div', { class: 'actions' }, [okBtn, cancelBtn]),
     );
     // Destructive confirms default-focus Cancel so a stray Enter can't destroy
@@ -1748,14 +1931,18 @@ function perfChart(samples, opts) {
   const X = ts => PAD_L + (W - PAD_L - PAD_R) * (ts - t0) / Math.max(1, t1 - t0);
   const Y = v => PAD_T + (H - PAD_T - PAD_B) * (1 - (v - min) / (max - min));
 
-  // Build path segments, breaking at nulls.
+  // Build path segments, breaking at nulls — and where nothing was measured:
+  // the panel was closed, and a line across that time would be invented.
+  const steps = samples.slice(1).map((x, i) => x.t - samples[i].t).sort((a, b) => a - b);
+  const gap = 4 * Math.max(steps[Math.floor(steps.length / 2)] || 0, 1);
   let line = '', area = '', segStart = null;
   for (let i = 0; i < samples.length; i++) {
     const v = vals[i];
-    if (v == null) {
-      if (segStart != null) { area += ` L ${X(samples[i - 1].t).toFixed(1)} ${Y(min).toFixed(1)} Z`; segStart = null; }
-      continue;
+    if (segStart != null && (v == null || samples[i].t - samples[i - 1].t > gap)) {
+      area += ` L ${X(samples[i - 1].t).toFixed(1)} ${Y(min).toFixed(1)} Z`;
+      segStart = null;
     }
+    if (v == null) continue;
     const x = X(samples[i].t).toFixed(1), y = Y(v).toFixed(1);
     if (segStart == null) {
       line += ` M ${x} ${y}`;
@@ -1842,8 +2029,14 @@ function killSourceLabel(src) {
   if (/^(Zmb|Infected)/i.test(s)) return t('kill.src.infected');
   if (/^Animal/i.test(s)) return t('kill.src.animal');
   if (/^Fall/i.test(s)) return t('kill.src.fall');
-  return s;
+  if (/^explosion/i.test(s)) return t('kill.src.explosion');
+  // What the panel made of "bled out", "drowned" and "died. Stats> …".
+  const own = { BledOut: 'kill.src.bled', Drowned: 'kill.src.drowned', Thirst: 'kill.src.thirst', Hunger: 'kill.src.hunger' }[s];
+  return own ? t(own) : s;
 }
+// killWeaponLabel names what a hit or a kill was done with: bare hands have
+// no name in the log ("MeleeFist").
+function killWeaponLabel(w) { return /^MeleeFist/.test(w || '') ? t('kill.fists') : w; }
 // killSourceEl shows it, keeping the raw class in the tooltip.
 function killSourceEl(src) {
   const label = killSourceLabel(src);
@@ -1856,8 +2049,32 @@ function fmtMeters(d) { return d + ' ' + t('unit.m'); }
 function admName(name, opts = {}) {
   const key = name && opts.keyOf ? opts.keyOf(name) : '';
   return key
-    ? h('span', { class: 'adm-player player-link', text: name, onclick: () => openPlayerProfile(key, opts.onChange) })
+    ? nameLink({ class: 'adm-player', text: name, onclick: () => openPlayerProfile(key, opts.onChange) })
     : h('span', { class: 'adm-player', text: name || '—' });
+}
+
+// admLineText says the lines the game writes in plain English ("is choosing to
+// respawn") in the UI language; a line it does not know stays as it is.
+const ADM_LINES = [
+  [/^is connecting/, 'admlog.line.connecting'], [/^is choosing to respawn/, 'admlog.line.respawn'],
+  [/^is unconscious/, 'admlog.line.unconscious'], [/^regained consciousness/, 'admlog.line.conscious'],
+  [/^was teleported from.*Reason: *(.*)$/, 'admlog.line.teleported'], [/^stunned by *(.*)$/, 'admlog.line.stunned'],
+  [/^performed (?:Emote)?(.*)$/, 'admlog.line.emote'],
+];
+function admLineText(msg) {
+  for (const [rx, key] of ADM_LINES) {
+    const m = rx.exec(msg);
+    if (m) return tn(key, { what: m[1] || '' });
+  }
+  return msg;
+}
+
+// exploitText says why the game refused a code at a code lock.
+function exploitText(reason) {
+  const s = String(reason || '');
+  const key = /^invalid sender/.test(s) ? 'exploit.sender' : /^code submitted while/.test(s) ? 'exploit.brute'
+    : /^attempted to set a code on a lock/.test(s) ? 'exploit.bunker' : /^attempted to set a PIN/.test(s) ? 'exploit.pin' : '';
+  return key ? t(key) : s;
 }
 
 function admEventRow(e, opts = {}) {
@@ -1878,542 +2095,34 @@ function admEventRow(e, opts = {}) {
     }
     if (e.player) pieces.push(admName(e.player, opts));
     const meta = [];
-    if (e.weapon) meta.push(e.weapon);
+    if (e.weapon) meta.push(killWeaponLabel(e.weapon));
     if (e.distance) meta.push(fmtMeters(e.distance));
+    if (e.zone) meta.push(e.zone);
+    if (e.damage) meta.push('−' + Math.round(Number(e.damage) * 10) / 10 + ' HP');
     if (meta.length) pieces.push(h('span', { class: 'adm-meta', text: '(' + meta.join(', ') + ')' }));
+  } else if (e.act) {
+    // Building: the whole sentence, the player's name a link in it.
+    const [before, after] = heatBaseText(Object.assign({}, e.act, { player: '\u0001' })).split('\u0001');
+    if (before.trim()) pieces.push(h('span', { class: 'adm-meta', text: before.trim() }));
+    pieces.push(admName(e.player, opts), h('span', { class: 'adm-meta', text: (after || '').trim() }));
   } else {
     if (e.player) pieces.push(admName(e.player, opts));
-    if (type === 'chat' && e.message) pieces.push(h('span', { class: 'adm-msg', text: e.message }));
-    else if (e.message) pieces.push(h('span', { class: 'adm-meta', text: e.message }));
+    if (type === 'death') {
+      // "died. Stats> Water: 565 …" says less than its cause does.
+      pieces.push(h('span', { class: 'adm-meta', text: /suicide/i.test(e.message || '') ? t('kill.kind.suicide') : e.source ? killSourceLabel(e.source) : t('kill.src.unknown') }));
+    } else if (type === 'combatlog') {
+      pieces.push(h('span', { class: 'adm-meta', text: t(/restrained/.test(e.message || '') ? 'admlog.combatlog.tied' : 'admlog.combatlog.out') }));
+    } else if (type === 'position' && e.pos) {
+      pieces.push(h('span', { class: 'adm-meta mono', text: 'X ' + Math.round(e.pos[0]) + ' · Z ' + Math.round(e.pos[1]) }));
+    } else if (e.message) pieces.push(h('span', { class: type === 'chat' || type === 'report' ? 'adm-msg' : 'adm-meta', text: type === 'other' ? admLineText(e.message) : type === 'exploit' ? exploitText(e.message) : e.message }));
   }
-  return h('div', { class: 'adm-row' }, pieces);
+  // The line as the game wrote it, for whoever wants every detail.
+  return h('div', { class: 'adm-row', title: e.raw || null }, pieces);
 }
 
 // --------------------------------------------------------------------- server.cfg
 
 // Views.server lives in sections.js (map, serverDZ.cfg, launch, performance).
-
-// --------------------------------------------------------------------- mods
-
-Views.mods = async (root) => {
-  // Heavy fetch ahead — remember which navigation we are. If the user
-  // switches section while it runs, we must not append into their new page.
-  const myNav = _navSeq;
-  const d = await api.get('/api/mods');
-  root.append(pageHeader('nav.mods', 'mods.subtitle', [revealBtn({ kind: 'server' }, { label: 'folders.server' }),
-    d.sourceDir ? revealBtn({ kind: 'modsource' }, { label: 'folders.modsource' }) : null].filter(Boolean)));
-  const wrap = h('div');
-
-  if (State.serverStatus.running) wrap.append(runningBanner());
-  if (!d.sourceDir && d.modSource !== 'steamcmd') {
-    // No mod source: server-only hosting (deliberate) or nothing configured yet.
-    const serverOnly = d.modSource === 'server';
-    wrap.append(h('div', { class: (serverOnly ? 'info-bar' : 'warning-bar') + ' bar-action' }, [
-      h('span', { class: 'bar-text', text: t(serverOnly ? 'mods.serverOnly' : 'mods.noSource') }),
-      h('button', { i18n: 'mods.chooseSource', onclick: () => navigate('settings') }),
-    ]));
-  }
-
-  const outdatedCount = d.mods.filter(m => m.updateAvailable).length;
-
-  const tbl = h('table');
-  tbl.append(
-    h('thead', {}, h('tr', {}, [
-      h('th', { i18n: 'col.mod' }),
-      h('th', { i18n: 'col.status' }),
-      h('th', { i18n: 'col.workshop' }),
-      h('th', { i18n: 'col.keys' }),
-      h('th', { i18n: 'col.size' }),
-      h('th', { i18n: 'col.active' }),
-      h('th', {}, [h('span', { i18n: 'col.serverMod' }), help('mods.serverSide')]),
-      h('th', { text: '' }),
-    ]))
-  );
-  const tbody = h('tbody');
-  const managed = new Set(d.managed || []);
-  for (const m of d.mods) {
-    if (managed.has(m.name)) {
-      // The panel's own server-side mod: created and connected automatically.
-      const tr = h('tr', { class: 'mod-managed' }, [
-        h('td', {}, [h('div', { text: m.name, style: { fontWeight: '600' } }), h('div', { class: 'hint', i18n: 'mods.managed.hint' })]),
-        h('td', {}, h('span', { class: 'badge info', i18n: 'mods.managed' })),
-        h('td', {}, h('span', { class: 'badge mute', text: '—' })),
-        h('td', { text: m.keyCount }),
-        h('td', { text: bytes(m.sizeBytes) }),
-        h('td', {}, h('span', { class: 'badge mute', text: '—' })),
-        h('td', {}, h('span', { class: 'badge ok', text: '✓', title: t('mods.managed.hint') })),
-        h('td', {}, h('button', { type: 'button', class: 'secondary small', i18n: 'nav.vehicles', onclick: () => navigate('vehicles') })),
-      ]);
-      tr.dataset.search = m.name.toLowerCase();
-      tr.dataset.state = 'server';
-      tbody.append(tr);
-      continue;
-    }
-    // Launch toggle. A mod that isn't installed in the server dir can't be
-    // enabled — DayZServer would fail to start — so we lock it with a padlock
-    // and a hint to install it first (the backend rejects it too).
-    let activeControl;
-    if (m.installedInServer) {
-      const activeCb = h('input', { type: 'checkbox', class: 'switch' });
-      activeCb.checked = (d.activeMods || []).includes(m.name);
-      // Mod toggles change the launch args, so they only apply on the next
-      // start — lock them while the server is running (the backend refuses too).
-      if (State.serverStatus.running) { activeCb.disabled = true; activeCb.title = t('mods.toggleRunning'); }
-      activeCb.onchange = async () => {
-        const prev = !activeCb.checked; // value before this toggle
-        // A server-side mod switched on for players too: move it, or load it
-        // both ways (some mods ask for -mod and -serverMod).
-        let keepOther = false;
-        if (activeCb.checked && (State.config.serverMods || []).includes(m.name)) {
-          const v = await choiceModal(t('mods.clientMod.both.ask').replace('{mod}', m.name), [
-            { value: 'move', text: t('mods.clientMod.only'), cls: 'primary' },
-            { value: 'both', text: t('mods.both') },
-          ]);
-          if (!v) { activeCb.checked = prev; return; }
-          keepOther = v === 'both';
-        }
-        activeCb.disabled = true;
-        try {
-          const r = await api.post('/api/mods/enable', { mod: m.name, enabled: activeCb.checked, keepOther });
-          // Keep State.config in sync so a later config POST (language switch,
-          // Settings save) can never send a stale mod list back (hotfix).
-          if (r) { State.config.mods = r.active; State.config.serverMods = r.server; syncRowSwitches(); }
-          reportModVehicles(r);
-        } catch (e) { handleErr(e); activeCb.checked = prev; }
-        finally { activeCb.disabled = false; }
-      };
-      activeControl = activeCb;
-    } else {
-      activeControl = h('span', {
-        class: 'lock-indicator',
-        title: t('mods.installFirst') || 'Install the mod before enabling it',
-        text: '🔒',
-      });
-    }
-
-    // Server-side toggle (-serverMod=). Confirmed on enable so nobody flags a
-    // client mod as server-only by accident; a mod loaded for players asks
-    // whether to move it or to load it both ways.
-    let serverControl;
-    if (m.installedInServer) {
-      const srvCb = h('input', { type: 'checkbox', class: 'switch' });
-      srvCb.checked = (d.serverMods || []).includes(m.name);
-      if (State.serverStatus.running) { srvCb.disabled = true; srvCb.title = t('mods.toggleRunning'); }
-      srvCb.onchange = async () => {
-        let keepOther = false;
-        if (srvCb.checked) {
-          if ((State.config.mods || []).includes(m.name)) {
-            const v = await choiceModal(t('mods.serverMod.both.ask').replace('{mod}', m.name), [
-              { value: 'move', text: t('mods.serverMod.only'), cls: 'primary' },
-              { value: 'both', text: t('mods.both') },
-            ]);
-            if (!v) { srvCb.checked = false; return; }
-            keepOther = v === 'both';
-          } else if (!(await confirmModal(t('mods.serverMod.confirm'), { danger: true, okText: t('action.save') }))) { srvCb.checked = false; return; }
-        }
-        const prev = !srvCb.checked;
-        srvCb.disabled = true;
-        try {
-          const r = await api.post('/api/mods/enable', { mod: m.name, enabled: srvCb.checked, serverSide: true, keepOther });
-          if (r) { State.config.mods = r.active; State.config.serverMods = r.server; syncRowSwitches(); }
-          reportModVehicles(r);
-          toast(t('msg.saved'), 'ok');
-        } catch (e) { handleErr(e); srvCb.checked = prev; }
-        finally { srvCb.disabled = false; }
-      };
-      serverControl = srvCb;
-    } else {
-      serverControl = h('span', { class: 'lock-indicator', title: t('mods.installFirst'), text: '🔒' });
-    }
-
-    const actions = h('div', { class: 'actions', style: { margin: 0 } });
-    if (!m.installedInServer && m.availableInWorkshop) {
-      actions.append(h('button', { class: 'primary', i18n: 'action.install',
-        onclick: (e) => withBusy(e.currentTarget, async () => { try { const r = await api.post('/api/mods/install', { mod: m.name }); toast(t('msg.installed'),'ok'); await navigate('mods'); reportModMissions(r); } catch (err) { handleErr(err); } })}));
-    }
-    // With the Steam Workshop source an installed Workshop mod updates
-    // straight from Steam: SteamCMD downloads the current version and it is
-    // copied over the server's folder (progress in the Direct download card).
-    const viaSteam = d.modSource === 'steamcmd' && m.installedInServer && !!m.publishedId;
-    let updateBtn = null;
-    if (viaSteam || (m.installedInServer && m.availableInWorkshop)) {
-      updateBtn = h('button', {
-        class: m.updateAvailable ? 'primary' : '',
-        i18n: 'action.update',
-        title: viaSteam ? t('mods.update.viaSteam') : '',
-        disabled: viaSteam && !!State.serverStatus.running,
-        onclick: (e) => {
-          if (viaSteam && wsCard) {
-            wsCard._update([m.publishedId]);
-            wsCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            return;
-          }
-          return withBusy(e.currentTarget, async () => {
-            try { const r = await api.post('/api/mods/update', { mod: m.name }); toast(t('msg.updated'),'ok'); await navigate('mods'); reportModMissions(r); }
-            catch (err) { handleErr(err); }
-          });
-        }
-      });
-      actions.append(updateBtn);
-    }
-    if (m.installedInServer) {
-      actions.append(h('button', { i18n: 'modtypes.scan',
-        onclick: async () => {
-          try {
-            const s = await api.get('/api/mods/scan-types?mod=' + encodeURIComponent(m.name));
-            const files = s.files || [];
-            if (!files.length) { toast(t('modtypes.none')); return; }
-            await openModTypesDialog(m.name, files, null, s.moded);
-          } catch (e) { handleErr(e); }
-        }}));
-      actions.append(revealBtn({ kind: 'mod', mod: m.name }, { iconOnly: true }));
-      // Uninstall also offers to remove a map mod's mission from mpmissions.
-      actions.append(h('button', { class: 'danger', i18n: 'action.uninstall',
-        onclick: (ev) => uninstallModFlow(m.name, ev.currentTarget) }));
-    }
-
-    let statusBadge;
-    if (!m.installedInServer) {
-      statusBadge = h('span', { class: 'badge mute', text: '—' });
-    } else if (m.updateAvailable) {
-      statusBadge = h('span', { class: 'badge warn', i18n: 'mods.updateAvailable' });
-    } else {
-      statusBadge = h('span', { class: 'badge ok', i18n: 'mods.upToDate' });
-    }
-
-    // On both lists: loaded for players and by the server (some mods ask so).
-    const bothTag = h('span', { class: 'badge info mods-both', text: t('mods.both.tag'), title: t('mods.both.hint'),
-      hidden: !((d.activeMods || []).includes(m.name) && (d.serverMods || []).includes(m.name)) });
-    const nameCell = h('td', {}, [
-      h('div', { class: 'mods-name' }, [h('span', { text: m.name, style: { fontWeight: '600' } }), bothTag]),
-      m.displayName ? h('div', { class: 'hint', text: m.displayName }) : null,
-      m.publishedId ? h('div', { class: 'hint' }, h('a', {
-        href: `https://steamcommunity.com/sharedfiles/filedetails/?id=${m.publishedId}`,
-        target: '_blank', rel: 'noopener', text: `id: ${m.publishedId}`,
-      })) : null,
-    ]);
-    const tr = h('tr', {}, [
-      nameCell,
-      h('td', {}, statusBadge),
-      h('td', {}, m.availableInWorkshop ? h('span', { class: 'badge ok', text: '✓' }) : h('span', { class: 'badge mute', text: '—' })),
-      h('td', { text: m.keyCount }),
-      h('td', { text: bytes(m.sizeBytes) }),
-      h('td', {}, activeControl),
-      h('td', {}, serverControl),
-      h('td', {}, actions),
-    ]);
-    if (m.publishedId) tr.dataset.published = m.publishedId;
-    tr.dataset.search = [m.name, m.displayName || '', m.publishedId || ''].join(' ').toLowerCase();
-    tr.dataset.state = [
-      (d.activeMods || []).includes(m.name) ? 'on' : '',
-      (d.serverMods || []).includes(m.name) ? 'server' : '',
-      m.updateAvailable ? 'update' : '',
-      m.installedInServer ? '' : 'notinstalled',
-    ].filter(Boolean).join(' ');
-    tr._switches = { mod: m.name, active: activeControl, server: serverControl, both: bothTag };
-    tr._updateBtn = updateBtn;
-    tbody.append(tr);
-  }
-  // After a toggle the server may have moved the mod from one list to the
-  // other (unless it was asked to load it both ways): mirror that.
-  function syncRowSwitches() {
-    for (const tr of tbody.querySelectorAll('tr')) {
-      const sw = tr._switches;
-      if (!sw) continue;
-      const onClient = (State.config.mods || []).includes(sw.mod);
-      const onServer = (State.config.serverMods || []).includes(sw.mod);
-      if (sw.active && sw.active.type === 'checkbox') sw.active.checked = onClient;
-      if (sw.server && sw.server.type === 'checkbox') sw.server.checked = onServer;
-      if (sw.both) sw.both.hidden = !(onClient && onServer);
-    }
-  }
-  // Empty state: a fresh setup with zero mods otherwise renders a bare header
-  // row with no explanation of what to do next.
-  if (!d.mods.length) {
-    tbl.classList.add('is-empty'); // column heads over nothing read as a broken table
-    tbody.append(h('tr', {}, h('td', { colspan: '8' },
-      h('div', { class: 'empty-state' }, [
-        h('div', { class: 'es-title', i18n: 'mods.empty.title' }),
-        h('div', { class: 'es-hint', i18n: 'mods.syncAll.empty.hint' }),
-      ]))));
-  }
-  tbl.append(tbody);
-
-  // Apply Steam-side staleness to rows by publishedId. Adds a second status
-  // line ("Steam: up-to-date" / "Steam: outdated by 3d") under each name cell.
-  const applySteamCheck = (results) => {
-    const byId = {};
-    for (const r of results) byId[r.publishedId] = r;
-    const trs = tbody.querySelectorAll('tr[data-published]');
-    let outdated = 0;
-    trs.forEach(tr => {
-      const id = tr.dataset.published;
-      const r = byId[id];
-      const name = tr.firstChild;
-      // Strip any prior Steam row.
-      name.querySelectorAll('.steam-row').forEach(n => n.remove());
-      if (!r) return;
-      let cls = 'mute', label = t('mods.steam.unknown') || 'Steam: unknown';
-      if (tr._updateBtn) tr._updateBtn.classList.toggle('primary', r.status === 'outdated' || r.status === 'update');
-      if (r.status === 'outdated') {
-        cls = 'warn';
-        outdated++;
-        label = t('mods.steam.outdated');
-        if (r.localUpdated && r.remoteUpdated) {
-          const ms = new Date(r.remoteUpdated).getTime() - new Date(r.localUpdated).getTime();
-          if (ms > 0) label += ` (~${Math.max(1, Math.round(ms / (24 * 3600 * 1000)))} ${t('unit.days')})`;
-        }
-      } else if (r.status === 'update') {
-        cls = 'warn';
-        outdated++;
-        label = t('mods.steam.update');
-      } else if (r.status === 'ok') {
-        cls = 'ok'; label = t('mods.steam.ok') || 'Steam: up-to-date';
-      } else if (r.status === 'missing') {
-        cls = 'err'; label = t('mods.steam.missing') || 'Steam: removed/private';
-      }
-      name.appendChild(h('div', { class: 'hint steam-row' },
-        h('span', { class: 'badge ' + cls, text: label })));
-    });
-    return outdated;
-  };
-
-  const wsSource = d.modSource === 'steamcmd';
-  const wsCard = wsSource ? workshopDownloadCard() : null;
-  const toolbar = h('div', { class: 'toolbar' }, [
-    h('button', { i18n: 'mods.refreshList',
-      title: t('mods.refreshList.hint') || 'Re-scan !Workshop and the server folder',
-      onclick: () => navigate('mods'),
-    }),
-    h('button', { i18n: 'action.syncKeys',
-      onclick: async () => { try { await api.post('/api/mods/sync-keys'); toast(t('msg.keysSynced'),'ok'); } catch (e) { handleErr(e); } }
-    }),
-    h('button', { i18n: 'mods.checkSteam',
-      onclick: async (e) => {
-        const btn = e.currentTarget;
-        const original = btn.textContent;
-        btn.disabled = true; btn.textContent = (t('mods.checkingSteam') || 'Checking…');
-        try {
-          const r = await api.post('/api/mods/check-updates', {});
-          const out = applySteamCheck(r.results || []);
-          if (r.error) toast(r.error, 'error');
-          else toast(out > 0 ? tn('mods.checkSteam.outdatedN', { n: out }) : t('mods.checkSteam.allOk'), out > 0 ? 'warn' : 'ok');
-        } catch (err) { handleErr(err); }
-        finally { btn.disabled = false; btn.textContent = original; }
-      }
-    }),
-    wsSource
-      // Steam Workshop source: download what is newer on the Workshop with
-      // SteamCMD and install it (progress in the Direct download card).
-      ? h('button', { class: 'primary', i18n: 'mods.syncAll', title: t('mods.wsSource.sync.hint'),
-        disabled: !!State.serverStatus.running,
-        onclick: () => { wsCard._sync(); wsCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); } })
-      // No source yet: nothing to install from (the bar at the top says
-      // where to choose one).
-      : h('button', { class: 'primary', i18n: 'mods.syncAll',
-        disabled: !d.sourceDir, title: d.sourceDir ? '' : t('mods.noSource'),
-        onclick: () => openSyncAllPicker(d),
-      }),
-  ]);
-  if (outdatedCount > 0) {
-    toolbar.append(h('button', {
-      class: 'primary',
-      onclick: async () => {
-        try {
-          const r = await api.post('/api/mods/update-all');
-          toast(t('msg.modsUpdated').replace('{n}', r.count || 0), 'ok');
-          await navigate('mods');
-          reportModMissions(r);
-        } catch (e) { handleErr(e); }
-      },
-    }, [h('span', { i18n: 'action.updateAll' }), h('span', { text: ` (${outdatedCount})` })]));
-  }
-
-  // Workshop Collection URL importer. Users paste a
-  // `steamcommunity.com/.../?id=...` link, we fetch the public collection
-  // page and match child IDs against the !Workshop folder by meta.cpp.
-  const collectionInput = h('input', { type: 'text', placeholder: 'https://steamcommunity.com/sharedfiles/filedetails/?id=...' });
-  const collectionResults = h('div', { class: 'hint', style: { marginTop: '8px' } });
-  const collectionCard = h('div', { class: 'card' }, [
-    h('h3', { i18n: 'mods.collection.title' }),
-    h('p', { class: 'hint', i18n: 'mods.collection.hint' }),
-    h('div', { class: 'toolbar' }, [
-      collectionInput,
-      h('button', { class: 'primary', i18n: 'mods.collection.resolve',
-        onclick: async () => {
-          const url = collectionInput.value.trim();
-          if (!url) return;
-          try {
-            const r = await api.post('/api/mods/collection/resolve', { url, save: true });
-            collectionResults.innerHTML = '';
-            const ok = r.resolved || [];
-            const missing = r.missing || [];
-            collectionResults.append(
-              h('div', { text: t('mods.collection.summary').replace('{id}', r.collectionId).replace('{ok}', ok.length).replace('{missing}', missing.length) }),
-            );
-            if (ok.length) {
-              const list = h('ul');
-              for (const m of ok) list.append(h('li', { text: `${m.modName}${m.displayName ? ' — ' + m.displayName : ''} (id ${m.publishedId})` }));
-              collectionResults.append(list);
-              // Found in the mod source is not installed on the server: copy
-              // the missing ones over first, then switch every one on — and
-              // report what really happened (it used to say "enabled" when
-              // nothing could be).
-              const activate = h('button', { class: 'primary', style: { marginTop: '8px' }, text: t('mods.collection.activate'),
-                disabled: !!State.serverStatus.running, title: State.serverStatus.running ? t('mods.toggleRunning') : '',
-                onclick: (e) => withBusy(e.currentTarget, async () => {
-                  const installed = new Set((d.mods || []).filter(x => x.installedInServer).map(x => x.name));
-                  const toInstall = ok.map(m => m.modName).filter(n => !installed.has(n));
-                  let synced = null;
-                  if (toInstall.length) {
-                    try { synced = await api.post('/api/mods/sync-all', { only: toInstall }); }
-                    catch (err) { handleErr(err); return; }
-                  }
-                  const vehicles = [], failed = [];
-                  let enabled = 0;
-                  for (const m of ok) {
-                    try {
-                      const r = await api.post('/api/mods/enable', { mod: m.modName, enabled: true });
-                      enabled++;
-                      vehicles.push(...((r && r.vehicles) || []));
-                    } catch (err) { failed.push(m.modName + ' — ' + (err.message || err)); }
-                  }
-                  reportModVehicles({ vehicles });
-                  if (synced) reportModMissions(synced);
-                  if (failed.length) toast(tn('mods.collection.partial', { done: enabled, total: ok.length }) + ': ' + failed.slice(0, 3).join('; '), 'warn');
-                  else toast(tn('mods.collection.enabledN', { n: enabled }), 'ok');
-                  await navigate('mods');
-                })
-              });
-              collectionResults.append(activate);
-            }
-            if (missing.length) {
-              const dl = h('div', { style: { marginTop: '8px' } });
-              dl.append(h('div', { text: t('mods.collection.missing') }));
-              for (const id of missing) {
-                dl.append(h('div', {}, h('a', {
-                  href: `https://steamcommunity.com/sharedfiles/filedetails/?id=${id}`,
-                  target: '_blank', rel: 'noopener', text: t('mods.collection.subscribe').replace('{id}', id),
-                })));
-              }
-              collectionResults.append(dl);
-            }
-          } catch (e) { handleErr(e); }
-        }
-      }),
-    ]),
-    collectionResults,
-  ]);
-
-  if (myNav !== _navSeq) return; // superseded while /api/mods was loading
-  // Find a mod among dozens: a search box and state chips with counts.
-  const modSearch = h('input', { type: 'search', placeholder: t('mods.search.ph'), 'aria-label': t('mods.search.ph') });
-  const modChips = h('div', { class: 'pills mods-chips' });
-  let modFilter = 'all';
-  const MOD_FILTERS = [['all', ''], ['on', 'on'], ['update', 'update'], ['notinstalled', 'notinstalled'], ['server', 'server']];
-  const applyModFilter = () => {
-    const q = modSearch.value.trim().toLowerCase();
-    const want = (MOD_FILTERS.find(f => f[0] === modFilter) || MOD_FILTERS[0])[1];
-    for (const tr of tbody.querySelectorAll('tr[data-search]')) {
-      const okState = !want || (' ' + tr.dataset.state + ' ').includes(' ' + want + ' ');
-      tr.hidden = !(okState && (!q || tr.dataset.search.includes(q)));
-    }
-  };
-  const renderModChips = () => {
-    modChips.innerHTML = '';
-    const rows = [...tbody.querySelectorAll('tr[data-search]')];
-    for (const [key, state] of MOD_FILTERS) {
-      const n = state ? rows.filter(tr => (' ' + tr.dataset.state + ' ').includes(' ' + state + ' ')).length : rows.length;
-      if (!n && key !== 'all') continue;
-      modChips.append(h('button', { type: 'button', class: 'pill' + (modFilter === key ? ' active' : ''),
-        onclick: () => { modFilter = key; renderModChips(); applyModFilter(); } },
-      [h('span', { text: t('mods.filter.' + key) }), h('span', { class: 'pill-count', text: String(n) })]));
-    }
-  };
-  modSearch.oninput = applyModFilter;
-  renderModChips();
-  wrap.append(pendingModMissionsBanner());
-  // Steam Workshop source: downloading is how mods arrive, so its card comes
-  // first; collections are pasted there too.
-  if (wsCard) wrap.append(wsCard);
-  wrap.append(h('div', { class: 'card' }, [
-    toolbar,
-    d.mods.length > 5 ? h('div', { class: 'players-toolbar mods-find' }, [modSearch, modChips]) : null,
-    h('div', { class: 'table-scroll-narrow' }, tbl),
-  ].filter(Boolean)));
-  if (!wsCard) {
-    wrap.append(collectionCard);
-    // The Workshop tip only beside a working source: without one, the bar at
-    // the top already asks for a source.
-    if (d.sourceDir) wrap.append(h('div', { class: 'info-bar mods-ws-tip' }, [
-      h('span', { class: 'grow', i18n: 'mods.wsSource.tip' }),
-      h('button', { type: 'button', class: 'secondary small', i18n: 'mods.chooseSource', onclick: () => navigate('settings') }),
-    ]));
-  }
-
-  // Load-order (drag-to-reorder) panel. Reflects the current config.mods list.
-  const orderWrap = h('div', { class: 'card' }, [
-    withHelp(h('h3', { i18n: 'mods.loadOrder' }), 'mods.order'),
-    h('p', { class: 'hint', i18n: 'mods.loadOrder.hint' }),
-  ]);
-  const orderList = h('div', { class: 'order-list' });
-  const order = [...(d.activeMods || [])];
-
-  // applyMove persists a reorder; on failure the previous order is restored so
-  // the UI never silently diverges from what the server actually launches.
-  async function applyMove(from, to) {
-    if (isNaN(from) || isNaN(to) || from === to || to < 0 || to >= order.length) return;
-    const before = [...order];
-    const [moved] = order.splice(from, 1);
-    order.splice(to, 0, moved);
-    renderOrder();
-    try {
-      await api.post('/api/mods/order', { mods: order, serverSide: false });
-      toast(t('msg.saved'), 'ok');
-    } catch (err) {
-      handleErr(err);
-      order.length = 0; order.push(...before);
-      renderOrder();
-    }
-  }
-
-  function renderOrder() {
-    orderList.innerHTML = '';
-    for (let i = 0; i < order.length; i++) {
-      const name = order[i];
-      // Up/down buttons work everywhere HTML5 drag-and-drop doesn't: touch
-      // screens and keyboards.
-      const arrows = h('span', { class: 'order-arrows' }, [
-        h('button', { text: '↑', 'aria-label': 'up', onclick: () => applyMove(i, i - 1) }),
-        h('button', { text: '↓', 'aria-label': 'down', onclick: () => applyMove(i, i + 1) }),
-      ]);
-      const row = h('div', { class: 'order-row', draggable: 'true' }, [
-        h('span', { class: 'drag-handle', text: '⋮⋮' }),
-        h('span', { text: `${i + 1}. ${name}` }),
-        arrows,
-      ]);
-      row.dataset.index = String(i);
-      row.addEventListener('dragstart', e => {
-        row.classList.add('dragging');
-        e.dataTransfer.setData('text/plain', String(i));
-        e.dataTransfer.effectAllowed = 'move';
-      });
-      row.addEventListener('dragend', () => row.classList.remove('dragging'));
-      row.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
-      row.addEventListener('drop', e => {
-        e.preventDefault();
-        applyMove(Number(e.dataTransfer.getData('text/plain')), Number(row.dataset.index));
-      });
-      orderList.append(row);
-    }
-    if (!order.length) orderList.append(h('p', { class: 'hint', text: '—' }));
-  }
-  renderOrder();
-  orderWrap.append(orderList);
-  wrap.append(orderWrap);
-
-  root.append(wrap);
-};
 
 // --------------------------------------------------------------------- types
 
@@ -3278,7 +2987,7 @@ Views.types = async (root) => {
     for (const k of ['all', ...TYPE_KIND_ORDER]) {
       if (k !== 'all' && !counts[k] && kindFilter !== k) continue;
       kindBar.append(h('button', {
-        class: 'kind-chip' + (kindFilter === k ? ' active' : ''), type: 'button',
+        class: 'kind-chip' + (kindFilter === k ? ' active' : ''), type: 'button', 'aria-pressed': String(kindFilter === k),
         onclick: () => { kindFilter = k; currentPage = 1; refreshTable(); },
       }, [k === 'all' ? null : typeKindIcon(k, 13), h('span', { i18n: 'types.kind.' + k }), h('span', { class: 'kind-count', text: String(counts[k] || 0) })]));
     }
@@ -3316,11 +3025,14 @@ Views.types = async (root) => {
   search.oninput = () => { clearTimeout(_searchT); _searchT = setTimeout(() => { currentPage = 1; refreshTable(); }, 250); };
 
   root.append(catList, fileIn);
-  root.append(pageHeader('nav.types', 'types.subtitle', [undoBtn, redoBtn, addBtn, importWrap, exportBtn,
+  const added = () => refreshTable(true);
+  root.append(pageHeader('nav.types', 'types.subtitle', [undoBtn, redoBtn, addBtn,
+    h('button', { type: 'button', class: 'secondary', i18n: 'newdz.title', onclick: () => openNewDayz({ done: added }) }), importWrap, exportBtn,
     revealBtn(() => typesFilePath ? { path: typesFilePath } : { kind: 'db' })]));
   root._teardown = () => { document.removeEventListener('keydown', onKey); closeMenu(); };
   if (State.serverStatus.running) root.append(runningBanner());
   root.append(
+    newDayzNotice(added),
     overview.el,
     h('div', { class: 'card' }, [
       h('div', { class: 'toolbar' }, [
@@ -3366,7 +3078,7 @@ Views.moded = async (root) => {
   try { d = await api.get('/api/moded'); }
   catch (e) { root.append(h('div', { class: 'card' }, h('p', { text: e.message }))); return; }
   if (myNav !== _navSeq) return;
-  const running = !!State.serverStatus.running;
+  const locked = editLocked();
   const files = d.files || [];
 
   const nameInput = h('input', { type: 'text', placeholder: 'mymod_types.xml', spellcheck: 'false' });
@@ -3403,7 +3115,7 @@ Views.moded = async (root) => {
       const actions = [
         // An unreadable file is not offered for registration: DayZ would then
         // try to load the broken XML.
-        f.registered || f.broken ? null : h('button', { class: 'small primary', i18n: 'moded.register', disabled: running,
+        f.registered || f.broken ? null : h('button', { class: 'small primary', i18n: 'moded.register', disabled: locked,
           title: t('moded.notRegistered.hint'), onclick: (e) => withBusy(e.currentTarget, async () => {
             try {
               await api.post('/api/moded/register', { fileName: f.name });
@@ -3413,7 +3125,7 @@ Views.moded = async (root) => {
           }) }),
         f.broken ? null : h('button', { class: 'small secondary', i18n: 'moded.openInTypes',
           onclick: () => { _typesTarget = { file: f.name }; navigate('types'); } }),
-        h('button', { class: 'small danger', i18n: 'action.delete', disabled: running, onclick: async (e) => {
+        h('button', { class: 'small danger', i18n: 'action.delete', disabled: locked, onclick: async (e) => {
           const btn = e.currentTarget; // capture BEFORE the await
           if (!(await confirmModal(tn('moded.deleteConfirm', { name: f.name, n: f.types || 0 }), { danger: true, okText: t('action.delete') }))) return;
           await withBusy(btn, async () => {
@@ -3454,7 +3166,7 @@ Views.moded = async (root) => {
     });
   }
   nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); create(createBtn); } });
-  const createBtn = h('button', { class: 'primary', i18n: 'action.create', disabled: running, onclick: (e) => create(e.currentTarget) });
+  const createBtn = h('button', { class: 'primary', i18n: 'action.create', disabled: locked, onclick: (e) => create(e.currentTarget) });
 
   // The folder path lives in the Open-folder button's tooltip: as a hint it
   // took three monospace lines on a phone.
@@ -3462,7 +3174,7 @@ Views.moded = async (root) => {
   reveal.removeAttribute('data-i18n-title');
   reveal.title = t('reveal.title') + ': ' + d.folder;
   root.append(pageHeader('nav.modedTypes', 'moded.subtitle', [reveal]));
-  if (running) root.append(runningBanner());
+  if (State.serverStatus.running) root.append(runningBanner());
   root.append(
     filesCard,
     h('div', { class: 'card' }, [
@@ -3557,19 +3269,18 @@ Views.files = async (root) => {
         backupList.append(h('p', { class: 'hint', i18n: 'backup.none' }));
         return;
       }
-      const running = !!State.serverStatus.running;
+      const locked = editLocked();
       for (const b of baks) {
-        const when = new Date(b.time * 1000).toLocaleString();
+        const when = new Date(b.time * 1000).toLocaleString(uiLocale());
         backupList.append(h('div', { class: 'row', style: { padding: '4px 0' } }, [
           h('span', { style: { flex: '1' }, text: b.name }),
           h('small', { class: 'hint', text: `${when} · ${bytes(b.size)}` }),
           // See what restoring would change before committing to it.
           h('button', { class: 'secondary', i18n: 'backup.diff',
             onclick: () => openBackupDiff(currentPath, b.name) }),
-          // Confirmed like History's restore; the backend refuses while the
-          // server runs, so the button says so up front.
-          h('button', { i18n: 'backup.restore', 'data-help': 'backup.restore', disabled: running,
-            title: running ? t('history.restoreStopped') : null, onclick: async (ev) => {
+          // Confirmed like History's restore.
+          h('button', { i18n: 'backup.restore', 'data-help': 'backup.restore', disabled: locked,
+            title: locked ? t('guard.serverRunning') : null, onclick: async (ev) => {
               const btn = ev.currentTarget;
               const msg = tn('history.restoreConfirm', { file: currentPath }) + (isDirty() ? ' ' + t('files.restoreUnsaved') : '');
               if (!(await confirmModal(msg, { danger: true, okText: t('backup.restore') }))) return;
@@ -3650,9 +3361,8 @@ Views.files = async (root) => {
     renderCrumbs(path || '');
     for (const e of d.entries) {
       if (/\.bak\.\d/.test(e.name)) continue; // hide .bak.* clutter from the tree
-      const node = h('div', { class: `node ${e.isDir ? 'dir' : ''}`,
-        text: `${e.isDir ? '📁' : '📄'} ${e.name}`,
-      });
+      const node = keyClick(h('div', { class: 'node' + (e.isDir ? ' dir' : '') }, [
+        h('span', { class: 'node-ico', 'aria-hidden': 'true', html: svgIcon(e.isDir ? 'i-files' : 'i-file', 14) }), h('span', { text: e.name })]));
       if (!e.isDir) node.dataset.path = e.path;
       node.onclick = async () => {
         // Any error here (413 for a >2 MB file, 404 for one that vanished)
@@ -3841,198 +3551,11 @@ Views.search = async (root) => {
   if (input.value.trim()) await run(); else intro();
 };
 
-// ----------------------------------------------------------- config profiles
-
-Views.cfgprofiles = async (root) => {
-  const myNav = _navSeq;
-  root.append(pageHeader('nav.cfgProfiles', 'cfgProfiles.subtitle'));
-  const running = !!State.serverStatus.running;
-  if (running) root.append(runningBanner());
-
-  const nameIn = h('input', { type: 'text', placeholder: t('cfgProfiles.namePh'), 'aria-label': t('cfgProfiles.namePh') });
-  const noteIn = h('input', { type: 'text', placeholder: t('cfgProfiles.notePh'), 'aria-label': t('cfgProfiles.notePh') });
-  const saveBtn = h('button', { class: 'primary', i18n: 'cfgProfiles.save', onclick: () => save(saveBtn) });
-  nameIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(saveBtn); });
-  root.append(h('div', { class: 'card' }, [
-    cardTitle('i-plus', 'cfgProfiles.saveTitle'),
-    h('p', { class: 'hint', i18n: 'cfgProfiles.saveHint' }),
-    h('div', { class: 'toolbar' }, [nameIn, noteIn, saveBtn]),
-  ]));
-
-  const listCard = h('div', { class: 'card' }, [cardTitle('i-cfgprofiles', 'cfgProfiles.list')]);
-  const schedCard = h('div', { class: 'card' });
-  root.append(listCard, schedCard);
-  let profiles = [];
-
-  async function save(btn) {
-    const name = nameIn.value.trim();
-    if (!name) { toast(t('cfgProfiles.needName'), 'warn'); nameIn.focus(); return; }
-    // The same name (any case) replaces that profile — say so first.
-    const same = profiles.find(p => String(p.name || '').trim().toLowerCase() === name.toLowerCase());
-    if (same && !(await confirmModal(tn('cfgProfiles.overwriteConfirm', { name: same.name }), { okText: t('cfgProfiles.overwrite') }))) return;
-    await withBusy(btn, async () => {
-      try {
-        await api.post('/api/config-profiles/save', { name, note: noteIn.value.trim() });
-        toast(t('cfgProfiles.saved'), 'ok');
-        nameIn.value = ''; noteIn.value = '';
-        await load();
-      } catch (e) { handleErr(e); }
-    });
-  }
-
-  // Refresh a profile from the current config without retyping its name.
-  async function update(p, btn) {
-    if (!(await confirmModal(tn('cfgProfiles.updateConfirm', { name: p.name }), { okText: t('cfgProfiles.update') }))) return;
-    await withBusy(btn, async () => {
-      try {
-        await api.post('/api/config-profiles/save', { name: p.name, note: p.note || '', slug: p.slug });
-        toast(t('cfgProfiles.saved'), 'ok');
-        await load();
-      } catch (e) { handleErr(e); }
-    });
-  }
-
-  const LAUNCH_LABEL = {
-    mods: 'nav.mods', serverCfg: 'settings.serverCfg', cpuCount: 'settings.cpuCount', limitFPS: 'settings.limitFps',
-    extraLaunchParams: 'settings.extraParams', doLogs: 'settings.flag.dologs', adminLog: 'settings.flag.adminlog',
-    netLog: 'settings.flag.netlog', freezeCheck: 'settings.flag.freezecheck', filePatching: 'settings.flag.filePatching',
-  };
-  function launchRow(c) {
-    let val;
-    if (c.key === 'mods' || c.key === 'serverMods') {
-      const a = c.from ? c.from.split(';') : [], b = c.to ? c.to.split(';') : [];
-      const add = b.filter(x => !a.includes(x)), del = a.filter(x => !b.includes(x));
-      val = (add.length || del.length)
-        ? [...add.map(x => h('span', { class: 'diff-plus', text: '+' + x })), ...del.map(x => h('span', { class: 'diff-minus', text: '−' + x }))]
-        : [h('span', { class: 'hint', i18n: 'cfgProfiles.diff.order' })];
-    } else {
-      const fmt = (v) => v === 'true' ? t('cfgProfiles.on') : v === 'false' ? t('cfgProfiles.off') : (v || '—');
-      val = [h('span', { text: fmt(c.from) + ' → ' + fmt(c.to) })];
-    }
-    return h('div', { class: 'cfgp-diff-row' }, [
-      LAUNCH_LABEL[c.key] ? h('span', { class: 'cfgp-diff-key', i18n: LAUNCH_LABEL[c.key] }) : h('code', { class: 'cfgp-diff-key', text: '-serverMod' }),
-      h('span', { class: 'cfgp-diff-val' }, val),
-    ]);
-  }
-
-  // The confirm lists what applying would actually change instead of a blind
-  // "every config is overwritten".
-  function applyPreview(p, d) {
-    return new Promise((resolve) => {
-      let ok = false;
-      const m = openModal({ title: tn('cfgProfiles.applyTitle', { name: p.name }), wide: true, onClose: () => resolve(ok) });
-      const files = d.files || [], launch = d.launch || [];
-      const body = [];
-      if (!files.length && !launch.length) {
-        body.push(h('p', { class: 'hint', i18n: 'cfgProfiles.diff.none' }));
-      } else {
-        body.push(h('p', { class: 'hint', i18n: 'cfgProfiles.applyConfirm' }));
-        if (launch.length) {
-          body.push(h('h4', { class: 'sub-title', i18n: 'server.launch.title' }), h('div', { class: 'cfgp-diff' }, launch.map(launchRow)));
-        }
-        if (files.length) {
-          body.push(h('h4', { class: 'sub-title', i18n: 'files.title' }), h('div', { class: 'cfgp-diff' }, files.map(f => h('div', { class: 'cfgp-diff-row' }, [
-            h('span', { class: 'cfgp-diff-path', text: f.path }),
-            f.status === 'new'
-              ? h('span', { class: 'badge', i18n: 'cfgProfiles.diff.new' })
-              : h('span', { class: 'cfgp-diff-val' }, [h('span', { class: 'diff-plus', text: '+' + (f.added || 0) }), h('span', { class: 'diff-minus', text: '−' + (f.removed || 0) })]),
-          ]))));
-        }
-      }
-      if (d.same) body.push(h('p', { class: 'hint', text: tn('cfgProfiles.diff.same', { n: d.same }) }));
-      const okBtn = h('button', { class: 'primary', i18n: 'cfgProfiles.apply', onclick: () => { ok = true; m.close(); } });
-      body.push(h('div', { class: 'actions' }, [okBtn, h('button', { i18n: 'action.cancel', onclick: () => m.close() })]));
-      m.body.append(...body);
-      setTimeout(() => okBtn.focus(), 0);
-    });
-  }
-
-  async function apply(p, btn) {
-    let d = null;
-    await withBusy(btn, async () => {
-      try { d = await api.get('/api/config-profiles/diff?slug=' + encodeURIComponent(p.slug)); } catch (e) { handleErr(e); }
-    });
-    if (!d || !(await applyPreview(p, d))) return;
-    await withBusy(btn, async () => {
-      try {
-        const r = await api.post('/api/config-profiles/apply', { slug: p.slug });
-        toast(tn('cfgProfiles.applied', { n: r.count || 0 }), 'ok');
-        // The mod list and launch flags may have changed with it.
-        State.config = await api.get('/api/config');
-      } catch (e) { handleErr(e); }
-    });
-  }
-
-  async function del(p, btn) {
-    if (!(await confirmModal(t('cfgProfiles.deleteConfirm').replace('{name}', p.name), { danger: true, okText: t('action.delete') }))) return;
-    await withBusy(btn, async () => {
-      try {
-        await api.post('/api/config-profiles/delete', { slug: p.slug });
-        await load();
-      } catch (e) { handleErr(e); }
-    });
-  }
-
-  // Swaps on a timer are set up in Settings → Restarts; this page only said
-  // nothing about them.
-  function renderSchedule() {
-    const names = Object.fromEntries(profiles.map(p => [p.slug, p.name]));
-    const sched = ((State.config && State.config.scheduledProfiles) || []).filter(s => s.enabled && s.profile);
-    schedCard.innerHTML = '';
-    schedCard.append(cardTitle('i-clock', 'cfgProfiles.schedule.title'));
-    if (!sched.length) schedCard.append(h('p', { class: 'hint', i18n: 'cfgProfiles.schedule.none' }));
-    for (const s of sched) {
-      schedCard.append(h('div', { class: 'cfgp-sched-row' }, [
-        h('span', { class: 'mono', text: s.time || '—' }),
-        h('span', { text: '→ ' + (names[s.profile] || s.profile) }),
-        (s.days || []).length ? h('span', { class: 'hint', text: weekdayList(s.days) }) : null,
-      ].filter(Boolean)));
-    }
-    schedCard.append(h('div', { class: 'actions' }, [h('button', { class: 'secondary', i18n: 'cfgProfiles.schedule.open', onclick: async () => {
-      await navigate('settings/restarts');
-      const card = document.getElementById('sched-profiles');
-      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } })]));
-  }
-
-  async function load() {
-    let d;
-    try { d = await api.get('/api/config-profiles'); }
-    catch (e) { handleErr(e); return; }
-    if (myNav !== _navSeq) return;
-    profiles = d.profiles || [];
-    listCard.innerHTML = '';
-    listCard.append(cardTitle('i-cfgprofiles', 'cfgProfiles.list'));
-    if (!profiles.length) {
-      listCard.append(h('div', { class: 'empty-state' }, h('div', { class: 'es-hint', i18n: 'cfgProfiles.none' })));
-    }
-    for (const p of profiles) {
-      listCard.append(h('div', { class: 'profile-row' }, [
-        h('div', { class: 'profile-main' }, [
-          h('div', { class: 'profile-name', text: p.name }),
-          p.note ? h('div', { class: 'hint', text: p.note }) : null,
-          h('div', { class: 'hint', text:
-            fmtWhen(p.created) + ' · ' + tn('cfgProfiles.files', { n: p.files }) + ' · ' + bytes(p.size) }),
-        ]),
-        h('div', { class: 'profile-actions' }, [
-          h('button', { class: 'primary', i18n: 'cfgProfiles.apply', disabled: running, title: running ? t('guard.serverRunning') : null,
-            onclick: (e) => apply(p, e.currentTarget) }),
-          h('button', { class: 'secondary', i18n: 'cfgProfiles.update', onclick: (e) => update(p, e.currentTarget) }),
-          h('button', { class: 'danger', i18n: 'action.delete', onclick: (e) => del(p, e.currentTarget) }),
-        ]),
-      ]));
-    }
-    renderSchedule();
-    applyI18n();
-  }
-  await load();
-};
-
 // ----------------------------------------------------------- loot economy
 
 Views.economy = async (root) => {
   const myNav = _navSeq;
-  const running = !!State.serverStatus.running;
+  const locked = editLocked();
 
   // File picker — vanilla types.xml plus any custom (moded) types files.
   const files = ['types.xml'];
@@ -4093,7 +3616,7 @@ Views.economy = async (root) => {
   function renderTune() {
     tuneCard.innerHTML = '';
     tuneCard.append(cardTitle('i-globals', 'economy.tune.title', 'economy.tune'), h('p', { class: 'hint', i18n: 'economy.tune.hint' }));
-    if (running) tuneCard.append(runningBanner());
+    if (State.serverStatus.running) tuneCard.append(runningBanner());
     // Scope: the whole file or one category — "less military loot, more food"
     // is the usual request.
     const catSel = h('select', {});
@@ -4113,12 +3636,12 @@ Views.economy = async (root) => {
     const scaleBtn = (p) => {
       const est = h('small', { class: 'econ-est' });
       preview.push({ el: est, f: p.f });
-      return h('button', { class: 'secondary econ-scale', disabled: running, title: t('economy.tune.est'), onclick: (e) => tune(p.f, e.currentTarget) },
+      return h('button', { class: 'secondary econ-scale', disabled: locked, title: t('economy.tune.est'), onclick: (e) => tune(p.f, e.currentTarget) },
         [h('span', { i18n: p.label }), est]);
     };
     // ×1 restores the amounts captured before the first scaling — a one-click undo.
     // It sits between the "more" and "less" presets so the row reads high→low.
-    const resetBtn = h('button', { class: 'secondary econ-scale', title: t('economy.tune.reset.hint'), disabled: running, onclick: (e) => tuneReset(e.currentTarget) },
+    const resetBtn = h('button', { class: 'secondary econ-scale', title: t('economy.tune.reset.hint'), disabled: locked, onclick: (e) => tuneReset(e.currentTarget) },
       [h('span', { i18n: 'economy.tune.reset' }), h('small', { class: 'econ-est', i18n: baselineAt ? 'economy.tune.reset.sub' : 'economy.tune.reset.subNone' })]);
     const scaleMin = h('input', { type: 'checkbox', class: 'switch' });
     scaleMin.checked = tuneScaleMin;
@@ -4137,7 +3660,7 @@ Views.economy = async (root) => {
     updatePreview();
     // Say what ×1 would bring back, so it is never a blind overwrite.
     if (baselineAt) {
-      tuneCard.append(h('p', { class: 'hint', text: tn('economy.tune.baseline', { when: new Date(baselineAt * 1000).toLocaleString() }) }));
+      tuneCard.append(h('p', { class: 'hint', text: tn('economy.tune.baseline', { when: new Date(baselineAt * 1000).toLocaleString(uiLocale()) }) }));
     }
   }
 
@@ -4162,7 +3685,7 @@ Views.economy = async (root) => {
 
   async function tuneReset(btn) {
     if (!baselineAt) { toast(t('economy.tune.reset.none'), 'warn'); return; }
-    const when = new Date(baselineAt * 1000).toLocaleString();
+    const when = new Date(baselineAt * 1000).toLocaleString(uiLocale());
     if (!(await confirmModal(tn('economy.tune.reset.confirm', { when })))) return;
     await withBusy(btn, async () => {
       try {
@@ -4305,12 +3828,15 @@ function openSyncAllPicker(d) {
         try {
           const r = await api.post('/api/mods/sync-all', { only });
           const parts = [];
-          if (r.installed?.length) parts.push(`+${r.installed.length} ${t('mods.installedShort') || 'installed'}`);
-          if (r.updated?.length)   parts.push(`~${r.updated.length} ${t('mods.updatedShort') || 'updated'}`);
-          if (r.skipped?.length)   parts.push(`${r.skipped.length} ${t('mods.upToDate') || 'up-to-date'}`);
-          toast(parts.join(', ') || (t('mods.syncAll.done') || 'Done'), 'ok');
+          if (r.installed?.length) parts.push(`+${r.installed.length} ${t('mods.installedShort')}`);
+          if (r.updated?.length)   parts.push(`~${r.updated.length} ${t('mods.updatedShort')}`);
+          if (r.later?.length)     parts.push(tn('mods.stagedN', { n: r.later.length }));
+          if (r.skipped?.length)   parts.push(`${r.skipped.length} ${t('mods.upToDate')}`);
+          toast(parts.join(', ') || t('mods.syncAll.done'), 'ok');
+          if (r.failed) toast(r.failed, 'error');
           m.close();
-          await navigate('mods');
+          await refreshMods({ flash: [].concat(r.installed || [], r.updated || [], r.later || []) });
+          refreshStatus();
           reportModMissions(r);
         } catch (e) { handleErr(e); }
       }}),
@@ -4538,7 +4064,7 @@ Views.logs = async (root) => {
   // otherwise the pane stays frozen until the next line (maybe never).
   function setPaused(v) {
     paused = v;
-    pauseBtn.textContent = (v ? '▶ ' : '⏸ ') + t(v ? 'logs.resume' : 'logs.pause');
+    pauseBtn.replaceChildren(...icoText(v ? 'i-play' : 'i-pause', t(v ? 'logs.resume' : 'logs.pause')));
     pauseBtn.setAttribute('aria-pressed', String(v));
     if (!v) scheduleFlush();
   }
@@ -4633,7 +4159,7 @@ Views.logs = async (root) => {
 Views.admlog = async (root) => {
   const myNav = _navSeq;
   const typeSel = h('select', { 'aria-label': t('admlog.type.all') });
-  const types = ['all','connect','disconnect','kill','hit','chat','death','position','base','other'];
+  const types = ['all','connect','disconnect','kill','hit','death','chat','report','base','combatlog','exploit','position','other'];
   for (const tp of types) {
     typeSel.append(h('option', { value: tp === 'all' ? '' : tp, i18n: `admlog.type.${tp}` }));
   }
@@ -4710,6 +4236,7 @@ Views.admlog = async (root) => {
   { const w = adminLogWarning(); if (w) root.append(w); }
   root.append(h('div', { class: 'card' }, [
     h('div', { class: 'toolbar' }, [typeSel, fileSel, playerInp, reloadBtn, pathLbl]),
+    serverClockNote(),
     list,
     capNote,
   ]));
@@ -4737,7 +4264,7 @@ Views.rcon = async (root) => {
   // Never arm the poll if this view has been superseded (navigated away) — the
   // interval would outlive the view and write into detached DOM until the next
   // navigation cleared it.
-  const startPolling = () => { if (myNav !== _navSeq) return; if (!timer) timer = setInterval(refresh, 5000); };
+  const startPolling = () => { if (myNav !== _navSeq) return; if (!timer) timer = pollEvery(5000, refresh); };
   const stopPolling  = () => { if (timer) { clearInterval(timer); timer = 0; } };
 
   // --- Always-visible access card. The RCon password can be set/changed at
@@ -4747,9 +4274,7 @@ Views.rcon = async (root) => {
   const passInp = h('input', { type: 'password', value: cfg.rconPassword || '',
     placeholder: t('rcon.password'), 'data-help': 'rcon.password', 'aria-label': t('rcon.password'),
     autocomplete: 'new-password' });
-  const eye = h('button', { type: 'button', class: 'icon-btn eye-btn', title: t('rcon.showPassword'),
-    'aria-label': t('rcon.showPassword'), text: '👁',
-    onclick: () => { passInp.type = passInp.type === 'password' ? 'text' : 'password'; } });
+  const eye = eyeBtn(passInp);
   const portInp = h('input', { type: 'number', value: cfg.rconPort || '', 'aria-label': t('rcon.port'),
     placeholder: Number(cfg.serverPort) ? (Number(cfg.serverPort) + 4) : 'auto' });
   // The badge says what the password does right now (loadLive refines it).
@@ -4805,12 +4330,8 @@ Views.rcon = async (root) => {
       labelled('rcon-port', portInp, portInp, 'rcon.port', 'RConPort'),
       h('button', { class: 'primary', i18n: 'action.save', onclick: async () => {
         try {
-          const next = { ...(await api.get('/api/config')) };
-          next.rconPassword = passInp.value.trim();
           const p = parseInt(portInp.value, 10);
-          next.rconPort = (Number.isFinite(p) && p > 0) ? p : 0;
-          await api.post('/api/config', next);
-          State.config = next;
+          State.config = await api.post('/api/config', { rconPassword: passInp.value.trim(), rconPort: (Number.isFinite(p) && p > 0) ? p : 0 });
           toast(t('rcon.savedRestart'), 'ok');
           await navigate('rcon');
         } catch (e) { handleErr(e); }
@@ -4962,7 +4483,7 @@ Views.rcon = async (root) => {
 
 Views.events = async (root) => {
   const myNav = _navSeq;
-  const running = !!State.serverStatus.running;
+  const locked = editLocked();
   const search = h('input', { type: 'search', placeholder: t('events.search'), 'aria-label': t('events.search') });
   const chips = h('div', { class: 'pills evl-cats' });
   const tableWrap = h('div', { class: 'evl-table-wrap' });
@@ -5005,7 +4526,7 @@ Views.events = async (root) => {
   const pointsMode = (r) => {
     const pos = r.position || 'fixed';
     if (pos === 'player') return 'player';
-    if (pos === 'uniform') return 'uniform';
+    if (pos === 'uniform' && !r.points) return 'uniform'; // the Christmas trees have both
     if (/^(Ambient|Animal)/i.test(r.name)) return 'territory';
     return 'points';
   };
@@ -5027,7 +4548,7 @@ Views.events = async (root) => {
       const n = k === 'problems' ? nProblems : all.filter(fn).length;
       if (!n && k !== 'all') continue;
       chips.append(h('button', { type: 'button', class: 'pill' + (cat === k ? ' active' : '') + (k === 'problems' ? ' warn' : ''),
-        onclick: () => setCat(k) },
+        'aria-pressed': String(cat === k), onclick: () => setCat(k) },
       [h('span', { text: t(k === 'problems' ? 'vehicles.tab.problems' : 'events.cat.' + k) }), h('span', { class: 'pill-count', text: String(n) })]));
     }
   }
@@ -5184,7 +4705,7 @@ Views.events = async (root) => {
       ['restock', 'vehicles.f.restock', 'events.restock'],
     ];
     for (const [k, label, helpKey] of NUMS) {
-      const el = h('input', { type: 'number', min: '0', value: val(k) ?? '', disabled: running });
+      const el = h('input', { type: 'number', min: '0', value: val(k) ?? '', disabled: locked });
       inputs[k] = el;
       grid.append(h('div', { class: 'field' }, [
         h('div', { class: 'cfg-label' }, [withHelp(h('label', { for: assocId(el), i18n: label }), helpKey), h('code', { class: 'cfg-key', text: k })]),
@@ -5192,7 +4713,7 @@ Views.events = async (root) => {
       ]));
     }
     const sw = (k, label, helpKey) => {
-      const cb = h('input', { type: 'checkbox', class: 'switch', disabled: running });
+      const cb = h('input', { type: 'checkbox', class: 'switch', disabled: locked });
       cb.checked = Number(val(k)) === 1;
       inputs[k] = cb;
       return h('label', { class: 'cfg-bool' }, [cb, h('span', { class: 'cfg-bool-text' }, [
@@ -5209,22 +4730,22 @@ Views.events = async (root) => {
       if (!children.length) childrenWrap.append(h('p', { class: 'hint', i18n: 'events.kids.none' }));
       children.forEach((c, i) => {
         const num = (k, label, def) => {
-          const el = h('input', { type: 'number', value: c[k] ?? def, disabled: running, 'aria-label': t(label) });
+          const el = h('input', { type: 'number', value: c[k] ?? def, disabled: locked, 'aria-label': t(label) });
           el.oninput = () => { c[k] = Number(el.value) || 0; };
           return h('label', { class: 'evl-kid-num' }, [h('span', { i18n: label }), el]);
         };
         const typeIn = h('input', { type: 'text', class: 'mono', value: c.Type || '', list: 'dz-event-classes', spellcheck: 'false',
-          placeholder: t('events.child.class.ph'), disabled: running, 'aria-label': t('events.child.type') });
+          placeholder: t('events.child.class.ph'), disabled: locked, 'aria-label': t('events.child.type') });
         typeIn.oninput = () => { c.Type = typeIn.value.trim(); };
         childrenWrap.append(h('div', { class: 'evl-kid' }, [
           typeIn,
           num('Min', 'events.child.min', 0), num('Max', 'events.child.max', -1),
           num('LootMin', 'events.child.lootmin', 0), num('LootMax', 'events.child.lootmax', 0),
-          h('button', { type: 'button', class: 'icon-btn danger-text', title: t('action.delete'), 'aria-label': t('action.delete'), text: '×', disabled: running,
+          h('button', { type: 'button', class: 'icon-btn danger-text', title: t('action.delete'), 'aria-label': t('action.delete'), text: '×', disabled: locked,
             onclick: () => { children.splice(i, 1); dirty = true; renderChildren(); } }),
         ]));
       });
-      if (!running) {
+      if (!locked) {
         childrenWrap.append(h('button', { type: 'button', class: 'small secondary', i18n: 'events.addChild',
           onclick: () => { children.push({ Type: '', Min: 1, Max: -1, LootMin: 0, LootMax: 0 }); dirty = true; renderChildren(); } }));
       }
@@ -5273,17 +4794,17 @@ Views.events = async (root) => {
     ].filter(Boolean));
 
     m.body.append(...[
-      running ? h('div', { class: 'warning-bar', i18n: 'guard.serverRunning' }) : null,
+      locked ? h('div', { class: 'warning-bar', i18n: 'guard.serverRunning' }) : null,
       links,
       grid,
       bools,
       h('h4', { class: 'sub-title evl-kids-title' }, [h('span', { i18n: 'events.field.children' }), help('events.children')]),
       childrenWrap,
       h('div', { class: 'actions' }, [
-        running ? null : h('button', { type: 'button', class: 'danger-text', i18n: 'action.delete', onclick: del }),
+        locked ? null : h('button', { type: 'button', class: 'danger-text', i18n: 'action.delete', onclick: del }),
         h('span', { class: 'grow' }),
         h('button', { type: 'button', i18n: 'action.cancel', onclick: () => m.close() }),
-        running ? null : h('button', { type: 'button', class: 'primary', i18n: 'action.save', onclick: (e) => save(e.currentTarget) }),
+        locked ? null : h('button', { type: 'button', class: 'primary', i18n: 'action.save', onclick: (e) => save(e.currentTarget) }),
       ].filter(Boolean)),
     ].filter(Boolean));
   }
@@ -5306,10 +4827,10 @@ Views.events = async (root) => {
   search.oninput = () => { clearTimeout(_searchT); _searchT = setTimeout(renderTable, 200); };
 
   root.append(pageHeader('nav.events', 'events.hint', [
-    running ? null : h('button', { type: 'button', class: 'primary', onclick: newEvent }, [h('span', { html: svgIcon('i-plus', 15) }), h('span', { text: ' ' + t('events.new') })]),
+    locked ? null : h('button', { type: 'button', class: 'primary', onclick: newEvent }, [h('span', { html: svgIcon('i-plus', 15) }), h('span', { text: ' ' + t('events.new') })]),
     revealBtn({ kind: 'missionfile', path: 'db/events.xml' }),
   ].filter(Boolean)));
-  if (running) root.append(runningBanner());
+  if (State.serverStatus.running) root.append(runningBanner());
   root.append(
     problemsHost,
     summary,
@@ -5331,14 +4852,15 @@ function hhmm(v) {
   return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? m[1].padStart(2, '0') + ':' + m[2] : '';
 }
 
-// Scheduled RCon announcements UI. Renders a mini-editor inside Settings so
-// admins can add/remove lines without hand-editing manager.json.
 // scheduledRestartsCard — UI for cfg.ScheduledRestarts (HH:MM list) and
 // cfg.RestartWarnMinutes. Mutates the parent F object so the main Settings
 // save path picks up the values without a separate endpoint.
 function scheduledRestartsCard(c, F, onChange) {
   const fire = () => onChange && onChange();
-  const times = Array.isArray(c.scheduledRestarts) ? c.scheduledRestarts.slice() : [];
+  // Each time with the weekdays it is for (none: every day).
+  const days = c.scheduledRestartDays || {};
+  const times = (Array.isArray(c.scheduledRestarts) ? c.scheduledRestarts : [])
+    .map(tm => ({ at: hhmm(tm) || String(tm || '').trim(), days: (days[tm] || []).slice() })); // "6:00" → "06:00", as the field shows it
   const warnsCsv = (Array.isArray(c.restartWarnMinutes) ? c.restartWarnMinutes : [5,3,1]).join(',');
 
   const list = h('div');
@@ -5346,13 +4868,12 @@ function scheduledRestartsCard(c, F, onChange) {
 
   function render() {
     list.innerHTML = '';
-    times.forEach((tm, i) => {
-      if (hhmm(tm)) times[i] = hhmm(tm); // "6:00" → "06:00", as the field shows it
-      const inp = h('input', { type: 'time', value: hhmm(tm), style: { width: '120px' } });
-      inp.onchange = () => { times[i] = inp.value.trim(); };
-      const rm = h('button', { class: 'danger', text: '×',
+    times.forEach((r, i) => {
+      const inp = h('input', { type: 'time', value: hhmm(r.at), 'aria-label': t('settings.restarts.title') });
+      inp.onchange = () => { r.at = inp.value.trim(); };
+      const rm = h('button', { type: 'button', class: 'danger', text: '×', title: t('action.delete'), 'aria-label': t('action.delete'),
         onclick: () => { times.splice(i, 1); render(); fire(); } });
-      list.append(h('div', { class: 'row', style: { gap: '8px', marginBottom: '6px' } }, [inp, rm]));
+      list.append(h('div', { class: 'sched-row' }, [inp, weekdayPicker(r.days, (d) => { r.days = d; fire(); }), rm]));
     });
     if (times.length === 0) {
       list.append(h('p', { class: 'hint', i18n: 'settings.restarts.empty' }));
@@ -5364,7 +4885,15 @@ function scheduledRestartsCard(c, F, onChange) {
   F.scheduledRestarts = {
     type: 'list-times',
     get value() {
-      return times.map(s => (s || '').trim()).filter(Boolean);
+      return [...new Set(times.map(r => (r.at || '').trim()).filter(Boolean))];
+    },
+  };
+  F.scheduledRestartDays = {
+    type: 'map-days',
+    get value() {
+      const out = {};
+      for (const r of times) if ((r.at || '').trim() && r.days.length) out[r.at.trim()] = r.days;
+      return out;
     },
   };
   F.restartWarnMinutes = {
@@ -5379,13 +4908,14 @@ function scheduledRestartsCard(c, F, onChange) {
   return h('div', { class: 'card' }, [
     cardTitle('i-clock', 'settings.restarts.title', 'settings.restart'),
     h('p', { class: 'hint', i18n: 'settings.restarts.hint' }),
+    serverClockNote(),
     list,
     h('div', { class: 'actions' }, [
       h('button', { i18n: 'settings.restarts.add',
-        onclick: () => { times.push('04:00'); render(); fire(); } }),
+        onclick: () => { times.push({ at: '04:00', days: [] }); render(); fire(); } }),
     ]),
     h('div', { style: { marginTop: '12px' } }, [
-      h('label', { i18n: 'settings.restarts.warn' }),
+      h('label', { i18n: 'settings.restarts.warn', for: assocId(warnInput) }),
       warnInput,
       h('small', { class: 'hint', i18n: 'settings.restarts.warn.hint' }),
       (!(c.rconPassword || '').trim())
@@ -5402,14 +4932,15 @@ function scheduledProfilesCard(c, F, onChange) {
   const fire = () => onChange && onChange();
   const state = {
     items: (c.scheduledProfiles || []).map(a => ({
-      time: a.time || '', profile: a.profile || '', enabled: !!a.enabled,
+      time: a.time || '', profile: a.profile || '', enabled: !!a.enabled, days: (a.days || []).slice(),
     })),
   };
   let profiles = []; // {slug, name}
 
-  const card = h('div', { class: 'card' }, [
+  const card = h('div', { class: 'card', id: 'sched-profiles' }, [
     cardTitle('i-cfgprofiles', 'settings.schedprofiles.title'),
     h('p', { class: 'hint', i18n: 'settings.schedprofiles.hint' }),
+    serverClockNote(),
   ]);
   if (!(c.rconPassword || '').trim()) {
     card.append(h('p', { class: 'warning-bar', i18n: 'settings.rconNeeded' }));
@@ -5418,7 +4949,7 @@ function scheduledProfilesCard(c, F, onChange) {
   card.append(list);
 
   function profileSelect(cur, onch) {
-    const sel = h('select', { style: { flex: '1' }, 'aria-label': t('settings.schedprofiles.title') });
+    const sel = h('select', { 'aria-label': t('settings.schedprofiles.title') });
     sel.append(h('option', { value: '', text: '—' }));
     for (const p of profiles) {
       const o = h('option', { value: p.slug, text: p.name || p.slug });
@@ -5439,15 +4970,16 @@ function scheduledProfilesCard(c, F, onChange) {
     if (!profiles.length) list.append(h('p', { class: 'hint', i18n: 'settings.schedprofiles.none' }));
     state.items.forEach((a, i) => {
       if (hhmm(a.time)) state.items[i].time = hhmm(a.time);
-      const time = h('input', { type: 'time', value: hhmm(a.time), style: { width: '120px' } });
+      const time = h('input', { type: 'time', value: hhmm(a.time), 'aria-label': t('settings.schedprofiles.title') });
       const sel = profileSelect(a.profile, () => { state.items[i].profile = sel.value; fire(); });
-      const en = h('input', { type: 'checkbox', class: 'switch' });
+      const en = h('input', { type: 'checkbox', class: 'switch', 'aria-label': t('sched.on') });
       en.checked = !!a.enabled;
       time.onchange = () => { state.items[i].time = time.value.trim(); };
       en.onchange = () => { state.items[i].enabled = en.checked; };
-      list.append(h('div', { class: 'row', style: { gap: '8px', marginBottom: '6px' } }, [
-        time, sel, h('label', {}, [en]),
-        h('button', { class: 'danger', text: '×', onclick: () => { state.items.splice(i, 1); render(); fire(); } }),
+      list.append(h('div', { class: 'sched-row' }, [
+        time, weekdayPicker(a.days, (d) => { state.items[i].days = d; fire(); }), sel, en,
+        h('button', { type: 'button', class: 'danger', text: '×', title: t('action.delete'), 'aria-label': t('action.delete'),
+          onclick: () => { state.items.splice(i, 1); render(); fire(); } }),
       ]));
     });
     applyI18n();
@@ -5461,85 +4993,17 @@ function scheduledProfilesCard(c, F, onChange) {
     type: 'list-schedprofiles',
     get value() {
       return state.items
-        .map(a => ({ time: (a.time || '').trim(), profile: (a.profile || '').trim(), enabled: !!a.enabled }))
+        .map(a => ({ time: (a.time || '').trim(), profile: (a.profile || '').trim(), enabled: !!a.enabled, days: a.days || [] }))
         .filter(a => a.time && a.profile);
     },
   };
 
   card.append(h('div', { class: 'actions' }, [
     h('button', { i18n: 'settings.schedprofiles.add',
-      onclick: () => { state.items.push({ time: '18:00', profile: '', enabled: true }); render(); fire(); } }),
+      onclick: () => { state.items.push({ time: '18:00', profile: '', enabled: true, days: [] }); render(); fire(); } }),
   ]));
   return card;
 }
-
-function announcementsCard(c, F, onChange) {
-  const fire = () => onChange && onChange();
-  // Seed from the loaded config (single source of truth) — NOT a separate
-  // /api/announcements fetch. Announcements are now persisted by the main
-  // Settings save via the F getter below, so there's no second "Save" button
-  // to forget (and no desync that used to wipe them, item #2).
-  const state = {
-    items: (c.scheduledAnnouncements || []).map(a => ({
-      time: a.time || '', message: a.message || '', enabled: !!a.enabled,
-    })),
-  };
-
-  const card = h('div', { class: 'card' }, [
-    cardTitle('i-chat', 'settings.announcements'),
-    h('p', { class: 'hint', i18n: 'settings.announcements.hint' }),
-  ]);
-  // #4 — announcements broadcast via RCon, so they need an RCon password.
-  if (!(c.rconPassword || '').trim()) {
-    card.append(h('p', { class: 'warning-bar', i18n: 'settings.rconNeeded' }));
-  }
-  const list = h('div');
-  card.append(list);
-
-  function render() {
-    list.innerHTML = '';
-    state.items.forEach((a, i) => {
-      if (hhmm(a.time)) state.items[i].time = hhmm(a.time);
-      const time = h('input', { type: 'time', value: hhmm(a.time), style: { width: '120px' } });
-      const msg  = h('input', { type: 'text', value: a.message || '', style: { flex: '1' } });
-      const en   = h('input', { type: 'checkbox', class: 'switch' });
-      en.checked = !!a.enabled;
-      const row = h('div', { class: 'row', style: { gap: '8px', marginBottom: '6px' } }, [
-        time, msg,
-        h('label', {}, [en]),
-        h('button', { class: 'danger', text: '×',
-          onclick: () => { state.items.splice(i, 1); render(); fire(); } }),
-      ]);
-      time.onchange = () => { state.items[i].time = time.value.trim(); };
-      msg.oninput   = () => { state.items[i].message = msg.value; fire(); };
-      en.onchange   = () => { state.items[i].enabled = en.checked; };
-      list.append(row);
-    });
-  }
-  render();
-
-  // The main Settings save reads this getter (same pattern as scheduledRestarts).
-  F.scheduledAnnouncements = {
-    type: 'list-announcements',
-    get value() {
-      return state.items
-        .map(a => ({ time: (a.time || '').trim(), message: a.message || '', enabled: !!a.enabled }))
-        .filter(a => a.time);
-    },
-  };
-
-  card.append(
-    h('div', { class: 'actions' }, [
-      h('button', { i18n: 'settings.announcements.add',
-        onclick: () => { state.items.push({ time: '12:00', message: '', enabled: true }); render(); fire(); }
-      }),
-    ]),
-  );
-  return card;
-}
-
-
-
 
 // openBackupDiff shows what restoring a .bak would change. Restoring used to be
 // a leap of faith: you picked a timestamp and hoped.
@@ -5827,7 +5291,7 @@ Views.guide = async (root) => {
   };
 
   const finish = () => root.append(h('div', { class: 'guide-support' }, [
-    h('span', { class: 'guide-support-heart', text: '♥' }),
+    h('span', { class: 'guide-support-heart', 'aria-hidden': 'true', html: svgIcon('i-sponsors', 24) }),
     h('div', {}, [
       h('strong', { i18n: 'support.title' }),
       h('p', { i18n: 'support.text' }),
@@ -5906,7 +5370,7 @@ const WICON = {
 Views.weather = async (root) => {
   const myNav = _navSeq;
   await refreshStatus();
-  const running = State.serverStatus.running;
+  const locked = editLocked();
   let d;
   try { d = await api.get('/api/weather'); }
   catch (e) { handleErr(e); return; }
@@ -5918,11 +5382,11 @@ Views.weather = async (root) => {
   root.append(pageHeader('nav.weather', 'weather.subtitle', [revealBtn({ kind: 'missionfile', path: 'cfgweather.xml' })]));
   const wrap = h('div');
   root.append(wrap);
-  if (running) wrap.append(runningBanner());
+  if (State.serverStatus.running) wrap.append(runningBanner());
 
   // How gradually weather moves — shared by the presets and the manual
   // values, so it sits with the presets, above both.
-  const transSel = h('select', { id: 'weather-trans', 'aria-label': t('weather.trans.title'), disabled: running }, [
+  const transSel = h('select', { id: 'weather-trans', 'aria-label': t('weather.trans.title'), disabled: locked }, [
     h('option', { value: 'smooth', i18n: 'weather.trans.smooth' }),
     h('option', { value: 'normal', i18n: 'weather.trans.normal' }),
     h('option', { value: 'fast',   i18n: 'weather.trans.fast' }),
@@ -5934,7 +5398,7 @@ Views.weather = async (root) => {
   // weather — the vanilla cfgweather.xml ships present but with enable="0".
   const matchedBadge = h('span', { class: 'badge' });
   const disabledNote = h('p', { class: 'hint', i18n: 'weather.disabled' });
-  const presetTile = (name) => h('button', { type: 'button', class: 'preset-tile', 'data-name': name, disabled: running, onclick: () => applyPreset(name) }, [
+  const presetTile = (name) => h('button', { type: 'button', class: 'preset-tile', 'data-name': name, disabled: locked, onclick: () => applyPreset(name) }, [
     h('span', { class: 'ic', html: WICON[name] || '' }),
     h('span', { i18n: 'weather.preset.' + name }),
   ]);
@@ -5968,7 +5432,7 @@ Views.weather = async (root) => {
     const fmt = (n) => unit === '%' ? n + '%' : n + ' ' + t('unit.mps');
     const out = h('span', { class: 'slider-val' });
     const range = h('input', { type: 'range', class: 'wslider', min: '0', max: String(max), step,
-      style: { flex: '1' }, 'aria-label': t(labelKey), disabled: running });
+      style: { flex: '1' }, 'aria-label': t(labelKey), disabled: locked });
     const fill = () => range.style.setProperty('--val', (Number(range.value) / max * 100) + '%');
     const set = (v) => { range.value = String(toDisplay(v)); out.textContent = fmt(Number(range.value)); fill(); };
     range.oninput = () => { out.textContent = fmt(Number(range.value)); fill(); };
@@ -5989,7 +5453,7 @@ Views.weather = async (root) => {
   const snow = sliderRow('weather.snowfall', 'snowy', params.snowfall, { help: 'weather.snowfall' });
   const storm = sliderRow('weather.storm', 'storm', params.stormDensity, { help: 'weather.storm' });
   const wind = sliderRow('weather.wind', 'wind', params.wind, { unit: 'm/s', max: 20, step: '0.5', help: 'weather.wind' });
-  const dynChk = h('input', { type: 'checkbox', class: 'switch', disabled: running });
+  const dynChk = h('input', { type: 'checkbox', class: 'switch', disabled: locked });
   dynChk.checked = !!params.dynamic;
 
   // Live "what players will see" preview, updated as the sliders move.
@@ -6034,7 +5498,7 @@ Views.weather = async (root) => {
     oc.row, fog.row, rain.row, wind.row, snow.row, storm.row,
     h('label', { class: 'wx-dyn' }, [dynChk, h('span', { i18n: 'weather.custom.dynamic' }), help('weather.dynamic')]),
     h('div', { class: 'actions' }, [
-      h('button', { type: 'button', class: 'primary', i18n: 'weather.apply', disabled: running,
+      h('button', { type: 'button', class: 'primary', i18n: 'weather.apply', disabled: locked,
         onclick: (e) => withBusy(e.currentTarget, async () => {
           try {
             const r = await api.post('/api/weather/custom', {
@@ -6052,211 +5516,12 @@ Views.weather = async (root) => {
   ]));
 
   // ---- in-game time: day/night planner (features.js)
-  const dn = dayNightCard(tm, d.map, running);
+  const dn = dayNightCard(tm, d.map, locked);
   wrap.append(dn);
   root._isDirty = () => dn.isDirty();
 };
 
-// --------------------------------------------------------------------- wipe
-
-Views.wipe = async (root) => {
-  const d = await api.get('/api/wipe/preview');
-  root.append(pageHeader('nav.wipe', 'wipe.subtitle', [revealBtn({ kind: 'mission' }, { label: 'folders.mission' })]));
-  const wrap = h('div');
-  root.append(wrap);
-
-  if (d.serverRunning) wrap.append(runningBanner());
-
-  const folders = d.folders || [];
-  const list = h('div');
-  if (folders.length === 0) {
-    list.append(h('p', { class: 'hint', i18n: 'wipe.nothing' }));
-  } else {
-    const tbl = h('table');
-    tbl.append(h('thead', {}, h('tr', {}, [h('th', { i18n: 'col.storage' }), h('th', { i18n: 'col.size' })])));
-    const tb = h('tbody');
-    for (const f of folders) {
-      tb.append(h('tr', {}, [h('td', { text: f.name }), h('td', { text: bytes(f.sizeBytes) })]));
-    }
-    tbl.append(tb);
-    list.append(tbl);
-  }
-
-  // What goes: everything, or the world only — bases, vehicles, tents and
-  // the economy's state (storage_N/data) while players keep their characters
-  // (players.db). New vehicle numbers, for one, show at once after it.
-  let mode = 'all';
-  const sizeAll = folders.reduce((s, f) => s + (f.sizeBytes || 0), 0);
-  const sizeWorld = folders.reduce((s, f) => s + (f.worldBytes || 0), 0);
-  const canWorld = folders.some(f => f.worldBytes > 0 || f.hasPlayers);
-  const modeCard = (id, icon, size) => {
-    const radio = h('input', { type: 'radio', name: 'wipe-mode', value: id });
-    radio.checked = mode === id;
-    radio.onchange = () => { mode = id; refreshBtnState(); };
-    return h('label', { class: 'wipe-mode' }, [
-      radio,
-      h('span', { class: 'wipe-mode-ico', html: svgIcon(icon, 22) }),
-      h('span', { class: 'wipe-mode-main' }, [
-        h('b', { i18n: 'wipe.mode.' + id }),
-        h('span', { class: 'hint', i18n: 'wipe.mode.' + id + '.sub' }),
-      ]),
-      h('span', { class: 'wipe-mode-size mono', text: bytes(size) }),
-    ]);
-  };
-  const modes = canWorld ? h('div', { class: 'wipe-modes', role: 'radiogroup' }, [
-    modeCard('all', 'i-wipe', sizeAll),
-    modeCard('world', 'i-globals', sizeWorld),
-  ]) : null;
-
-  const confirm = h('input', { type: 'checkbox' });
-  const wipeBtn = h('button', { class: 'danger',
-    disabled: true,
-    onclick: async (e) => {
-      const btn = e.currentTarget; // before the await — null afterwards
-      // Checkbox + button + THIS modal: an irreversible multi-folder delete
-      // deserves the same danger confirm as deleting a single event.
-      const world = mode === 'world';
-      if (!(await confirmModal(t(world ? 'wipe.world.warning' : 'wipe.warning'), { danger: true, okText: wipeBtn.textContent }))) return;
-      await withBusy(btn, async () => {
-        try {
-          await api.post('/api/wipe', { mode });
-          toast(t(world ? 'wipe.world.done' : 'wipe.done'), 'ok');
-          await navigate('wipe');
-        } catch (err) { handleErr(err); }
-      });
-    } });
-  const refreshBtnState = () => {
-    wipeBtn.textContent = t(mode === 'world' ? 'wipe.world.button' : 'wipe.button');
-    wipeBtn.disabled = !(confirm.checked && !d.serverRunning && folders.length > 0 && (mode !== 'world' || sizeWorld > 0));
-  };
-  confirm.onchange = refreshBtnState;
-  refreshBtnState();
-
-  wrap.append(h('div', { class: 'card', style: { borderColor: 'var(--error)' } }, [
-    h('h3', { i18n: 'nav.wipe' }),
-    h('p', { class: 'warning-bar', i18n: 'wipe.warning', 'data-help': 'wipe' }),
-    h('p', { class: 'hint', i18n: 'wipe.whatItDoes' }),
-    h('p', { class: 'hint', i18n: 'wipe.backupNote' }),
-    d.instanceId ? h('p', { class: 'hint', text: 'instanceId: ' + d.instanceId }) : null,
-    h('h4', { i18n: 'wipe.preview.title' }),
-    list,
-    modes,
-    d.serverRunning ? h('p', { class: 'hint', i18n: 'wipe.serverRunning' }) : null,
-    folders.length ? h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '10px 0' } }, [confirm, h('span', { i18n: 'wipe.confirm' })]) : null,
-    folders.length ? h('div', { class: 'actions' }, [wipeBtn]) : null,
-  ]));
-
-  // ---- previous wipes, and putting one back -------------------------------
-  const undoCard = h('div', { class: 'card' });
-  wrap.append(undoCard);
-
-  async function refreshWipes() {
-    undoCard.innerHTML = '';
-    undoCard.append(
-      withHelp(h('h3', { i18n: 'wipe.undo.title' }), 'wipe.undo'),
-      h('p', { class: 'hint', i18n: 'wipe.undo.hint' }),
-    );
-    let w;
-    try { w = await api.get('/api/wipe/list'); }
-    catch (e) { handleErr(e); return; }
-
-    const sets = w.wipes || [];
-    if (!sets.length) {
-      undoCard.append(h('p', { class: 'hint', i18n: 'wipe.undo.none' }));
-      applyI18n();
-      return;
-    }
-    for (const set of sets) {
-      const when = set.when ? new Date(set.when).toLocaleString() : set.id;
-      // Blocked means the mission has that folder again: restoring would bury
-      // a world players have been building on since the wipe.
-      const blocked = (set.blocked || []).length > 0;
-      undoCard.append(h('div', { class: 'wipe-set' + (blocked ? ' blocked' : '') }, [
-        h('div', { class: 'grow' }, [
-          h('strong', { text: when }),
-          set.world ? h('span', { class: 'badge info wipe-world-tag', i18n: 'wipe.mode.world' }) : null,
-          h('div', { class: 'hint', text: (set.folders || []).join(', ') + ' · ' + bytes(set.size || 0) }),
-          blocked ? h('div', { class: 'wipe-blocked', text: t('wipe.undo.blocked').replace('{names}', set.blocked.join(', ')) }) : null,
-        ]),
-        h('button', {
-          class: 'secondary', i18n: 'wipe.undo.button',
-          disabled: blocked || d.serverRunning,
-          onclick: async (e) => {
-            const btn = e.currentTarget; // capture BEFORE the await
-            if (!(await confirmModal(t('wipe.undo.confirm').replace('{when}', when), { okText: t('wipe.undo.button') }))) return;
-            await withBusy(btn, async () => {
-              try {
-                const r = await api.post('/api/wipe/restore', { id: set.id });
-                toast(t('wipe.undo.done').replace('{n}', r.count), 'ok');
-                await navigate('wipe');
-              } catch (err) { handleErr(err); }
-            });
-          },
-        }),
-      ]));
-    }
-    applyI18n();
-  }
-  await refreshWipes();
-};
-
 // Views.settings lives in sections.js (one tab per topic).
-
-// intervalAnnouncementsCard — repeat a message every N minutes while running.
-function intervalAnnouncementsCard(c, F, onChange) {
-  const fire = () => onChange && onChange();
-  const state = {
-    items: (c.intervalAnnouncements || []).map(a => ({
-      intervalMinutes: a.intervalMinutes || 30, message: a.message || '', enabled: !!a.enabled,
-    })),
-  };
-  const card = h('div', { class: 'card' }, [
-    cardTitle('i-chat', 'settings.intervalAnn'),
-    h('p', { class: 'hint', i18n: 'settings.intervalAnn.hint' }),
-  ]);
-  if (!(c.rconPassword || '').trim()) {
-    card.append(h('p', { class: 'warning-bar', i18n: 'settings.rconNeeded' }));
-  }
-  const list = h('div');
-  card.append(list);
-
-  function render() {
-    list.innerHTML = '';
-    state.items.forEach((a, i) => {
-      const every = h('input', { type: 'number', min: '1', value: a.intervalMinutes, style: { width: '80px' } });
-      const msg = h('input', { type: 'text', value: a.message || '', style: { flex: '1' } });
-      const en = h('input', { type: 'checkbox', class: 'switch' });
-      en.checked = !!a.enabled;
-      const row = h('div', { class: 'row', style: { gap: '8px', marginBottom: '6px' } }, [
-        h('span', { class: 'k', i18n: 'settings.intervalAnn.every' }), every,
-        h('span', { class: 'k', i18n: 'settings.intervalAnn.min' }),
-        msg,
-        h('label', {}, [en]),
-        h('button', { class: 'danger', text: '×', onclick: () => { state.items.splice(i, 1); render(); fire(); } }),
-      ]);
-      every.onchange = () => { state.items[i].intervalMinutes = parseInt(every.value, 10) || 0; };
-      msg.oninput = () => { state.items[i].message = msg.value; fire(); };
-      en.onchange = () => { state.items[i].enabled = en.checked; };
-      list.append(row);
-    });
-  }
-  render();
-
-  F.intervalAnnouncements = {
-    type: 'list-interval',
-    get value() {
-      return state.items
-        .map(a => ({ intervalMinutes: parseInt(a.intervalMinutes, 10) || 0, message: a.message || '', enabled: !!a.enabled }))
-        .filter(a => a.intervalMinutes > 0);
-    },
-  };
-
-  card.append(h('div', { class: 'actions' }, [
-    h('button', { i18n: 'settings.intervalAnn.add',
-      onclick: () => { state.items.push({ intervalMinutes: 30, message: '', enabled: true }); render(); fire(); } }),
-  ]));
-  return card;
-}
 
 function backupCard() {
   const fileInp = h('input', { type: 'file', accept: '.zip', 'aria-label': t('settings.backup.import') });
@@ -6307,13 +5572,13 @@ function backupCard() {
 function donateLinks() {
   return [
     h('a', { href: 'https://buymeacoffee.com/aristarh.ucolov', target: '_blank', rel: 'noopener', class: 'coffee' }, [
-      '☕ ', h('span', { i18n: 'support.coffee' }),
+      h('span', { class: 'ico-in', 'aria-hidden': 'true', html: svgIcon('i-cup', 17) }), h('span', { i18n: 'support.coffee' }),
     ]),
     h('a', { href: 'https://ko-fi.com/aristarhucolov', target: '_blank', rel: 'noopener', class: 'kofi' }, [
-      '🧡 ', h('span', { i18n: 'support.kofi' }),
+      h('span', { class: 'ico-in', 'aria-hidden': 'true', html: svgIcon('i-mug', 17) }), h('span', { i18n: 'support.kofi' }),
     ]),
     h('a', { href: 'https://www.donationalerts.com/r/aristarh_ucolov', target: '_blank', rel: 'noopener', class: 'da' }, [
-      '♥ ', h('span', { i18n: 'support.donationalerts' }),
+      h('span', { class: 'ico-in', 'aria-hidden': 'true', html: svgIcon('i-sponsors', 16) }), h('span', { i18n: 'support.donationalerts' }),
     ]),
   ];
 }
@@ -6352,7 +5617,7 @@ function setTheme(mode) {
   }
   document.documentElement.setAttribute('data-theme', applied);
   const btn = document.querySelector('#theme-toggle .theme-icon');
-  if (btn) btn.textContent = applied === 'light' ? '☀' : '☾';
+  if (btn) btn.innerHTML = svgIcon(applied === 'light' ? 'i-sun' : 'i-moon', 17);
   // Keep mobile browser chrome in sync with the panel background.
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', applied === 'light' ? '#f4f6fa' : '#0c0f16');
@@ -6517,12 +5782,16 @@ Views.profiles = async (root) => {
     }
   }
 
+  // A row of the tree; path is set for files only.
+  const treeNode = (path, name, onclick) => keyClick(h('div', Object.assign({ class: 'tree-node' + (path ? '' : ' dir'), onclick }, path ? { 'data-path': path } : {}), [
+    h('span', { class: 'node-ico', 'aria-hidden': 'true', html: svgIcon(path ? 'i-file' : 'i-files', 14) }), h('span', { text: name })]));
+
   // Returns how many entries the folder has (-1 when it could not be read).
   async function renderDir(rel) {
     tree.innerHTML = '';
     if (rel) {
       const up = rel.split('/').slice(0, -1).join('/');
-      tree.appendChild(h('div', { class: 'tree-node dir', text: '../', onclick: () => renderDir(up) }));
+      tree.appendChild(treeNode('', '..', () => renderDir(up)));
     }
     try {
       const r = await api.get('/api/profiles/tree?path=' + encodeURIComponent(rel));
@@ -6531,11 +5800,7 @@ Views.profiles = async (root) => {
         tree.appendChild(h('p', { class: 'hint', i18n: 'profiles.empty' }));
       }
       for (const e of entries) {
-        if (e.isDir) {
-          tree.appendChild(h('div', { class: 'tree-node dir', text: e.name + '/', onclick: () => renderDir(e.path) }));
-        } else {
-          tree.appendChild(h('div', { class: 'tree-node', 'data-path': e.path, text: e.name, onclick: () => pickFile(e.path) }));
-        }
+        tree.appendChild(e.isDir ? treeNode('', e.name, () => renderDir(e.path)) : treeNode(e.path, e.name, () => pickFile(e.path)));
       }
       markActive();
       return entries.length;
@@ -6552,6 +5817,8 @@ Views.profiles = async (root) => {
     pageHeader('nav.profiles', 'profiles.subtitle'),
     h('div', { class: 'card' }, [
       h('p', { class: 'hint', i18n: 'profiles.hint' }),
+      // Not the files the server reads once at start: these belong to the mods.
+      State.serverStatus.running ? h('div', { class: 'live-note' }, [h('span', { class: 'live-note-icon', html: svgIcon('i-clock', 15) }), h('span', { i18n: 'profiles.live' })]) : null,
       twoCol,
     ]),
   );
@@ -6651,6 +5918,7 @@ async function main() {
     }
 
     State.config = await api.get('/api/config');
+    _configAt = Date.now();
     let wantLang = State.config.language;
     // A brand-new install greets the admin in their browser's language
     // (uk-UA → Українська, pt-BR → Português do Brasil…) instead of English.
@@ -6681,10 +5949,11 @@ async function main() {
     // Multi-server: the switcher, and the server list the dashboard and the
     // command palette use.
     await setupServerSwitcher();
+    setupProfileSwitcher();
     setupLogoutButton();
     await refreshStatus();
     if (window._statusInterval) clearInterval(window._statusInterval);
-    window._statusInterval = setInterval(refreshStatus, 5000);
+    window._statusInterval = pollEvery(5000, refreshStatus);
     // Support footer is rendered once here (outside #view) so it appears under
     // every section without any chance of duplication.
     renderSupportFooter();
@@ -6722,7 +5991,7 @@ function startWatchlistPing() {
     if (!seedOnly && seen) {
       const fresh = events.filter(e => e.at > seen);
       for (const e of fresh.slice(-3)) {
-        toast('👁 ' + t('watchping.connected').replace('{name}', e.name), 'warn');
+        toast(t('watchping.connected').replace('{name}', e.name), 'warn');
       }
     }
     localStorage.setItem(KEY, newest);
@@ -6759,6 +6028,20 @@ function maybeShowWhatsNew() {
   if (seen && seen !== cur) openChangelog(true);
 }
 
+// changelogNote is one note with what it is about in bold: the part before the
+// first colon or full stop, when that is short enough to be a heading.
+function changelogNote(note) {
+  const m = /^([^:.!?]{3,70}?[:.!])(\s+)(.+)$/s.exec(note);
+  if (!m) return h('li', { text: note });
+  return h('li', {}, [h('b', { text: m[1] }), m[2] + m[3]]);
+}
+
+function changelogDate(iso) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso || '');
+  if (!m) return iso || '';
+  return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
 // openChangelog fetches the release notes and shows them in a modal. `auto` is
 // true when triggered by an update (stay quiet on error) vs. a manual click.
 async function openChangelog(auto) {
@@ -6770,15 +6053,16 @@ async function openChangelog(auto) {
   const m = openModal({ title: t('whatsnew.title'), wide: true });
   m.body.append(h('p', { class: 'hint', text: (t('whatsnew.version') || 'Version {v}').replace('{v}', d.current || '') }));
   const host = h('div', { class: 'changelog' });
-  for (const r of releases) {
-    host.append(h('div', { class: 'changelog-rel' }, [
-      h('div', { class: 'changelog-head' }, [
+  // The newest release lies open, the older ones are a line each.
+  releases.forEach((r, i) => {
+    host.append(h('details', { class: 'changelog-rel', ...(i === 0 ? { open: '' } : {}) }, [
+      h('summary', { class: 'changelog-head' }, [
         h('span', { class: 'changelog-ver', text: 'v' + r.version }),
-        h('span', { class: 'changelog-date', text: r.date || '' }),
+        h('span', { class: 'changelog-date', text: changelogDate(r.date) }),
       ]),
-      h('ul', { class: 'changelog-notes' }, (r.notes || []).map(n => h('li', { text: n }))),
+      h('ul', { class: 'changelog-notes' }, (r.notes || []).map(changelogNote)),
     ]));
-  }
+  });
   m.body.append(host);
   m.body.append(h('div', { class: 'actions' }, [
     h('button', { class: 'primary', i18n: 'action.close', onclick: () => m.close() }),
@@ -6927,7 +6211,7 @@ Views.missiondb = async (root) => {
   const wrap = h('div');
   if (State.serverStatus.running) wrap.append(runningBanner());
 
-  const fileSelect = h('select', {});
+  const fileSelect = h('select', { 'aria-label': t('col.file') });
   for (const f of d.files) {
     const label = f.exists ? `${f.path} (${bytes(f.size)})` : `${f.path} (${t('file.missing')})`;
     const opt = h('option', { value: f.path, text: label });
@@ -6986,10 +6270,25 @@ Views.missiondb = async (root) => {
 
 // --------------------------------------------------------------------- players
 
+// keyClick lets something that is not a button be pressed from the keyboard.
+function keyClick(el) {
+  el.setAttribute('role', 'button');
+  el.tabIndex = 0;
+  el.addEventListener('keydown', (e) => {
+    if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); el.click(); }
+  });
+  return el;
+}
+
+// nameLink is a player's name that opens their profile. It stays a span so
+// the name can still be selected and copied.
+function nameLink(attrs) {
+  return keyClick(h('span', Object.assign({}, attrs, { class: ((attrs.class || '') + ' player-link').trim() })));
+}
+
 // playerNameLink is a clickable player name that opens their profile panel.
 function playerNameLink(p, opts = {}) {
-  return h('span', Object.assign({ class: 'player-link', text: p.name || '—',
-    onclick: () => openPlayerProfile(p.key) }, opts));
+  return nameLink(Object.assign({ text: p.name || '—', onclick: () => openPlayerProfile(p.key) }, opts));
 }
 
 // The Players page, the player profile and the ban / kick dialogs live in
@@ -6999,7 +6298,7 @@ function fmtWhen(rfc) {
   if (!rfc) return '—';
   const d = new Date(rfc);
   if (isNaN(d)) return rfc;
-  return d.toLocaleDateString() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  return d.toLocaleDateString(uiLocale()) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
 // fmtMinutes renders a duration with the UI language's units ("1 h 4 min",
 // "1 ч 4 мин") — the hard-coded "1h 4m" read as English everywhere.
@@ -7057,8 +6356,9 @@ Views.leaderboard = async (root) => {
       eligible: p => (p.kills || 0) >= KD_MIN_KILLS },
     sessions: { label: 'leaderboard.metric.sessions', val: p => p.sessions || 0 },
   };
-  const medals = ['🥇', '🥈', '🥉'];
-  let cur = 'playtime';
+  const ranks = (m, p) => (!m.eligible || m.eligible(p)) && m.val(p) > 0;
+  // The first board that has anybody on it.
+  let cur = Object.keys(metrics).find(k => list.some(p => ranks(metrics[k], p))) || 'playtime';
 
   const card = h('div', { class: 'card' });
   root.append(card);
@@ -7083,12 +6383,12 @@ Views.leaderboard = async (root) => {
     const m = metrics[cur];
     if (m.eligible) card.append(h('p', { class: 'hint lb-note', text: tn('leaderboard.kdMin', { n: KD_MIN_KILLS }) }));
     const ranked = list
-      .filter(p => (showBanned || !isBanned(p)) && (!m.eligible || m.eligible(p)) && m.val(p) > 0)
+      .filter(p => (showBanned || !isBanned(p)) && ranks(m, p))
       .sort((a, b) => m.val(b) - m.val(a))
       .slice(0, 50);
 
     if (!ranked.length) {
-      card.append(h('div', { class: 'empty-state' }, h('div', { class: 'es-hint', i18n: 'leaderboard.empty' })));
+      card.append(h('div', { class: 'empty-state' }, h('div', { class: 'es-hint', i18n: 'leaderboard.nobody' })));
       return;
     }
 
@@ -7098,7 +6398,7 @@ Views.leaderboard = async (root) => {
       { key: 'playtime', i18n: 'col.playtime', val: p => fmtMinutes(p.playtimeMinutes || 0) },
       { key: 'kills', i18n: 'col.kills', val: p => String(p.kills || 0) },
       { key: 'deaths', i18n: 'col.deaths', val: p => String(p.deaths || 0) },
-      { key: 'kd', i18n: 'col.kd', val: p => (p.deaths ? ((p.kills || 0) / p.deaths) : (p.kills || 0)).toFixed(2) },
+      { key: 'kd', i18n: 'col.kd', val: p => decimals(p.deaths ? (p.kills || 0) / p.deaths : (p.kills || 0), 2) },
       { key: 'sessions', i18n: 'col.sessions', val: p => String(p.sessions || 0) },
     ];
     // Phone: only the ranked column stays next to the name (pl-hide-sm).
@@ -7113,11 +6413,11 @@ Views.leaderboard = async (root) => {
     ranked.forEach((p, i) => {
       tb.append(h('tr', { class: i < 3 ? 'lb-top' : '' }, [
         h('td', { class: 'lb-rank' }, i < 3
-          ? h('span', { class: 'lb-medal', text: medals[i] })
+          ? h('span', { class: 'lb-medal', role: 'img', 'aria-label': String(i + 1), html: medalArt(i + 1) })
           : h('span', { text: String(i + 1) })),
         h('td', { class: 'pl-name' }, [
           playerNameLink(p, { style: { fontWeight: '600' } }),
-          p.watch ? h('span', { class: 'lb-star', text: '★', title: t('players.watched'), 'aria-label': t('players.watched') }) : null,
+          p.watch ? h('span', { class: 'lb-star', html: svgIcon('i-star', 14), title: t('players.watched'), role: 'img', 'aria-label': t('players.watched') }) : null,
           isBanned(p) ? h('span', { class: 'badge err lb-banned', i18n: 'profile.banned' }) : null,
         ]),
         ...cols.map(c => h('td', { class: colCls(c, 'lb-score'), text: c.val(p) })),
@@ -7716,12 +7016,13 @@ function drawPoi(parent, poi, w2s) {
   const major = type === 'city' || type === 'capital' || type === 'air' || type === 'mil';
   const tier = major ? 'major' : poi.detail ? 'detail' : 'minor';
   const g = svgEl('g', { class: 'gm-poi-g gm-tier-' + tier + ' gm-t-' + (type === 'capital' ? 'city gm-t-capital' : type),
-    'data-sx': sx, 'data-sy': sy, transform: `translate(${sx} ${sy})` }, parent);
+    'data-sx': sx, 'data-sy': sy, 'data-rank': ['capital', 'city', 'air', 'mil', 'town', 'sea', 'hill'].indexOf(type) + 1 || 9,
+    transform: `translate(${sx} ${sy})` }, parent);
   const tri = (r) => `M 0 ${-r} L ${r} ${r * 0.85} L ${-r} ${r * 0.85} Z`;
   const dia = (r) => `M 0 ${-r} L ${r} 0 L 0 ${r} L ${-r} 0 Z`;
   if (type === 'sea') {
     // A bay's name only, centred on the water.
-    svgEl('text', { x: 0, y: 3, class: 'gm-town-label gm-sea-label', 'text-anchor': 'middle' }, g).textContent = poi.n;
+    svgEl('text', { x: 0, y: 0, dy: '.35em', class: 'gm-town-label gm-sea-label', 'text-anchor': 'middle' }, g).textContent = poi.n;
     return;
   }
   if (type === 'city' || type === 'capital') {
@@ -7741,7 +7042,7 @@ function drawPoi(parent, poi, w2s) {
   const cls = type === 'capital' ? 'gm-town-label gm-city-label gm-capital-label'
     : type === 'city' ? 'gm-town-label gm-city-label'
       : type === 'hill' ? 'gm-town-label gm-hill-label' : 'gm-town-label';
-  svgEl('text', { x: type === 'capital' ? 6 : 4.8, y: 3, class: cls }, g).textContent = poi.n;
+  svgEl('text', { x: type === 'capital' ? 6.5 : type === 'city' ? 5.8 : 4.8, y: 0, dy: '.35em', class: cls }, g).textContent = poi.n;
 }
 
 // buildGameMap draws a correctly-scaled, license-safe schematic map: a 1 km
@@ -7862,7 +7163,7 @@ function buildGameMap(map, opts = {}) {
 
   // ---- pan / zoom (root viewBox mutation) -------------------------------
   const view = { x: 0, y: 0, w: S, h: S };
-  const MINW = S / 10; // deepest zoom ≈ 10×
+  const MINW = S / (opts.deep || 10); // deepest zoom, 10× unless a page needs more
   // Marker and label sizes are tuned on the 760px desktop map. widthPx is the
   // map's real width on screen (~330px on a phone), so they keep that screen
   // size on any screen and at any zoom instead of shrinking to smudges.
@@ -7913,6 +7214,37 @@ function buildGameMap(map, opts = {}) {
     for (const g of marks.querySelectorAll('.gm-poi-g')) {
       g.setAttribute('transform', `translate(${g.getAttribute('data-sx')} ${g.getAttribute('data-sy')}) scale(${kk})`);
     }
+    placeNames(sc);
+  }
+  // Names never cover one another: of two that would, the more important place
+  // keeps its own, and the other comes back as the map is zoomed in. A name
+  // that would run off the map goes to the other side of its mark.
+  let names = null, namesFor = '';
+  function placeNames(sc) {
+    const key = marks.getAttribute('class') + svg.classList.contains('gm-narrow') + svg.classList.contains('gm-has-shape') + svg.classList.contains('gm-has-terrain');
+    if (!names || key !== namesFor) { // other names are shown now, or larger ones
+      const all = [...marks.querySelectorAll('.gm-town-label')];
+      for (const el of all) {
+        el.classList.remove('gm-name-off');
+        if (el._x0 == null) el._x0 = Number(el.getAttribute('x')); else el.setAttribute('x', el._x0);
+      }
+      names = all.map(el => {
+        const g = el.parentNode, b = el.getBBox();
+        return { el, b, turned: false, x: Number(g.getAttribute('data-sx')), y: Number(g.getAttribute('data-sy')), rank: Number(g.getAttribute('data-rank')) };
+      }).filter(n => n.b.width).sort((p, q) => p.rank - q.rank);
+      namesFor = key;
+    }
+    const taken = [];
+    for (const n of names) {
+      const turned = n.x + (n.b.x + n.b.width) * sc > S || n.x + n.b.x * sc < 0;
+      const bx = turned ? -n.b.x - n.b.width : n.b.x;
+      if (turned !== n.turned) { n.turned = turned; n.el.setAttribute('x', n.el._x0 + bx - n.b.x); }
+      const l = n.x + (bx - 3) * sc, r = l + (n.b.width + 6) * sc, t = n.y + n.b.y * sc, b = t + n.b.height * sc;
+      const over = taken.some(o => l < o.r && o.l < r && t < o.b && o.t < b);
+      n.el.classList.toggle('gm-name-off', over);
+      if (!over) taken.push({ l, r, t, b });
+    }
+    if (!names.length) names = null; // the map is not on the screen yet
   }
   function applyView() {
     view.w = Math.min(S, Math.max(MINW, view.w));
@@ -7946,7 +7278,7 @@ function buildGameMap(map, opts = {}) {
   // Moves the picture while it is being lined up (calibration, features.js).
   gm.setImageBounds = (c) => { if (imgEl) placeImage(imgEl, c); };
   // Labels added later (the world's place names) take the current zoom.
-  gm.refreshPois = () => { lastPoiK = -1; updatePois(); };
+  gm.refreshPois = () => { lastPoiK = -1; names = null; updatePois(); };
   // useImage shows a picture that appeared since the map was built (the one
   // drawn from the world's files) instead of the schematic or placeholder.
   gm.useImage = (m) => {
@@ -8078,7 +7410,7 @@ function buildGameMap(map, opts = {}) {
     zbtn('⟲', 'map.zoomReset', () => gm.resetView()),
   ]);
   if (typeof attachMapLayers === 'function') attachMapLayers(gm, map, opts);
-  if (typeof attachMapTools === 'function') attachMapTools(gm, map, opts);
+  if (typeof attachMapTools === 'function') attachMapTools(gm, map);
 
   return gm;
 }
@@ -8432,6 +7764,8 @@ function heatBaseText(b) {
     placed: 'heatmap.act.placed', built: 'heatmap.act.built', destroyed: 'heatmap.act.destroyed',
     'flag-up': 'heatmap.act.flagUp', 'flag-down': 'heatmap.act.flagDown',
     'dug-in': 'heatmap.act.dugIn', 'dug-out': 'heatmap.act.dugOut',
+    dismantled: 'heatmap.act.dismantled', repaired: 'heatmap.act.repaired', folded: 'heatmap.act.folded',
+    'wire-on': 'heatmap.act.wireOn', 'wire-off': 'heatmap.act.wireOff',
   }[b.action] || 'heatmap.act.placed';
   let s = t(key).replace('{player}', b.player || '—').replace('{what}', b.object || b.class || '?').replace('{part}', b.part || '');
   if (b.tool && b.tool !== 'hands') s += ' · ' + b.tool;
@@ -8463,8 +7797,8 @@ const PS_PARAM_UNIT = {
 Views.spawnpoints = async (root) => {
   const myNav = _navSeq;
   root.append(pageHeader('nav.spawnpoints', 'spawnpoints.subtitle', [revealBtn({ kind: 'missionfile', path: 'cfgplayerspawnpoints.xml' })]));
-  const running = !!State.serverStatus.running;
-  if (running) root.append(runningBanner());
+  const locked = editLocked();
+  if (State.serverStatus.running) root.append(runningBanner());
 
   let d;
   try { d = await api.get('/api/spawnpoints'); }
@@ -8508,7 +7842,7 @@ Views.spawnpoints = async (root) => {
 
   // ---- saving: bottom button + a sticky bar while anything is unsaved
   const saveBtn = h('button', { type: 'button', class: 'primary', i18n: 'action.save', disabled: true, onclick: (e) => save(e.currentTarget) });
-  const barSave = h('button', { type: 'button', class: 'primary small', i18n: 'action.save', disabled: running, onclick: (e) => save(e.currentTarget) });
+  const barSave = h('button', { type: 'button', class: 'primary small', i18n: 'action.save', disabled: locked, onclick: (e) => save(e.currentTarget) });
   const undoBtn = h('button', { type: 'button', class: 'secondary small', i18n: 'map.undo', title: t('map.undo.hint'), onclick: () => undoStep() });
   const bar = h('div', { class: 'sticky-save', hidden: true }, [
     h('span', { i18n: 'map.unsaved' }), h('span', { class: 'grow' }), undoBtn,
@@ -8519,7 +7853,7 @@ Views.spawnpoints = async (root) => {
   function updateBar() {
     const dirty = isDirty();
     bar.hidden = !dirty;
-    saveBtn.disabled = running || !dirty;
+    saveBtn.disabled = locked || !dirty;
     undoBtn.disabled = !undo.length;
   }
   // markDirty records a change. Typing into one field (same key, within a
@@ -8557,7 +7891,7 @@ Views.spawnpoints = async (root) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyZ' || e.key === 'z' || e.key === 'Z')) {
       e.preventDefault();
       undoStep();
-    } else if (e.key === 'Delete' && selPt >= 0 && !running) {
+    } else if (e.key === 'Delete' && selPt >= 0 && !locked) {
       e.preventDefault();
       removePt(selPt);
     }
@@ -8597,7 +7931,7 @@ Views.spawnpoints = async (root) => {
     gs.forEach((g, i) => {
       groupHost.append(h('button', {
         type: 'button',
-        class: 'sp-group-chip' + (i === curGroup ? ' active' : ''),
+        class: 'sp-group-chip' + (i === curGroup ? ' active' : ''), 'aria-pressed': String(i === curGroup),
         onclick: () => { curGroup = i; selPt = -1; renderMap(); renderGroups(); renderGroupEdit(); renderList(); },
       }, [
         h('span', { class: 'sp-dot', style: { background: colorFor(i) } }),
@@ -8605,7 +7939,7 @@ Views.spawnpoints = async (root) => {
         h('span', { class: 'sp-gcount', text: String(g.pos.length) }),
       ]));
     });
-    groupHost.append(h('button', { type: 'button', class: 'secondary small', i18n: 'spawnpoints.addGroup', disabled: running,
+    groupHost.append(h('button', { type: 'button', class: 'secondary small', i18n: 'spawnpoints.addGroup', disabled: locked,
       onclick: () => {
         sec().groups.push({ name: 'group' + (sec().groups.length + 1), block: 0, pos: [] });
         curGroup = sec().groups.length - 1; selPt = -1;
@@ -8619,10 +7953,10 @@ Views.spawnpoints = async (root) => {
     groupEdit.innerHTML = '';
     const g = group();
     if (!g) { groupEdit.append(h('p', { class: 'hint', i18n: 'spawnpoints.noGroup' })); applyI18n(); return; }
-    const nameInp = h('input', { type: 'text', value: g.name, placeholder: t('spawnpoints.groupName'), 'aria-label': t('spawnpoints.groupName'), disabled: running });
+    const nameInp = h('input', { type: 'text', value: g.name, placeholder: t('spawnpoints.groupName'), 'aria-label': t('spawnpoints.groupName'), disabled: locked });
     nameInp.addEventListener('input', () => { g.name = nameInp.value; markDirty('name:' + curSection + curGroup); });
     nameInp.addEventListener('change', () => { renderGroups(); renderList(); });
-    const del = h('button', { type: 'button', class: 'danger small', i18n: 'spawnpoints.delGroup', disabled: running,
+    const del = h('button', { type: 'button', class: 'danger small', i18n: 'spawnpoints.delGroup', disabled: locked,
       onclick: async () => {
         if (!(await confirmModal(t('spawnpoints.delGroupConfirm').replace('{name}', g.name || '—')))) return;
         sec().groups.splice(curGroup, 1); curGroup = Math.max(0, curGroup - 1); selPt = -1; markDirty(); renderAll();
@@ -8637,7 +7971,7 @@ Views.spawnpoints = async (root) => {
   // (any pointer), right-click / long-press / Delete removes, a press selects.
   let act = [];   // per active point: { c, hit }
   const selInfo = h('span', { class: 'hint sp-sel-info' });
-  const delPtBtn = h('button', { type: 'button', class: 'danger small', i18n: 'spawnpoints.delPoint', disabled: running,
+  const delPtBtn = h('button', { type: 'button', class: 'danger small', i18n: 'spawnpoints.delPoint', disabled: locked,
     onclick: () => { if (selPt >= 0) removePt(selPt); } });
   delPtBtn.hidden = true;
   function renderSel() {
@@ -8667,7 +8001,7 @@ Views.spawnpoints = async (root) => {
       const c = svgEl('circle', { cx: sx, cy: sy, r: j === selPt ? rA * 1.4 : rA,
         class: 'sp-pt sp-pt-active' + (j === selPt ? ' sel' : ''), fill: colorFor(curGroup) }, grp);
       act[j] = { c, hit };
-      if (running) return;
+      if (locked) return;
       mapPointDrag(gm, grp, {
         onMove: (wx, wz) => {
           p.x = round2(wx);
@@ -8716,7 +8050,7 @@ Views.spawnpoints = async (root) => {
   // A click on empty map adds a point to the active group. A drag that panned
   // the map, or a point's own press, never gets here (see buildGameMap).
   gm.svg.addEventListener('click', (e) => {
-    if (running) return;
+    if (locked) return;
     if (e.target && e.target.closest && e.target.closest('.sp-pt-g')) return;
     const g = group();
     if (!g) return;
@@ -8749,7 +8083,7 @@ Views.spawnpoints = async (root) => {
     const tb = h('tbody');
     g.pos.forEach((p, j) => {
       const cell = (f, label) => {
-        const inp = h('input', { type: 'number', step: 'any', class: 'inline-cell', value: String(round2(p[f])), disabled: running, 'aria-label': `#${j + 1} ${label}` });
+        const inp = h('input', { type: 'number', step: 'any', class: 'inline-cell', value: String(round2(p[f])), disabled: locked, 'aria-label': `#${j + 1} ${label}` });
         inp.addEventListener('focus', () => { if (selPt !== j) selectPt(j, false); });
         inp.addEventListener('change', () => {
           const n = parseFloat(inp.value);
@@ -8764,7 +8098,7 @@ Views.spawnpoints = async (root) => {
         h('td', {}, h('div', { class: 'row', style: { gap: '4px', flexWrap: 'nowrap', justifyContent: 'flex-end' } }, [
           h('button', { type: 'button', class: 'secondary icon-only', title: t('eventmap.zoomTo'), 'aria-label': t('eventmap.zoomTo'), html: svgIcon('i-search', 14),
             onclick: () => { selectPt(j, false); gm.focus(p.x, p.z); showOnMap(); } }),
-          h('button', { type: 'button', class: 'danger icon-only', title: t('action.delete'), 'aria-label': t('action.delete'), text: '×', disabled: running,
+          h('button', { type: 'button', class: 'danger icon-only', title: t('action.delete'), 'aria-label': t('action.delete'), text: '×', disabled: locked,
             onclick: () => removePt(j) }),
         ])),
       ]));
@@ -8817,7 +8151,7 @@ Views.spawnpoints = async (root) => {
         const v = String(kv.value ?? '').trim();
         // true/false values are a switch, numbers a number field with a unit.
         if (/^(true|false)$/i.test(v)) {
-          const cb = h('input', { type: 'checkbox', class: 'switch', disabled: running });
+          const cb = h('input', { type: 'checkbox', class: 'switch', disabled: locked });
           cb.checked = v.toLowerCase() === 'true';
           cb.addEventListener('change', () => { kv.value = cb.checked ? 'true' : 'false'; markDirty(); });
           grid.append(h('label', { class: 'cfg-bool sp-param-bool', title: tip }, [cb, h('span', { class: 'cfg-bool-text' }, [
@@ -8825,7 +8159,7 @@ Views.spawnpoints = async (root) => {
           return;
         }
         const isNum = v !== '' && Number.isFinite(Number(v));
-        const inp = h('input', { type: isNum ? 'number' : 'text', step: isNum ? 'any' : null, value: kv.value ?? '', disabled: running });
+        const inp = h('input', { type: isNum ? 'number' : 'text', step: isNum ? 'any' : null, value: kv.value ?? '', disabled: locked });
         inp.addEventListener('input', () => { kv.value = inp.value; markDirty('p:' + curSection + kv.key); });
         const unit = UNIT[PS_PARAM_UNIT[kv.key]];
         grid.append(h('div', { class: 'sp-param' }, [
@@ -8866,8 +8200,8 @@ Views.spawnpoints = async (root) => {
           h('small', { class: 'hint', i18n: 'spawnpoints.paste.hint' }),
           pasteInfo,
           h('div', { class: 'actions' }, [
-            h('button', { type: 'button', class: 'primary', i18n: 'spawnpoints.paste.add', disabled: running, onclick: () => pasteTo(false) }),
-            h('button', { type: 'button', i18n: 'eventmap.paste.replace', disabled: running, onclick: () => pasteTo(true) }),
+            h('button', { type: 'button', class: 'primary', i18n: 'spawnpoints.paste.add', disabled: locked, onclick: () => pasteTo(false) }),
+            h('button', { type: 'button', i18n: 'eventmap.paste.replace', disabled: locked, onclick: () => pasteTo(true) }),
             h('button', { type: 'button', class: 'secondary', i18n: 'eventmap.export', onclick: () => {
               const g = group();
               if (g) copyText(g.pos.map(p => `<pos x="${p.x}" z="${p.z}" />`).join('\n'));
@@ -9047,7 +8381,7 @@ Views.livemap = async (root) => {
   }
 
   const clock = () => {
-    try { return new Date().toLocaleTimeString(State.lang || undefined); } catch { return new Date().toLocaleTimeString(); }
+    try { return new Date().toLocaleTimeString(uiLocale()); } catch { return new Date().toLocaleTimeString(uiLocale()); }
   };
 
   async function refresh() {
@@ -9116,7 +8450,7 @@ Views.livemap = async (root) => {
   }
 
   await refresh();
-  timer = setInterval(refresh, 10000);
+  timer = pollEvery(10000, refresh);
 };
 
 // --------------------------------------------------------- where does it spawn
@@ -9308,9 +8642,9 @@ const GLOBALS_GROUPS = [
 
 Views.globals = async (root) => {
   const myNav = _navSeq;
-  const running = !!State.serverStatus.running;
+  const locked = editLocked();
   root.append(pageHeader('nav.globals', 'globals.subtitle', [revealBtn({ kind: 'missionfile', path: 'db/globals.xml' })]));
-  if (running) root.append(runningBanner());
+  if (State.serverStatus.running) root.append(runningBanner());
   let d;
   try { d = await api.get('/api/globals'); }
   catch (e) { handleErr(e); return; }
@@ -9336,7 +8670,7 @@ Views.globals = async (root) => {
     const meta = GLOBALS_META[v.name] || { g: 'other' };
     let control, read, set;
     if (meta.flag) {
-      const cb = h('input', { type: 'checkbox', class: 'switch', disabled: running, 'aria-label': label(v.name) });
+      const cb = h('input', { type: 'checkbox', class: 'switch', disabled: locked, 'aria-label': label(v.name) });
       cb.checked = String(v.value).trim() === '1';
       control = cb;
       read = () => (cb.checked ? '1' : '0');
@@ -9344,7 +8678,7 @@ Views.globals = async (root) => {
     } else {
       // type=text, not number: a number input re-formats "0.0" to "0", and
       // the untouched value would look changed and be rewritten on save.
-      const inp = h('input', { type: 'text', class: 'gl-input', value: v.value, disabled: running,
+      const inp = h('input', { type: 'text', class: 'gl-input', value: v.value, disabled: locked,
         inputmode: v.type === '1' ? 'decimal' : 'numeric', spellcheck: 'false', 'aria-label': label(v.name) });
       const unit = h('span', { class: 'gl-unit' });
       const paintUnit = () => {
@@ -9367,7 +8701,7 @@ Views.globals = async (root) => {
       chip.className = 'gp2-chip' + (meta.d == null ? '' : isDefault ? ' def' : ' mod');
       chip.textContent = meta.d == null ? '' : isDefault ? t('gameplay.chip.default') : t('gameplay.chip.changed');
       chip.title = meta.d == null || isDefault ? '' : t('globals.defaultIs').replace('{v}', meta.d);
-      resetBtn.hidden = meta.d == null || isDefault || running;
+      resetBtn.hidden = meta.d == null || isDefault || locked;
     };
     const hm = helpText(v.name) ? help('gl.' + v.name) : null;
     if (hm) hm.addEventListener('click', (e) => e.preventDefault());
@@ -9409,7 +8743,7 @@ Views.globals = async (root) => {
   }
 
   // The guided cards over the rows (globalsviz.js).
-  vis = glSections(rows, () => changed(), running, label);
+  vis = glSections(rows, () => changed(), locked, label);
 
   function recount() {
     groupsHost.querySelectorAll('details.gl-group').forEach(sec => {
@@ -9446,7 +8780,7 @@ Views.globals = async (root) => {
   };
   const edits = () => rows.filter(r => !sameValue(r.read(), r.orig));
   const barText = h('span');
-  const saveBtn = h('button', { type: 'button', class: 'primary small', i18n: 'action.save', title: 'Ctrl+S', disabled: running,
+  const saveBtn = h('button', { type: 'button', class: 'primary small', i18n: 'action.save', title: 'Ctrl+S', disabled: locked,
     onclick: (e) => withBusy(e.currentTarget, save) });
   const bar = h('div', { class: 'sticky-save', hidden: true }, [
     barText, h('span', { class: 'grow' }),
@@ -9505,7 +8839,7 @@ Views.globals = async (root) => {
   paintSummary = () => {
     const n = rows.filter(r => r.meta.d != null && !same(r.read(), r.meta.d)).length;
     summaryBadge.textContent = tn('globals.summary', { n: vars.length, changed: n });
-    resetAllBtn.disabled = running || !n;
+    resetAllBtn.disabled = locked || !n;
   };
   paintSummary();
   root.append(
@@ -9591,7 +8925,7 @@ Views.randompresets = async (root) => {
   const myNav = _navSeq;
   const preQuery = takePageQuery('randompresets'); // a link from Where to find
   root.append(pageHeader('nav.randompresets', 'randompresets.subtitle', [revealBtn({ kind: 'missionfile', path: 'cfgrandompresets.xml' })]));
-  const running = !!State.serverStatus.running;
+  const locked = editLocked();
   let d;
   try { d = await api.get('/api/randompresets'); }
   catch (e) { handleErr(e); return; }
@@ -9670,7 +9004,7 @@ Views.randompresets = async (root) => {
     for (const [k, label, fn] of KIND_FILTERS) {
       const n = presets.filter(fn).length;
       if (!n && k !== 'all' && kindFilter !== k) continue;
-      kindChips.append(h('button', { type: 'button', class: 'kind-chip' + (kindFilter === k ? ' active' : ''),
+      kindChips.append(h('button', { type: 'button', class: 'kind-chip' + (kindFilter === k ? ' active' : ''), 'aria-pressed': String(kindFilter === k),
         onclick: () => { kindFilter = k; try { localStorage.setItem('presetsKind', k); } catch {} render(); } },
       [h('span', { i18n: label }), h('span', { class: 'kind-count', text: String(n) })]));
     }
@@ -9678,15 +9012,15 @@ Views.randompresets = async (root) => {
   let onlyUnknown = false;
   const unknownBtn = h('button', { type: 'button', class: 'secondary small rp-unknown-btn', 'aria-pressed': 'false',
     onclick: () => { onlyUnknown = !onlyUnknown; render(); } });
-  const addCargo = h('button', { class: 'secondary', i18n: 'randompresets.addCargo', disabled: running,
+  const addCargo = h('button', { class: 'secondary', i18n: 'randompresets.addCargo', disabled: locked,
     onclick: () => openPresetEditor({ kind: 'cargo', name: '', chance: '0.3', items: [] }, true) });
-  const addAttach = h('button', { class: 'primary', i18n: 'randompresets.addAttach', disabled: running,
+  const addAttach = h('button', { class: 'primary', i18n: 'randompresets.addAttach', disabled: locked,
     onclick: () => openPresetEditor({ kind: 'attachments', name: '', chance: '1', items: [] }, true) });
 
   root.append(h('div', { class: 'card' }, [
     h('p', { class: 'hint mono', text: d.path || '' }),
     h('p', { class: 'hint', i18n: 'randompresets.editHint' }),
-    running ? runningBanner() : null,
+    State.serverStatus.running ? runningBanner() : null,
     // A missing file is fine — saving creates it — but say so.
     d.exists ? null : h('div', { class: 'warning-bar', i18n: 'randompresets.missingCreate' }),
     h('div', { class: 'toolbar' }, [search, countHint, unknownBtn, h('span', { class: 'grow' }), addCargo, addAttach]),
@@ -9763,7 +9097,7 @@ Views.randompresets = async (root) => {
         h('td', { class: 'num' + (p.items.length ? '' : ' zero'), text: p.items.length ? String(p.items.length) : '—' }),
         h('td', { class: 'attach-sum' }, [h('span', { class: 'attach-sum-in hint', title: names.join(', '),
           text: names.slice(0, 4).join('  •  ') + (names.length > 4 ? '  … +' + (names.length - 4) : '') })]),
-        h('td', {}, u ? h('span', { class: 'badge ok', text: tn('randompresets.usedIn', { n: u }) })
+        h('td', {}, u ? h('span', { class: 'badge ok', text: String(u), title: tn('randompresets.usedIn', { n: u }) })
           : h('span', { class: 'badge mute', text: t('randompresets.unused'), title: t('randompresets.unused.hint') })),
         h('td', {}, h('button', { class: 'small', i18n: 'action.edit', onclick: () => openPresetEditor(p, false) })),
       ]);
@@ -9786,7 +9120,7 @@ Views.randompresets = async (root) => {
       wide: true, isDirty: () => edited });
     m.body.addEventListener('input', () => { edited = true; });
     const nameInp = h('input', { type: 'text', class: 'preset-name-inp', value: draft.name, placeholder: t('randompresets.namePh'),
-      disabled: running, 'aria-label': t('randompresets.namePh') });
+      disabled: locked, 'aria-label': t('randompresets.namePh') });
     nameInp.oninput = () => { draft.name = nameInp.value; };
     // The preset's chance and items, laid out like a slot of the Attachments
     // editor and the loadout's rows: items come from the catalog.
@@ -9794,7 +9128,7 @@ Views.randompresets = async (root) => {
     let rpCat = null;
     const drawCard = () => {
       cardHost.replaceChildren(seGroupCard(draft, { kind: draft.kind, cat: rpCat, classLower, removable: false,
-        chanceKey: 'randompresets.groupChance', disabled: running,
+        chanceKey: 'randompresets.groupChance', disabled: locked,
         edited: () => { edited = true; }, changed: () => { edited = true; drawCard(); } }));
       applyI18n();
     };
@@ -9830,10 +9164,10 @@ Views.randompresets = async (root) => {
       h('p', { class: 'hint', i18n: draft.kind === 'cargo' ? 'randompresets.cargoHint' : 'randompresets.attachHint' }),
       err,
       h('div', { class: 'actions' }, [
-        isNew ? null : h('button', { class: 'danger secondary', i18n: 'randompresets.delete', disabled: running, onclick: (e) => del(e.currentTarget) }),
+        isNew ? null : h('button', { class: 'danger secondary', i18n: 'randompresets.delete', disabled: locked, onclick: (e) => del(e.currentTarget) }),
         h('span', { class: 'grow' }),
         h('button', { class: 'secondary', i18n: 'action.cancel', onclick: () => m.close() }),
-        h('button', { class: 'primary', i18n: 'action.save', disabled: running, onclick: (e) => save(e.currentTarget) }),
+        h('button', { class: 'primary', i18n: 'action.save', disabled: locked, onclick: (e) => save(e.currentTarget) }),
       ].filter(Boolean)),
     );
     applyI18n();
@@ -9842,7 +9176,7 @@ Views.randompresets = async (root) => {
 
   // saveAll writes the whole file with next as its presets; true on success.
   async function saveAll(next, btn) {
-    if (running) return false;
+    if (locked) return false;
     const payload = next.map(p => ({
       kind: p.kind, name: (p.name || '').trim(), chance: parseNum(p.chance),
       items: p.items.map(it => ({ name: (it.name || '').trim(), chance: parseNum(it.chance) })).filter(it => it.name),
@@ -9887,6 +9221,9 @@ Views.chat = async (root) => {
   const feed = h('div', { class: 'chat-feed' });
   const input = h('input', { type: 'text', placeholder: t('chat.placeholder'), 'aria-label': t('chat.placeholder'), maxlength: '400' });
   const sendBtn = h('button', { class: 'primary', i18n: 'chat.send', onclick: send });
+  const varBtn = varButton(input);
+  const chatPreview = h('div', { class: 'msg-preview chat-preview', hidden: true });
+  input.addEventListener('input', () => msgVarPreview(chatPreview, input.value));
   // Quick messages — saved broadcasts in the manager config. Chat is the one
   // place to write to players: a click sends one, ☆ keeps what is typed.
   const presets = Array.isArray(State.config && State.config.broadcastPresets) ? State.config.broadcastPresets.slice() : [];
@@ -9894,7 +9231,8 @@ Views.chat = async (root) => {
   const liveCard = h('div', { class: 'card' }, [
     status,
     feed,
-    h('div', { class: 'row', style: { marginTop: '10px' } }, [input, sendBtn]),
+    h('div', { class: 'row chat-write' }, [h('div', { class: 'ann-text' }, [input, varBtn]), sendBtn]),
+    chatPreview,
     presetsHost,
   ]);
 
@@ -9920,7 +9258,7 @@ Views.chat = async (root) => {
   let canSend = true;
   function setSendable(configured, connected, errKey) {
     canSend = configured && errKey !== 'rcon.err.auth' && (connected || !!State.serverStatus.running);
-    input.disabled = sendBtn.disabled = !canSend;
+    input.disabled = sendBtn.disabled = varBtn.disabled = !canSend;
     input.placeholder = canSend ? t('chat.placeholder')
       : !configured ? t('chat.ph.needRcon') : errKey === 'rcon.err.auth' ? t('rcon.err.auth.short') : t('chat.ph.offline');
     presetsHost.querySelectorAll('.chat-preset-send').forEach(b => { b.disabled = !canSend; });
@@ -9937,7 +9275,7 @@ Views.chat = async (root) => {
     if (!v || sending || !canSend) return;
     sending = true;
     sendBtn.disabled = true;
-    try { await say(v); input.value = ''; }
+    try { await say(v); input.value = ''; chatPreview.hidden = true; }
     catch (e) { handleErr(e); }
     finally { sending = false; sendBtn.disabled = !canSend; input.focus(); }
   }
@@ -9955,12 +9293,12 @@ Views.chat = async (root) => {
       ]));
     }
     if (!presets.length) presetsHost.append(h('span', { class: 'hint', i18n: 'chat.presets.none' }));
-    presetsHost.append(h('button', { type: 'button', class: 'small secondary', text: '☆ ' + t('chat.presets.save'), title: t('rcon.presets.saveHint'),
+    presetsHost.append(h('button', { type: 'button', class: 'small secondary', title: t('rcon.presets.saveHint'),
       onclick: () => {
         const v = input.value.trim();
         if (!v) { toast(t('rcon.presets.needText'), 'warn'); input.focus(); return; }
         if (!presets.includes(v)) { presets.push(v); savePresets(); }
-      } }));
+      } }, icoText('i-star', t('chat.presets.save'), 13)));
   }
   async function savePresets() {
     renderPresets();
@@ -9978,7 +9316,7 @@ Views.chat = async (root) => {
     return h('div', { class: 'chat-line' + (mine ? ' mine' : '') + (admin ? ' admin' : '') }, [
       h('span', { class: 'chat-time', text: fmtTime(m.at) }),
       m.channel ? h('span', { class: 'chat-ch', text: m.channel }) : null,
-      key ? h('span', { class: 'chat-player player-link', text: who, title: t('chat.openProfile'), onclick: () => openPlayerProfile(key) })
+      key ? nameLink({ class: 'chat-player', text: who, title: t('chat.openProfile'), onclick: () => openPlayerProfile(key) })
         : h('span', { class: 'chat-player', text: who }),
       h('span', { class: 'chat-text', text: m.text || '' }),
     ]);
@@ -10102,40 +9440,10 @@ Views.chat = async (root) => {
   if (pl) keyOf = playerKeyLookup(pl.players);
   await refresh();
   feed.scrollTop = feed.scrollHeight;
-  timer = setInterval(refresh, 2500);
+  timer = pollEvery(2500, refresh);
 };
 
 // --------------------------------------------------------------------- gameplay
-
-// gpNightSVG draws one night of lightingConfig n (0 bright, 1 dark, 2
-// Sakhal, 3 Nasdara): the sky, the moon, the land, and a candle — in the
-// dark nights its glow is all there is to see by. Our own drawing.
-function gpNightSVG(n) {
-  const P = [
-    { sky: ['#16244a', '#33497a'], far: '#2c4066', near: '#3a527c', tree: '#1c2a49', moon: 1, stars: .8, glow: .45 },
-    { sky: ['#020306', '#06080d'], far: '#07090e', near: '#0a0d13', tree: '#040509', moon: .22, stars: .25, glow: 1 },
-    { sky: ['#0b2232', '#21506a'], far: '#7d9db0', near: '#b9d1de', tree: '#183448', moon: .95, stars: .7, glow: .5 },
-    { sky: ['#1d1430', '#53304a'], far: '#4c3327', near: '#6e4c38', tree: '#2a1b24', moon: .9, stars: .6, glow: .5 },
-  ][n] || null;
-  if (!P) return '';
-  const stars = [[14, 12], [34, 26], [52, 9], [70, 20], [92, 8], [108, 24], [146, 34], [24, 38]]
-    .map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".9" fill="#fff" opacity="${P.stars}"/>`).join('');
-  return `<svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <defs>
-    <linearGradient id="gpn${n}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.sky[0]}"/><stop offset="1" stop-color="${P.sky[1]}"/></linearGradient>
-    <radialGradient id="gpn${n}g"><stop offset="0" stop-color="#ffd27a" stop-opacity="${(0.85 * P.glow).toFixed(2)}"/><stop offset=".5" stop-color="#ff9d42" stop-opacity="${(0.3 * P.glow).toFixed(2)}"/><stop offset="1" stop-color="#ff9d42" stop-opacity="0"/></radialGradient>
-  </defs>
-  <rect width="160" height="90" fill="url(#gpn${n}s)"/>
-  ${stars}
-  <circle cx="128" cy="19" r="7" fill="#eef2fa" opacity="${P.moon}"/>
-  <path d="M0 60 Q28 46 58 56 T118 50 T160 56 V90 H0 Z" fill="${P.far}"/>
-  <path d="M14 60 l6-17 6 17 Z M28 58 l5-13 5 13 Z M126 55 l6-16 6 16 Z M140 57 l4-11 4 11 Z" fill="${P.tree}"/>
-  <path d="M0 71 Q40 63 80 69 T160 66 V90 H0 Z" fill="${P.near}"/>
-  <circle cx="80" cy="70" r="30" fill="url(#gpn${n}g)"/>
-  <rect x="77" y="65" width="6" height="11" rx="1.5" fill="#efe5cf"/>
-  <path d="M80 57 Q83 61 80 64 Q77 61 80 57 Z" fill="#ffcf6b"/>
-</svg>`;
-}
 
 // Settings the Gameplay page shows as pictures to pick from (visuals.js);
 // the yes/no ones among them leave the switch list for the grid.
@@ -10162,9 +9470,9 @@ function gpNightPicker(cur, onPick, disabled) {
 
 Views.gameplay = async (root) => {
   const myNav = _navSeq;
-  const running = !!State.serverStatus.running;
+  const locked = editLocked();
   root.append(pageHeader('nav.gameplay', 'gameplay.subtitle', [revealBtn({ kind: 'missionfile', path: 'cfggameplay.json' })]));
-  if (running) root.append(runningBanner());
+  if (State.serverStatus.running) root.append(runningBanner());
   let d;
   try { d = await api.get('/api/gameplay'); }
   catch (e) { handleErr(e); return; }
@@ -10181,7 +9489,7 @@ Views.gameplay = async (root) => {
       h('div', { class: 'es-title', i18n: 'gameplay.missing.title' }),
       h('div', { class: 'es-hint', i18n: 'gameplay.missing.hint' }),
       h('div', { class: 'actions' }, [
-        h('button', { type: 'button', class: 'primary', i18n: 'gameplay.create', disabled: running,
+        h('button', { type: 'button', class: 'primary', i18n: 'gameplay.create', disabled: locked,
           onclick: (e) => withBusy(e.currentTarget, async () => {
             try {
               await api.post('/api/gameplay', { content: JSON.stringify(defaults, null, '\t') });
@@ -10229,7 +9537,7 @@ Views.gameplay = async (root) => {
   };
   const has = (path, key) => { const p = get(path); return !!p && typeof p === 'object' && Object.prototype.hasOwnProperty.call(p, key); };
   const monthNames = Array.from({ length: 12 }, (_, i) => {
-    try { return new Date(2024, i, 15).toLocaleString(State.lang || undefined, { month: 'short' }); } catch { return String(i + 1); }
+    try { return new Date(2024, i, 15).toLocaleString(uiLocale(), { month: 'short' }); } catch { return String(i + 1); }
   });
 
   const formHost = h('div', { class: 'gp2' });
@@ -10260,14 +9568,14 @@ Views.gameplay = async (root) => {
       const modified = def !== undefined && present && !same(cur, def);
       chip.className = 'gp2-chip' + (!present ? ' def' : modified ? ' mod' : '');
       chip.textContent = !present && def !== undefined ? t('gameplay.chip.default') : modified ? t('gameplay.chip.changed') : '';
-      resetBtn.hidden = !modified || running;
+      resetBtn.hidden = !modified || locked;
     };
     const write = (v) => { ensure(path)[key] = v; paintState(); changed(); };
     const keyLine = h('span', { class: 'gp2-keyline' }, [h('code', { class: 'cfg-key', text: key }), chip, resetBtn]);
     let block;
 
     if (typeof val === 'boolean' && !GP_PICTURE_BOOLS.includes(key)) {
-      const cb = h('input', { type: 'checkbox', class: 'switch', disabled: running });
+      const cb = h('input', { type: 'checkbox', class: 'switch', disabled: locked });
       cb.checked = val;
       // What the switch means for players, as it is set (gameplayviz.js).
       const subKeys = typeof GP_SUBS !== 'undefined' ? GP_SUBS[key] : null;
@@ -10283,19 +9591,19 @@ Views.gameplay = async (root) => {
       let chart = null; // a picture above the field's label
       const hitColour = () => (get(path) || {}).hitDirectionIndicatorColorStr;
       if (key === 'lightingConfig') {
-        control = gpNightPicker(Number(val), (n) => write(n), running);
+        control = gpNightPicker(Number(val), (n) => write(n), locked);
       } else if (key === 'hitDirectionStyle') {
-        control = gpHitStylePicker(Number(val), (n) => write(n), running, hitColour);
+        control = gpHitStylePicker(Number(val), (n) => write(n), locked, hitColour);
         control.classList.add('gp-hit');
       } else if (key === 'hitDirectionBehaviour') {
-        control = gpHitBehaviourPicker(Number(val), (n) => write(n), running, hitColour);
+        control = gpHitBehaviourPicker(Number(val), (n) => write(n), locked, hitColour);
         control.classList.add('gp-hit');
       } else if (key === 'use3DMap') {
-        control = gpMapPicker(!!val, (b) => write(b), running);
+        control = gpMapPicker(!!val, (b) => write(b), locked);
       } else if (key === 'disablePersonalLight') {
-        control = gpLightPicker(!!val, (b) => write(b), running);
+        control = gpLightPicker(!!val, (b) => write(b), locked);
       } else if (typeof val === 'number') {
-        control = h('input', { type: 'number', step: 'any', value: String(val), disabled: running });
+        control = h('input', { type: 'number', step: 'any', value: String(val), disabled: locked });
         control.oninput = () => { const n = Number(control.value); if (control.value.trim() !== '' && !Number.isNaN(n)) write(n); };
       } else if (typeof val === 'string' && key === 'hitDirectionIndicatorColorStr') {
         const sw = h('span', { class: 'gp2-swatch', 'aria-hidden': 'true' });
@@ -10304,13 +9612,13 @@ Views.gameplay = async (root) => {
           sw.style.background = m ? '#' + m[2] : 'transparent';
           sw.style.opacity = m ? String(Math.max(0.15, parseInt(m[1], 16) / 255)) : '1';
         };
-        const inp = h('input', { type: 'text', class: 'mono', value: val, spellcheck: 'false', disabled: running });
+        const inp = h('input', { type: 'text', class: 'mono', value: val, spellcheck: 'false', disabled: locked, 'aria-label': key });
         // The hit indicator pictures are drawn in this colour.
         inp.oninput = () => { write(inp.value.trim()); paint(inp.value); formHost.querySelectorAll('.gp-hit').forEach(w => w._redraw && w._redraw()); };
         paint(val);
         control = h('div', { class: 'gp2-color' }, [sw, inp]);
       } else if (typeof val === 'string') {
-        control = h('input', { type: 'text', value: val, disabled: running });
+        control = h('input', { type: 'text', value: val, disabled: locked });
         control.oninput = () => write(control.value);
       } else if (key === 'spawnGearPresetFiles') {
         const files = Array.isArray(val) ? val : [];
@@ -10324,7 +9632,7 @@ Views.gameplay = async (root) => {
         } else {
           const arr = val.slice();
           control = h('div', { class: 'gp2-months' }, monthNames.map((m, i) => {
-            const inp = h('input', { type: 'number', step: 'any', value: arr[i] ?? '', disabled: running, 'aria-label': label(key) + ' — ' + m });
+            const inp = h('input', { type: 'number', step: 'any', value: arr[i] ?? '', disabled: locked, 'aria-label': label(key) + ' — ' + m });
             inp.oninput = () => { const n = Number(inp.value); if (inp.value.trim() !== '' && !Number.isNaN(n)) { arr[i] = n; write(arr.slice()); } };
             return h('label', { class: 'gp2-month' }, [h('span', { text: m }), inp]);
           }));
@@ -10342,7 +9650,7 @@ Views.gameplay = async (root) => {
         }
       } else if (Array.isArray(val) && val.every(x => typeof x === 'string' || typeof x === 'number')) {
         const numeric = (Array.isArray(def) && def.length ? def : val).every(x => typeof x === 'number') && (val.length || (Array.isArray(def) && def.length));
-        control = h('input', { type: 'text', class: 'mono', value: val.join(', '), spellcheck: 'false', disabled: running,
+        control = h('input', { type: 'text', class: 'mono', value: val.join(', '), spellcheck: 'false', disabled: locked,
           placeholder: numeric ? '1, 1, 1.33' : 'a, b, c' });
         control.oninput = () => {
           const parts = control.value.split(',').map(s => s.trim()).filter(Boolean);
@@ -10353,7 +9661,7 @@ Views.gameplay = async (root) => {
           } else write(parts);
         };
       } else {
-        control = h('input', { type: 'text', class: 'mono', value: JSON.stringify(val ?? null), spellcheck: 'false', disabled: running });
+        control = h('input', { type: 'text', class: 'mono', value: JSON.stringify(val ?? null), spellcheck: 'false', disabled: locked });
         control.oninput = () => {
           try { write(JSON.parse(control.value)); control.classList.remove('bad'); } catch { control.classList.add('bad'); }
         };
@@ -10398,7 +9706,7 @@ Views.gameplay = async (root) => {
           return Array.isArray(lo) && Array.isArray(hi) && lo.length >= 12 && hi.length >= 12 ? [lo.slice(0, 12), hi.slice(0, 12)] : null;
         },
         write: (lo, hi) => { const o = ensure(here); o.environmentMinTemps = lo; o.environmentMaxTemps = hi; changed(); },
-        months: monthNames, vanilla: GP_VANILLA_TEMPS[(d.map || {}).key] || null, disabled: running,
+        months: monthNames, vanilla: GP_VANILLA_TEMPS[(d.map || {}).key] || null, disabled: locked,
       }));
     }
     // A switch that turns the group's other settings on: first, and the
@@ -10515,7 +9823,7 @@ Views.gameplay = async (root) => {
   const bar = h('div', { class: 'sticky-save', hidden: true }, [
     barText, h('span', { class: 'grow' }),
     h('button', { type: 'button', class: 'secondary small', i18n: 'action.discard', onclick: () => { root._isDirty = null; navigate('gameplay'); } }),
-    h('button', { type: 'button', class: 'primary small', i18n: 'action.save', disabled: running, onclick: (e) => withBusy(e.currentTarget, doSave) }),
+    h('button', { type: 'button', class: 'primary small', i18n: 'action.save', disabled: locked, onclick: (e) => withBusy(e.currentTarget, doSave) }),
   ]);
   function changed() {
     bar.hidden = !isDirty();
@@ -10597,8 +9905,8 @@ Views.gameplay = async (root) => {
       h('span', { class: 'grow' }),
       versionBadge,
       modeBtn,
-      h('button', { type: 'button', class: 'secondary', i18n: 'gameplay.reset', disabled: running, onclick: doReset }),
-      h('button', { type: 'button', class: 'primary', i18n: 'action.save', title: 'Ctrl+S', disabled: running, onclick: (e) => withBusy(e.currentTarget, doSave) }),
+      h('button', { type: 'button', class: 'secondary', i18n: 'gameplay.reset', disabled: locked, onclick: doReset }),
+      h('button', { type: 'button', class: 'primary', i18n: 'action.save', title: 'Ctrl+S', disabled: locked, onclick: (e) => withBusy(e.currentTarget, doSave) }),
     ]),
     formHost,
     rawHost,
@@ -10635,20 +9943,22 @@ Views.history = async (root) => {
       const rows = h('div', { class: 'hist-versions' });
       f.versions.forEach(v => {
         rows.append(h('div', { class: 'hist-row' }, [
-          h('span', { class: 'hist-when', text: new Date(v.time * 1000).toLocaleString() }),
+          h('span', { class: 'hist-when', text: new Date(v.time * 1000).toLocaleString(uiLocale()) }),
           h('small', { class: 'hint hist-size', text: bytes(v.size) }),
           h('span', { class: 'grow' }),
-          h('button', { class: 'secondary', i18n: 'backup.diff', onclick: () => openBackupDiff(f.path, v.name) }),
-          h('button', { i18n: 'backup.restore', onclick: async () => {
-            const ok = await confirmModal(t('history.restoreConfirm').replace('{file}', f.path),
-              { title: t('backup.restore'), danger: true, okText: t('backup.restore') });
-            if (!ok) return;
-            try {
-              await api.post('/api/backups/restore', { path: f.path, backup: v.name });
-              toast(t('backup.restored'), 'ok');
-              await navigate('history');
-            } catch (err) { handleErr(err); }
-          }}),
+          h('span', { class: 'hist-btns' }, [
+            h('button', { class: 'secondary', i18n: 'backup.diff', onclick: () => openBackupDiff(f.path, v.name) }),
+            h('button', { i18n: 'backup.restore', disabled: editLocked(), onclick: async () => {
+              const ok = await confirmModal(t('history.restoreConfirm').replace('{file}', f.path),
+                { title: t('backup.restore'), danger: true, okText: t('backup.restore') });
+              if (!ok) return;
+              try {
+                await api.post('/api/backups/restore', { path: f.path, backup: v.name });
+                toast(t('backup.restored'), 'ok');
+                await navigate('history');
+              } catch (err) { handleErr(err); }
+            }}),
+          ]),
         ]));
       });
       host.append(h('div', { class: 'card hist-file' }, [
@@ -10701,7 +10011,7 @@ Views.health = async (root) => {
         h('div', { class: 'health-tile-d', text: detail }),
       ]),
     ]);
-    if (route) { el.dataset.route = route; el.onclick = () => { location.hash = '#' + route; }; }
+    if (route) { el.dataset.route = route; el.onclick = () => { location.hash = '#' + route; }; keyClick(el); }
     tiles.append(el);
     return el;
   };
@@ -10768,7 +10078,7 @@ Views.health = async (root) => {
         } });
       return h('div', { class: 'cleanup-row' }, [
         h('span', { class: 'cleanup-label', i18n: labelKey }),
-        h('span', { class: 'cleanup-size', text: info.count ? (info.count + ' · ' + bytes(info.bytes)) : t('health.cleanup.none') }),
+        h('span', { class: 'cleanup-size' + (info.count ? ' is-num' : ''), text: info.count ? (info.count + ' · ' + bytes(info.bytes)) : t('health.cleanup.none') }),
         h('span', { class: 'grow' }),
         clear,
       ]);
@@ -10929,7 +10239,7 @@ Views.attachments = async (root) => {
     const mk = (id, label, count) => {
       const b = h('button', {
         class: 'kind-chip' + (kindFilter === id ? ' active' : ''),
-        type: 'button',
+        type: 'button', 'aria-pressed': String(kindFilter === id),
         onclick: () => { kindFilter = id; page = 1; buildChips(); renderList(); },
       }, [h('span', { text: label }), h('span', { class: 'kind-count', text: String(count) })]);
       return b;
@@ -11014,7 +10324,7 @@ Views.attachments = async (root) => {
       // Summarise whichever side actually has content, so a crate describes
       // its contents rather than showing an empty attachments column.
       const describe = (groups) => groups.slice(0, 3)
-        .map(g => g.preset ? '⚙ ' + g.preset : (g.items || []).map(i => i.name).join(' / '))
+        .map(g => g.preset ? '⚙\uFE0E ' + g.preset : (g.items || []).map(i => i.name).join(' / '))
         .filter(Boolean).join('  •  ');
       let summary = describe(att.length ? att : cargo);
       const shown = (att.length ? att : cargo).length;
@@ -11263,7 +10573,7 @@ function chanceOf(v, dflt = 1) {
 function fmtPct(v) {
   if (!Number.isFinite(v) || v <= 0) return '0%';
   const pct = v * 100;
-  return (pct >= 10 ? pct.toFixed(0) : pct.toFixed(1)) + '%';
+  return decimals(pct, pct >= 10 ? 0 : 1) + '%';
 }
 
 // Start once every script has run (features.js registers more views after this

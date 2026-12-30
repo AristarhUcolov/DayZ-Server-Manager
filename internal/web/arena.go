@@ -236,7 +236,7 @@ func topKillers(tally map[string]int, n int) []arenaKiller {
 
 // tailFile is the last max bytes of a file, from the start of a line.
 func tailFile(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +269,7 @@ func tailFile(path string, max int64) ([]byte, error) {
 func (h *handlers) arenaScore(w http.ResponseWriter, r *http.Request) {
 	dir := h.app.ArenaFiles()
 	out := map[string]interface{}{"live": false, "state": nil}
-	if data, err := os.ReadFile(filepath.Join(dir, "arena_state.json")); err == nil {
+	if data, err := util.ReadFile(filepath.Join(dir, "arena_state.json")); err == nil {
 		var st map[string]interface{}
 		if json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &st) == nil {
 			out["state"] = st
@@ -319,7 +319,7 @@ func (h *handlers) arenaPrepList() ([]arenaPrep, error) {
 	gpUsed := get("enableCfgGameplayFile") == "1"
 	if gp, err := h.gameplayPath(); err == nil && gpUsed {
 		cur, missing := "", true
-		if data, err := os.ReadFile(gp); err == nil {
+		if data, err := util.ReadFile(gp); err == nil {
 			if m := reRespawnDialog.FindSubmatch(data); m != nil {
 				cur, missing = string(m[2]), false
 			}
@@ -372,7 +372,7 @@ func (h *handlers) arenaPrepApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -410,7 +410,7 @@ func (h *handlers) arenaPrepApply(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				continue
 			}
-			data, err := os.ReadFile(gp)
+			data, err := util.ReadFile(gp)
 			if err != nil {
 				continue
 			}
@@ -458,7 +458,7 @@ func (h *handlers) arenaPrepApply(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) arenaWatchLoop(ctx context.Context) {
 	offsetPath := filepath.Join(h.app.ManagerDir, "arena-log-offset.txt")
 	var offset int64 = -1
-	if data, err := os.ReadFile(offsetPath); err == nil {
+	if data, err := util.ReadFile(offsetPath); err == nil {
 		offset, _ = strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
 	}
 	tally := map[string]int{}
@@ -484,7 +484,7 @@ func (h *handlers) arenaWatchLoop(ctx context.Context) {
 		if st.Size() == offset {
 			continue
 		}
-		f, err := os.Open(path)
+		f, err := util.Open(path)
 		if err != nil {
 			continue
 		}

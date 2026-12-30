@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dayzmanager/internal/util"
 )
 
 // ------------------------------------------------------------ item detail
@@ -222,17 +224,12 @@ func saveDisk(fp string, d *Data) {
 		return
 	}
 	// One copy: the older ones belong to game files that are gone.
-	if old, err := filepath.Glob(filepath.Join(filepath.Dir(path), "items-*.json")); err == nil {
-		for _, p := range old {
-			if p != path {
-				_ = os.Remove(p)
-			}
+	for _, p := range util.Match(filepath.Dir(path), "items-*.json") {
+		if p != path {
+			_ = os.Remove(p)
 		}
 	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, data, 0o644) == nil {
-		_ = os.Rename(tmp, path)
-	}
+	_ = util.WriteFile(path, data, 0o644)
 }
 
 func loadDisk(fp string) *Data {
@@ -240,7 +237,7 @@ func loadDisk(fp string) *Data {
 	if path == "" {
 		return nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil
 	}

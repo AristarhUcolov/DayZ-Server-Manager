@@ -442,7 +442,7 @@ func causeOf(b block) string {
 // Files of a run.
 
 // crashFiles lists crash_*.log in the profiles folder, newest first.
-func crashFiles(dir string) []os.FileInfo { return filesByPrefix(dir, ".log", "crash") }
+func crashFiles(dir string) []os.FileInfo { return filesOf(logFiles(dir), ".log", "crash") }
 
 // runFile is the log of the given kind ("rpt" / "script") of the run that was
 // going at t: the newest one that started no later than t.
@@ -450,9 +450,9 @@ func runFile(dir, kind string, t time.Time) string {
 	var files []os.FileInfo
 	switch kind {
 	case "rpt":
-		files = filesByAge(dir, ".rpt")
+		files = filesOf(logFiles(dir), ".rpt", "")
 	case "script":
-		files = filesByPrefix(dir, ".log", "script")
+		files = filesOf(logFiles(dir), ".log", "script")
 	}
 	best, bestAt := "", int64(0)
 	for _, f := range files {
@@ -714,8 +714,8 @@ func AnalyzeExit(serverDir, profilesDir, exit string, at time.Time, ix *ModIndex
 	}
 	c := Crash{Time: at.Unix(), Exit: exit}
 	c.withExit()
-	if rpt := newestByExt(dir, ".rpt"); rpt != "" {
-		c.RPT = filepath.Base(rpt)
+	if rpt := filesOf(logFiles(dir), ".rpt", ""); len(rpt) > 0 {
+		c.RPT = rpt[0].Name()
 	}
 	c.finish(dir, at, ix)
 	return c

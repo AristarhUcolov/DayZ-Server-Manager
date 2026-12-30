@@ -47,9 +47,12 @@ type lifecycle struct {
 	mu        sync.Mutex
 	path      string
 	st        runState
+	clock     time.Duration // sinceBoot at the last heartbeat
 	awake     bool
 	crashFile *os.File
 	exiting   bool // an exit was asked for: the marker is gone for good
+
+	file sync.Mutex // the marker being written or removed; taken before mu
 }
 
 // startLifecycle runs once the instance exists.
@@ -92,6 +95,7 @@ func (i *Instance) startLifecycle(version string) {
 
 	now := time.Now()
 	lc.st = runState{PID: os.Getpid(), Version: version, Started: now, LastSeen: now}
+	lc.clock = sinceBoot()
 	lc.write()
 	i.App.KeepingAwake = func() bool {
 		lc.mu.Lock()
@@ -127,6 +131,8 @@ func (i *Instance) markExiting() {
 	i.life.mu.Lock()
 	i.life.exiting = true
 	i.life.mu.Unlock()
+	i.life.file.Lock() // a beat being written would bring it back
+	defer i.life.file.Unlock()
 	_ = os.Remove(i.life.path)
 }
 
@@ -150,22 +156,30 @@ func (i *Instance) heartbeat(lc *lifecycle) {
 		select {
 		case <-i.ctx.Done():
 			return
-		case now := <-t.C:
-			lc.mu.Lock()
-			last := lc.st.LastSeen
-			lc.st.LastSeen = time.Now()
-			lc.mu.Unlock()
-			if gap := now.Sub(last); gap > sleepGap {
-				// Frozen for a while: the computer slept. Everything —
-				// the DayZ server, the panel, remote access — was down.
-				i.App.Log.Printf("the computer was asleep from %s to %s", last.Format(time.DateTime), now.Format(time.DateTime))
-				for _, a := range i.apps() {
-					a.NoteSleep(last, now)
-				}
+		case <-t.C:
+			// The ticker's own time is of no use here: it is the moment this
+			// beat was due, which after a sleep lies before the sleep.
+			if s, slept := lc.beat(time.Now(), sinceBoot()); slept {
+				// Everything — the DayZ server, the panel, remote access —
+				// was down.
+				s.Lid = sleptByLid(s.From, s.To)
+				i.App.Log.Printf("the computer was asleep from %s to %s%s", s.From.Format(time.DateTime), s.To.Format(time.DateTime),
+					map[bool]string{true: " (lid or button)"}[s.Lid])
+				app.NoteSleep(s)
 			}
 			lc.write()
 		}
 	}
+}
+
+// beat notes that the manager is alive. When the last beat is long ago by a
+// clock that does not stop, the computer slept in between.
+func (lc *lifecycle) beat(now time.Time, clock time.Duration) (app.Sleep, bool) {
+	lc.mu.Lock()
+	defer lc.mu.Unlock()
+	s, gap := app.Sleep{From: lc.st.LastSeen, To: now}, clock-lc.clock
+	lc.st.LastSeen, lc.clock = now, clock
+	return s, gap > sleepGap
 }
 
 // keepAwakeLoop holds the computer awake while the setting asks for it:
@@ -204,6 +218,8 @@ func (i *Instance) apps() []*app.App {
 }
 
 func (lc *lifecycle) write() {
+	lc.file.Lock()
+	defer lc.file.Unlock()
 	lc.mu.Lock()
 	if lc.exiting {
 		lc.mu.Unlock()
@@ -214,15 +230,12 @@ func (lc *lifecycle) write() {
 	if err != nil {
 		return
 	}
-	tmp := lc.path + ".tmp"
-	if os.WriteFile(tmp, data, 0o644) == nil {
-		_ = os.Rename(tmp, lc.path)
-	}
+	_ = util.WriteFile(lc.path, data, 0o644)
 }
 
 func readRunState(path string) (runState, bool) {
 	var st runState
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &st) != nil || st.Started.IsZero() {
 		return st, false
 	}
@@ -232,7 +245,7 @@ func readRunState(path string) (runState, bool) {
 // lastCrash returns what the runtime printed after the newest run header in
 // crash.log — the previous run's crash — or "" when that run printed nothing.
 func lastCrash(path string) string {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return ""
 	}
@@ -260,7 +273,7 @@ func trimTail(path string, max int64) {
 	if err != nil || st.Size() <= max {
 		return
 	}
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return
 	}

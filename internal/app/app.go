@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,7 +33,14 @@ type App struct {
 	ManagerDir string
 	Log        *log.Logger
 	Config     *config.Manager
+	// configMu guards the values and is held only while they are copied: every
+	// request asks for them several times. saveMu puts the changes in a row; it
+	// is held while manager.json is written, and a busy disk takes seconds for
+	// that — the whole panel used to stand still for as long. Only the holder of
+	// saveMu may change *Config (taking configMu for it), so it may also read it
+	// without configMu. Order: saveMu, then configMu.
 	configMu   sync.Mutex
+	saveMu     sync.Mutex
 	configPath string
 
 	Server *server.Controller
@@ -86,8 +94,9 @@ type App struct {
 	labelMu sync.Mutex
 	label   string
 
-	stop     chan struct{} // closed by Shutdown: ends the app's own loops
-	stopOnce sync.Once
+	stop          chan struct{} // closed by Shutdown: ends the app's own loops
+	stopOnce      sync.Once
+	superviseOnce sync.Once
 
 	// Discord (discord.go): the posting queue and the live status message.
 	dqOnce sync.Once
@@ -189,35 +198,36 @@ func newApp(serverDir string, o appOptions) (*App, error) {
 			return WorkshopHooks{}, false
 		}
 		hk := a.workshopHooks()
-		return hk, hk.Sync != nil && hk.Outdated != nil
+		return hk, hk.Sync != nil && hk.Scan != nil && hk.Fetch != nil
 	}
-	ctrl.UpdateMods = func(sourceDir string) ([]string, error) {
+	ctrl.UpdateMods = func(sourceDir string, download bool) (updated []string, err error) {
 		if hk, ok := steamcmdMode(); ok {
 			// Steam Workshop source: download what is newer on the
 			// Workshop with SteamCMD, then install it.
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			defer cancel()
-			return hk.Sync(ctx)
+			updated, err = hk.Sync(ctx, download)
+		} else {
+			updated, _, err = mods.UpdateAll(serverDir, sourceDir, nil)
 		}
-		return mods.UpdateAll(serverDir, sourceDir)
-	}
-	ctrl.ModUpdatesAvailable = func(sourceDir string) (bool, error) {
-		if hk, ok := steamcmdMode(); ok {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			defer cancel()
-			n, err := hk.Outdated(ctx)
-			return n > 0, err
-		}
-		list, err := mods.List(serverDir, sourceDir)
-		if err != nil {
-			return false, err
-		}
-		for _, m := range list {
-			if m.UpdateAvailable {
-				return true, nil
+		if len(updated) > 0 && a != nil {
+			if hk := a.workshopHooks(); hk.After != nil {
+				hk.After(updated)
 			}
 		}
-		return false, nil
+		return updated, err
+	}
+	ctrl.ModUpdatesAvailable = func(ctx context.Context, sourceDir string, enabled []string) (server.ModScan, error) {
+		if hk, ok := steamcmdMode(); ok {
+			return hk.Scan(ctx, enabled)
+		}
+		return scanModSource(serverDir, sourceDir, enabled)
+	}
+	ctrl.PrepareModUpdate = func(ctx context.Context, _ string, list []server.ModUpdate) ([]server.ModUpdate, error) {
+		if hk, ok := steamcmdMode(); ok {
+			return hk.Fetch(ctx, list)
+		}
+		return list, nil // a folder source has the files already
 	}
 
 	// The DayZ server's own updates (SteamCMD, owned by the web layer like
@@ -340,21 +350,52 @@ func newApp(serverDir string, o appOptions) (*App, error) {
 	rc.SetCredentials(a.rconCreds)
 	a.SyncBEConfig()
 
-	// Pick up a DayZ server still running from an earlier manager session
-	// (closed panel, crash, exe update) so it is supervised — not shown as
-	// "stopped" while a second Start would fail on the port.
-	ctrl.AdoptRunning()
-
-	// Start the scheduling supervisor once, at boot. The loops it spawns
-	// (daily restarts, announcements, interval auto-restart, ...) each gate on
-	// IsRunning() and the relevant config flags, so they idle harmlessly until
-	// the server is up and a schedule is configured.
-	ctrl.StartAutoRestartLoop()
-	go util.SafeLoop(a.Log, "Steam query loop", a.queryLoop)
-	go util.SafeLoop(a.Log, "Discord status loop", a.discordStatusLoop)
-
 	ok = true
 	return a, nil
+}
+
+// Supervise starts watching over the server. The web layer calls it once it
+// has wired what the controller needs from it: a loop that ticked, or a server
+// that went down, before that would go on without the staged changes.
+func (a *App) Supervise() {
+	a.superviseOnce.Do(func() {
+		// Pick up a DayZ server still running from an earlier manager session
+		// (closed panel, crash, exe update) so it is supervised — not shown as
+		// "stopped" while a second Start would fail on the port.
+		a.Server.AdoptRunning()
+		// The scheduling supervisor. The loops it spawns (daily restarts,
+		// announcements, interval auto-restart, ...) each gate on IsRunning()
+		// and the relevant config flags, so they idle harmlessly until the
+		// server is up and a schedule is configured.
+		a.Server.StartAutoRestartLoop()
+		go util.SafeLoop(a.Log, "Steam query loop", a.queryLoop)
+		go util.SafeLoop(a.Log, "Discord status loop", a.discordStatusLoop)
+	})
+}
+
+// scanModSource compares the enabled mods with their copies in a mod folder
+// (the DayZ client's !Workshop or the admin's own).
+func scanModSource(serverDir, sourceDir string, enabled []string) (server.ModScan, error) {
+	var scan server.ModScan
+	list, err := mods.List(serverDir, sourceDir)
+	if err != nil {
+		return scan, err
+	}
+	on := map[string]bool{}
+	for _, n := range enabled {
+		on[strings.ToLower(n)] = true
+	}
+	for _, m := range list {
+		if !on[strings.ToLower(m.Name)] || !m.InstalledInServer || !m.AvailableInWorkshop {
+			continue
+		}
+		scan.Checked++
+		if m.UpdateAvailable {
+			scan.Outdated = append(scan.Outdated, server.ModUpdate{Name: m.Name, Title: m.DisplayName,
+				Version: strconv.FormatInt(m.WorkshopModifiedAt.Unix(), 10)})
+		}
+	}
+	return scan, nil
 }
 
 // ApplyRConConfig makes the RCon manager re-read its login now. Call after any
@@ -471,10 +512,15 @@ func (a *App) SyncBEConfig() {
 	}
 }
 
-func (a *App) SaveConfig() error {
+// setConfig replaces the settings in memory. The caller holds saveMu.
+func (a *App) setConfig(c config.Manager) {
 	a.configMu.Lock()
-	defer a.configMu.Unlock()
-	return config.SaveManager(a.configPath, a.Config)
+	*a.Config = c
+	a.configMu.Unlock()
+	// Refresh the controller's race-safe snapshot on EVERY commit — buildArgs
+	// and the scheduler loops read only the snapshot, so a mutation that skips
+	// this would launch/schedule with stale values.
+	a.Server.SetScheduleConfig(&c)
 }
 
 // Exposure is the panel exposure mode, read without copying the whole config
@@ -496,7 +542,8 @@ func (a *App) ScheduleSnapshotSync() {
 }
 
 // Cfg returns a snapshot of the configuration, taken under the same lock that
-// MutateConfig commits under.
+// MutateConfig commits under. While a change is being written to the disk it is
+// the one before it.
 //
 // internal/server solved this for its supervisor loops with schedSnapshot; the
 // web layer had no equivalent and read the shared *config.Manager directly from
@@ -543,15 +590,15 @@ func panelWideEqual(a, b *config.Manager) bool {
 }
 
 // MutateConfig atomically applies fn to a working copy of the config under
-// configMu and, when fn succeeds, commits the copy and persists it. Serializing
-// the read-modify-write under the same lock as SaveConfig/ReloadConfig means the
-// wholesale `*a.Config = ...` replace can no longer tear against a concurrent
-// save, reload, or another mutation. fn must not retain the pointer past return.
+// saveMu and, when fn succeeds, persists the copy and commits it. Serializing
+// the read-modify-write under the same lock as ReloadConfig means the wholesale
+// `*a.Config = ...` replace can no longer tear against a concurrent reload or
+// another mutation. fn must not retain the pointer past return.
 // A persistence failure is wrapped in ErrConfigSave; fn's own error is returned
 // as-is so handlers can distinguish bad input (400) from a save failure (500).
 func (a *App) MutateConfig(fn func(*config.Manager) error) error {
-	a.configMu.Lock()
-	defer a.configMu.Unlock()
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
 	// A deep copy: fn may edit slices/maps in place without touching data
 	// that Cfg() snapshots handed out earlier are still reading.
 	working := a.Config.Clone()
@@ -581,11 +628,7 @@ func (a *App) MutateConfig(fn func(*config.Manager) error) error {
 	if err := config.SaveManager(a.configPath, &working); err != nil {
 		return fmt.Errorf("%w: %v", ErrConfigSave, err)
 	}
-	*a.Config = working
-	// Refresh the controller's race-safe snapshot on EVERY commit — buildArgs
-	// and the scheduler loops read only the snapshot, so a mutation that skips
-	// this would launch/schedule with stale values.
-	a.Server.SetScheduleConfig(a.Config)
+	a.setConfig(working)
 	return nil
 }
 
@@ -593,8 +636,8 @@ func (a *App) MutateConfig(fn func(*config.Manager) error) error {
 // config. Used after a backup restore so the rest of the process sees the
 // restored values without a restart.
 func (a *App) ReloadConfig() error {
-	a.configMu.Lock()
-	defer a.configMu.Unlock()
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
 	cfg, err := config.LoadManager(a.configPath)
 	var recovered *config.RecoveredError
 	if errors.As(err, &recovered) {
@@ -609,9 +652,7 @@ func (a *App) ReloadConfig() error {
 	if err != nil {
 		return err
 	}
-	*a.Config = *cfg
-	// Keep the scheduler snapshot in sync with the restored config.
-	a.Server.SetScheduleConfig(a.Config)
+	a.setConfig(*cfg)
 	return nil
 }
 

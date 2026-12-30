@@ -20,7 +20,7 @@
    ],
    "tips": [
     "Pokud panel používáte jen na tomto PC, heslo nepotřebujete. Chcete-li ho otevírat z telefonu nebo odjinud, nejdřív nastavte přihlášení do panelu — v prvotním nastavení nebo v Nastavení → Přihlášení do panelu.",
-    "Téměř každý editor souborů odmítne ukládat, když server běží — DayZ má vlastní soubory zamčené. Nejdřív server zastavte; panel vám řekne, když je důvodem právě tohle.",
+    "Nastavení lze uložit kdykoli. Když server běží, změna se uloží hned a začne platit po příštím restartu; lišta nahoře ukazuje, co čeká, a umí server restartovat s varováním pro hráče. Chcete-li stránky při běžícím serveru zamknout jako v dřívějších verzích, použijte Nastavení → Obecné.",
     "Když počítač usne, zastaví se s ním i server DayZ a panel — vypadá to, jako by se správce zavřel sám. Dokud běží server, správce udržuje počítač vzhůru (Nastavení → Obecné → Udržovat počítač vzhůru); na pronajatém serveru zavírejte okno vzdálené plochy místo odhlášení."
    ]
   },
@@ -63,7 +63,7 @@
     },
     {
      "title": "Zapněte ho pro spuštění",
-     "body": "Instalace není totéž co načtení. Přepněte v řádku přepínač „Módy“, aby se mód přidal do -mod. Přepínač „Serverový“ používejte jen pro módy, které klienti NESMÍ mít (admin nástroje)."
+     "body": "Nainstalovat není totéž co načíst: do -mod jdou jen zapnuté módy. Přepínač „Zapnutý“ v řádku udělá obojí: nainstaluje mód, pokud tam ještě není, a zapne ho. Přepínač „Serverový“ používejte jen pro módy, které klienti mít NEMAJÍ (nástroje pro adminy)."
     },
     {
      "title": "Hlídejte pořadí načítání",
@@ -71,7 +71,7 @@
     }
    ],
    "tips": [
-    "Aktualizace zkopíruje novější soubory ze zdroje módů na server. Zapněte v Nastavení „Aktualizovat módy při každém restartu“, aby byly synchronizované automaticky.",
+    "Pruh nahoře na stránce ukazuje automatickou kontrolu: kdy naposledy hledala nové verze, co našla a co se nepovedlo. Když je zapnutá, panel stáhne novou verzi, zatímco se hraje, varuje hráče a restartuje server. Nastavuje se v Nastavení → Obecné.",
     "Odinstalace módu smaže jeho .bikey jen tehdy, když stejný klíč nepoužívá jiný nainstalovaný mód, takže sdílené klíče (Expansion) zůstanou.",
     "Pokud mód obsahuje loot, klikněte v jeho řádku na „Přidat loot módu“ — správce najde types.xml módu a zaregistruje ho za vás.",
     "Na Linuxu server načte jen módy, jejichž složky a soubory jsou malými písmeny. Správce je při instalaci a aktualizaci přejmenuje a stránka Módy označí vše, co zůstalo se špatnou velikostí písmen.",
@@ -102,6 +102,7 @@
    ],
    "tips": [
     "Vlastní předměty držte v samostatném souboru vlastních types místo úprav vanilla types.xml — správce ho za vás zaregistruje v cfgeconomycore.xml a aktualizace hry ho nepřepíše.",
+    "Tlačítko „Novinky v DayZ“ ukazuje, co přibylo do hry od vytvoření vašeho types.xml, a předměty z jiných map. Zaškrtněte, co chcete: panel přidá každý předmět s jeho doplňky a každé vozidlo s jeho místy na mapě.",
     "Po každé hromadné úpravě spusťte Validátor. Jeho automatická oprava přidá neznámé názvy usage/value/tag do cfglimitsdefinition.xml — právě to způsobí, že se loot z módů začne objevovat."
    ]
   },
@@ -149,7 +150,7 @@
    ],
    "tips": [
     "healthMin/healthMax jsou zlomky zdraví: 1.0 je nepoškozený, 0.0 zničený. Nechte vše nepoškozené, aby čerstvé spawny nedostávaly obnošené oblečení.",
-    "Výbava se ukládá se zastaveným serverem jako každá změna konfigurace — potom server znovu spusťte.",
+    "Výbavu hráče lze měnit i při běžícím serveru; hráči ji dostanou po příštím restartu.",
     "Aktualizace serveru DayZ nahradí cfggameplay.json a zapomene vaše výbavy. Správce je před dalším startem znovu zaregistruje a přepínač zase zapne — a stránka ukáže každý nepřipojený soubor.",
     "Zbraň se zásobníkem se objeví nabitá, s nábojem v komoře — nikdo nemusí mačkat R; tlačítko Nabít to udělá jedním kliknutím. Bajonet a tlumič se vylučují a svítilna na zbraň potřebuje předpažbí s lištou: editor upozorní a nabídne opravu.",
     "Nová postava, nahoře na stránce, určuje, jak začne každá nová postava — třeba najedená, bez žízně a zahřátá. Panel to provede vlastním serverovým modem; hráči nic nestahují."
@@ -170,7 +171,7 @@
     },
     {
      "title": "Oznámení a plán",
-     "body": "Plánovaná oznámení se odešlou v určitou denní dobu; opakovaná oznámení se opakují každých N minut. Obojí jde přes RCon, takže heslo musí platit."
+     "body": "Zprávy serveru → Z panelu: uvítání pro každého, kdo se připojí, zprávy v pevně daný čas a každých pár minut. Odcházejí přes RCon, takže heslo musí být platné."
     }
    ],
    "tips": [
@@ -184,25 +185,52 @@
   {
    "id": "messages",
    "title": "Zprávy serveru",
-   "intro": "db/messages.xml je vlastní systém zpráv DayZ: uvítání po připojení, připomínky podle časovače a odpočet, který server vypne kvůli restartu. Stránka Zprávy serveru ho upraví bez XML.",
+   "intro": "Co hráči čtou ve hře: uvítání, připomínky, odpočet do restartu. Stránka má dvě karty, protože jsou dvě cesty: panel posílá zprávy sám přes RCon a DayZ zobrazuje ty ze svého souboru db/messages.xml.",
    "steps": [
     {
      "title": "Přivítejte hráče",
-     "body": "Napište, co si hráč přečte po připojení — hned nebo za pár minut. Několik uvítání se zobrazí postupně."
+     "body": "Z panelu → Když se hráč připojí: vidí to jen daný hráč, minutu nebo déle po objevení ve světě. Vložte hodnotu jako {player}, {online} nebo {restartIn}; náhled ukazuje text tak, jak by přišel teď."
     },
     {
      "title": "Připomínky podle časovače",
-     "body": "Pravidla, odkaz na Discord, událost: připomínka se opakuje každých N minut, dokud server běží."
+     "body": "„V pevně daný čas“ a „Každých pár minut“: pravidla, odkaz na Discord, dnešní večerní událost. Ukládají se během psaní a fungují hned, bez restartu."
     },
     {
      "title": "Odpočet k restartu",
-     "body": "Zapněte ho a nastavte minuty: DayZ hráče varuje a na konci server vypne. Panel ví, že tohle zastavení je restart, server znovu spustí a nepočítá ho jako pád."
+     "body": "Na kartě messages.xml odpočet zapněte a nastavte minuty: hráči dostanou varování a nakonec se server vypne. Panel ví, že je to restart, server znovu spustí a nepočítá to jako pád."
     }
    ],
    "tips": [
-    "Tyto zprávy nepotřebují RCon: zobrazuje je sama DayZ.",
+    "Linuxový server DayZ 1.30 soubor messages.xml čte, ale hráčům nic nezobrazí – je to chyba hry. Tam panel posílá tyto zprávy sám přes RCon.",
     "Pokročilé ukáže jeden cyklus restartu na časové ose, každou zprávu se všemi nastaveními a soubor jako XML — komentáře zůstanou.",
-    "Oznámení samotného panelu (RCon), níže na této stránce, jsou druhá cesta: v danou denní dobu nebo každých pár minut, dokud server běží."
+    "Zpráva, jejíž hodnota v tu chvíli není známa (třeba když není naplánovaný žádný wipe), se vynechá, místo aby odešla s mezerou."
+   ]
+  },
+  {
+   "id": "restarts",
+   "title": "Restarty a wipy",
+   "intro": "DayZ čte své soubory jen při spuštění, takže většina změn čeká na restart. Panel restartuje server podle plánu, předem varuje hráče a použije vše, co čekalo: nastavení, módy, jinou mapu, wipe.",
+   "steps": [
+    {
+     "title": "Nastavte plán",
+     "body": "Nastavení → Restarty a plán: každých pár hodin nebo v pevně daný čas, ve dny v týdnu, které si vyberete. Tam také určíte, kdy hráči dostanou varování a co si přečtou."
+    },
+    {
+     "title": "Odložte restart nebo ho odvolejte",
+     "body": "Když běží odpočet, ukazuje ho lišta nahoře. Její tlačítko posune restart o 5 minut až 2 hodiny nebo ho odvolá a hráči se to dozvědí."
+    },
+    {
+     "title": "Naplánujte wipy",
+     "body": "Wipe: při příštím restartu, po odpočtu nebo hned – nebo sám, třeba každý první čtvrtek v měsíci. Vymažte všechno, nebo jen svět, aby hráčům zůstaly postavy. Odpočet hráčům oznámí, že přijde wipe."
+    },
+    {
+     "title": "Přepínejte mezi celými sadami nastavení",
+     "body": "Profil konfigurace je úplná sada nastavení pod jedním názvem: víc lootu o víkendu, zvláštní událost. Štítek vedle názvu serveru ukazuje, který se používá, a přepne na jiný, při příštím restartu nebo hned. Přepínat je umí i plán."
+    }
+   ],
+   "tips": [
+    "Po wipu se starý svět jen odloží stranou: Wipe → Předchozí wipy ho při zastaveném serveru vrátí. Kolik starých světů se uchová, určujete vy.",
+    "Po pádu panel server znovu spustí, ale plánovaný wipe tehdy neproběhne: počká na řádný restart."
    ]
   },
   {
@@ -229,6 +257,29 @@
    ]
   },
   {
+   "id": "holidays",
+   "title": "Svátky",
+   "intro": "Vánoční stromky, Santovy sáně, velikonoční vajíčka, ohně i dýňové hlavy má DayZ ve svých souborech po celý rok, jen jsou vypnuté. Panel je na svátek zapne a potom všechno vrátí. Žádný mód není potřeba.",
+   "steps": [
+    {
+     "title": "Zapněte svátek",
+     "body": "Na stránce „Svátky“ stiskněte u Nového roku, Halloweenu nebo jiného svátku „Zapnuto“. „Ukázat, co přinese“ vypíše všechno i s počtem míst na vaší mapě."
+    },
+    {
+     "title": "Nebo ho nechte přijít každý rok",
+     "body": "Zvolte „Každý rok“ a nastavte dny. Svátek začne a skončí sám, s restartem serveru v těch dnech."
+    },
+    {
+     "title": "Vyberte, co přijde",
+     "body": "Vypněte části, které nechcete, a určete, kolik věcí bude po mapě. Narozeniny serveru fungují stejně, v den podle vás: dárky, věci na oslavu a ohňostroje."
+    }
+   ],
+   "tips": [
+    "Panel si pamatuje každé číslo, které změní, a vrátí to staré. Číslo, které během svátku změníte sami, zůstane, jak jste ho nastavili.",
+    "Na mapě bez míst pro vánoční stromky panel vybere několik uprostřed měst. „Body událostí“ ukážou, kde stojí."
+   ]
+  },
+  {
    "id": "maps",
    "title": "Mapy, události a vozidla",
    "intro": "Vše, co se na mapě děje, je ve složce mise. Tyto stránky ji čtou přímo: terén, tiery lootu, budovy a kontaminované zóny se kreslí z vašich vlastních souborů mise, takže mapa odpovídá serveru — i u módových map.",
@@ -248,8 +299,31 @@
    ],
    "tips": [
     "Žádný obrázek mapy není přibalen — vrstvy pocházejí z vašich souborů mise. Pro mapu jako z fotografie načtěte v nastavení mapy vlastní obrázek shora.",
-    "Stejně jako ostatní editory ukládají tyto stránky jen se zastaveným serverem.",
+    "Co na těchto stránkách změníte při běžícím serveru, začne platit po příštím restartu.",
     "Každá mapa má pravítko (měření vzdáleností, kopírování souřadnic) a značky adminů — poznámky jako základna klanu nebo obchodník, které vidí každý admin serveru na každé mapě. Tepelná mapa přidává stavby, raidy a skrýše z admin logu; živá mapa ukazuje, kudy který hráč chodil."
+   ]
+  },
+  {
+   "id": "objects",
+   "title": "Vlastní objekty",
+   "intro": "Tábor obchodníků, most, celá vojenská základna: hra umí umístit budovy a věci, které na běžné mapě nejsou. Čte je ze souborů ve složce mise a hráči nic nestahují.",
+   "steps": [
+    {
+     "title": "Postavte místo, nebo vezměte hotové",
+     "body": "DayZ Editor, bezplatný mód z Workshopu, umožňuje stavět přímo ve světě hry. Panel čte jeho projekty, mapy Expansion, vlastní seznamy hry (.json) a řádky SpawnObject z init.c."
+    },
+    {
+     "title": "Přidejte ho na server",
+     "body": "Vlastní objekty → Přidat objekty: přetáhněte soubory nebo vložte řádky. Panel je převede, zapíše do seznamu hry v cfggameplay.json a řekne, co musel vynechat."
+    },
+    {
+     "title": "Zkontrolujte ho na mapě",
+     "body": "Každý objekt je tečka na mapě. Červené mají problém: neznámá třída, místo mimo mapu, opakování. Zapínejte a vypínejte celé soubory nebo odebírejte jednotlivé objekty; změnu přinese příští restart."
+    }
+   ],
+   "tips": [
+    "Budovy z módu se objeví jen tehdy, když je ten mód zapnutý.",
+    "Vrstva „Vlastní objekty“ je ukazuje i na ostatních mapách: hodí se při umisťování bodů událostí a zón kolem nového místa."
    ]
   },
   {
@@ -271,7 +345,7 @@
     }
    ],
    "tips": [
-    "Wipe smaže uložený stav světa — hráče, vozidla, základny. Vaše tabulky lootu a konfigurace zůstanou nedotčené. Složky se nejdřív odloží stranou, takže omylem provedený wipe lze ručně vrátit.",
+    "Wipe odstraní jen uložený svět – hráče, vozidla, základny; tabulky lootu a nastavení zůstanou. Starý svět se odloží stranou a lze ho vrátit: viz „Restarty a wipy“.",
     "Hlídač pádů restartuje server, když se sám ukončí. Po třech pádech za pět minut se zastaví a zobrazí banner — smyčka pádů potřebuje člověka, ne další restart.",
     "Nastavení → Obecné → Automatické spuštění spouští správce spolu s počítačem a každý server se může spustit se správcem — po výpadku proudu se vše vrátí samo.",
     "Když se správce nečekaně zavře, strážce ho znovu spustí v oznamovací oblasti (nejvýše třikrát za 15 minut) a přehled to oznámí — se záznamem pádu z Windows, pokud existuje. Vypíná se v Nastavení → Obecné."
@@ -297,7 +371,7 @@
    ],
    "tips": [
     "Dlaždice platnosti konfigurace spouští plný validátor, což u velké mise chvíli trvá — vyplní se sekundu či dvě po ostatních.",
-    "Obnovení zálohy vyžaduje zastavený server, stejně jako každá jiná změna konfigurace."
+    "Jednotlivý soubor lze vrátit kdykoli; běžící server ho převezme při příštím restartu. K obnovení celé zálohy (.zip) musí server stát."
    ]
   },
   {
@@ -346,7 +420,7 @@
     }
    ],
    "tips": [
-    "Škálování i presety zapisují soubory mise, takže pro uložení musí být server zastavený."
+    "Škálování i předvolby zapisují do souborů mise. Běžící server převezme nová čísla při příštím restartu."
    ]
   },
   {
@@ -368,7 +442,7 @@
     }
    ],
    "tips": [
-    "Ukládání vyžaduje zastavený server; stará verze souboru jde nejdřív do Historie.",
+    "Běžící server převezme uložené hodnoty při příštím restartu; stará verze souboru jde nejdřív do Historie.",
     "Aktualizace DayZ může přinést nová nastavení cfggameplay.json: panel nabízí jen ta, která čte sestavení vašeho serveru.",
     "Stránka Server stejně ukazuje v obrázcích nastavení serverDZ.cfg."
    ]
@@ -416,7 +490,32 @@
    ],
    "tips": [
     "Bez admin logu nejsou hráči: historie potřebuje spouštěcí parametr -adminlog (stránka Server → Spouštěcí parametry).",
-    "Bany → „Zabanovat podle ID“ zabanuje někoho, kdo není na serveru: vložte Steam64 ID z odkazu na jeho profil Steam, ID hráče z admin logu, BattlEye GUID nebo IP adresu."
+    "Bany → „Zabanovat podle ID“ zabanuje někoho, kdo není na serveru: vložte Steam64 ID z odkazu na jeho profil Steam, ID hráče z admin logu, BattlEye GUID nebo IP adresu.",
+    "Karta „Přednost ve frontě“ dá vybrané hráče na začátek fronty na plný server, natrvalo nebo do určitého data. Žádné místo jim nerezervuje.",
+    "Hráči vám mohou psát ze hry: #toadmin a text do chatu. Zpráva dorazí na kartu „Zprávy“, na přehled a, pokud to zapnete, i na Discord."
+   ]
+  },
+  {
+   "id": "admin",
+   "title": "Admin panel",
+   "intro": "Sledujte a řiďte běžící hru: kde kdo je, co má u sebe, vozidla, čas a počasí. Panel to dělá přes vlastní malý serverový mod — hráči nic nestahují.",
+   "steps": [
+    {
+     "title": "Zapněte ho",
+     "body": "Otevřete Admin panel, stiskněte Zapnout a restartujte server. Stránka se spojí, jakmile se načte mapa."
+    },
+    {
+     "title": "Pomozte hráči, nebo ho zadržte",
+     "body": "Klikněte na hráče v mapě nebo v seznamu: vyléčte, teleportujte, dejte předmět nebo výbavu, znehybněte, prohlédněte inventář. Zaškrtněte jich víc a uděláte to všem najednou."
+    },
+    {
+     "title": "Příkazy v herním chatu",
+     "body": "Určete adminy podle Steam ID. Do běžného chatu píšou /heal, /tp nebo /car a /help vypíše vše. Nikdo jiný nedostane odpověď."
+    }
+   ],
+   "tips": [
+    "„Samostatné okno“ nechá jen tuto stránku: otevřete ji v prohlížeči překryvu Steamu (Shift+Tab) a máte panel přímo ve hře.",
+    "Vše, co se udělalo, je v Deníku: kdo, kdy a komu."
    ]
   },
   {
@@ -585,8 +684,8 @@
   "weather.timePreset": "Nastaví herní hodiny při startu serveru. SystemTime sleduje hodiny vašeho PC; pevná hodnota vždy začne mapu ve stejnou hodinu.",
   "weather.transition": "Jak postupně se počasí mění. Plynule narůstá asi půl hodiny po malých krocích, jako ve vanilla DayZ. Rychle může projít celým rozsahem za dvě minuty — proto pak počasí působí jako vypínač.",
   "weather.wind": "Rychlost větru v m/s. Hýbe mraky a spolu s dynamickým režimem určuje, jak rychle se počasí mění.",
-  "wipe": "Smaže uložený stav světa: hráče, vozidla, základny. Tabulky lootu a konfigurace zůstanou nedotčené. Složky se odkládají stranou, nemažou, takže chybu lze ručně vrátit.",
-  "wipe.undo": "Wipe přesune složky světa do .dayz-manager/wipes/<časová značka>/ místo smazání, takže ho lze vrátit — dokud server tento stav neobnoví; pak by vrácení starého světa pohřbilo ten nový.",
+  "wipe": "Spustí server s novým světem. „Vše“ vezme i postavy; „Jen svět“ hráčům nechá postavy a to, co mají u sebe. Tabulky lootu a nastavení se nemění a starý svět se odloží stranou, takže ho lze vrátit.",
+  "wipe.undo": "Wipe přesune složky světa do .dayz-manager/wipes/<datum>/, místo aby je smazal. Chcete-li svět vrátit, zastavte server; současný svět se nejdřív odloží, takže se v žádném případě nic neztratí.",
   "server.adminLogPlayerList": "Každých 5 minut zapíše pozici každého hráče do admin logu (.ADM). Používá ji živá mapa: bez ní se tečka hráče pohne jen při připojení, boji a v chatu.",
   "server.adminLogPlayerHitsOnly": "Zapisuje jen zásahy hráčů a vynechává zásahy nakažených a zvířat, takže admin log zůstane mnohem menší.",
   "server.adminLogPlacement": "Zapisuje do admin logu pokládání pastí, stanů a dalších pokládacích předmětů.",
@@ -608,7 +707,9 @@
   "server.logFile": "Soubor ve složce profilu, kam server zapisuje výstup konzole (například server_console.log). Prázdné: nezapisuje se.",
   "server.motd": "Zpráva dne: tyto řádky se po připojení hráče postupně zobrazí v chatu s odstupem motdInterval sekund. Pro připomínky a odpočet restartu použijte stránku Zprávy serveru (messages.xml).",
   "srvupd": "SteamCMD stáhne server DayZ (aplikace Steam 223350, experimentální 1042420) do složky tohoto serveru. Před aktualizací panel odloží vaše soubory — serverDZ.cfg, dayzsetting.xml, ban list a whitelist, konfigurace battleye a všechny soubory misí kromě uložení světa — a potom vrátí každý, který jste upravili; nová verze od Bohemie zůstane vedle k porovnání a převzetí. Soubory, které jste nikdy neupravili, dostanou novou verzi. Během aktualizace musí být server zastavený.",
-  "srvupd.mode": "Když Bohemia vydá velký patch, soubory misí a mody často potřebují změny, než server znovu poběží: zvolte pak „Jen upozornit“ a aktualizujte ručně, až budete připraveni. „Instalovat automaticky“ se hodí na klidné týdny: kontrola najde nové sestavení, server se restartuje s obvyklým odpočtem a naběhne na něm. Neúspěšná aktualizace se pro stejné sestavení automaticky neopakuje."
+  "srvupd.mode": "Když Bohemia vydá velký patch, soubory misí a mody často potřebují změny, než server znovu poběží: zvolte pak „Jen upozornit“ a aktualizujte ručně, až budete připraveni. „Instalovat automaticky“ se hodí na klidné týdny: kontrola najde nové sestavení, server se restartuje s obvyklým odpočtem a naběhne na něm. Neúspěšná aktualizace se pro stejné sestavení automaticky neopakuje.",
+  "wipe.sched": "Wipe přichází vždy s restartem. Ve svůj čas se server restartuje s obvyklým odpočtem a vaším vlastním varováním. Když je server v tu chvíli vypnutý, wipe počká na jeho příští spuštění; čeká dál i po pádu.",
+  "cfgprofiles.now": "Profil, jehož nastavení server používá. Co změníte na kterékoli stránce, patří k němu: uložte změny do profilu, nebo je zahoďte a vraťte to, co bylo uložené."
  },
  "gameplay": {
   "version": "Verze formátu souboru. Zapisuje ji DayZ — nechte ji, jak je.",
@@ -708,7 +809,9 @@
   "protectionTime": "Sekundy, po které kódový zámek odmítá zadání po příliš mnoha špatných kódech.",
   "protectionResetTime": "Sekundy, po kterých kódový zámek zapomene špatné kódy a začne počítat od nuly.",
   "SandstormData": "Písečné bouře (Nasdara).",
-  "sandstormFrequency": "Jak často přicházejí písečné bouře: 0 = nikdy, 1 = jako ve hře, 2 = dvakrát častěji."
+  "sandstormFrequency": "Jak často přicházejí písečné bouře: 0 = nikdy, 1 = jako ve hře, 2 = dvakrát častěji.",
+  "motorbikeDecayMultiplier": "Jak rychle motocykly chátrají, když není žádný hráč do 300 m. 1 = jako ve hře, 0 = vůbec. Motocykl ležící na boku chátrá 4krát rychleji, motocykl u vlajky teritoria pomaleji.",
+  "carDecayMultiplier": "Jak rychle auta chátrají, když není žádný hráč do 300 m. 0 = vůbec, jako ve hře; 1 = stejně rychle jako loď nebo motocykl."
  },
  "globals": {
   "AnimalMaxCount": "Nejvyšší počet zvířat živých na mapě současně.",

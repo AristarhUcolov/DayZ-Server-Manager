@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -96,6 +97,12 @@ func TestSetRegisteredGearFilesPreservesOtherConfig(t *testing.T) {
 	var doc map[string]interface{}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatalf("registration produced invalid JSON: %v", err)
+	}
+	// Not even its layout changes: the admin wrote it.
+	for _, line := range []string{`{ "disableBaseDamage": true },`, `"WorldsData": { "environmentMinTemps": [-2, -1, 0] }`} {
+		if !strings.Contains(string(data), line) {
+			t.Errorf("%s was rewritten:\n%s", line, data)
+		}
 	}
 	// The unrelated sections must survive untouched.
 	if doc["version"].(float64) != 123 {

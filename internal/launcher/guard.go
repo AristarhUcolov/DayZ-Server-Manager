@@ -164,7 +164,7 @@ func waitExit(pid int) {
 // guardDisabled reads the setting from manager.json as it is now — the admin
 // may have turned the guardian off after this run started.
 func guardDisabled(managerDir string) bool {
-	data, err := os.ReadFile(filepath.Join(managerDir, "manager.json"))
+	data, err := util.ReadFile(filepath.Join(managerDir, "manager.json"))
 	if err != nil {
 		return false
 	}
@@ -176,7 +176,7 @@ func guardDisabled(managerDir string) bool {
 
 func readGuardState(managerDir string) guardState {
 	var gs guardState
-	if data, err := os.ReadFile(filepath.Join(managerDir, guardFile)); err == nil {
+	if data, err := util.ReadFile(filepath.Join(managerDir, guardFile)); err == nil {
 		_ = json.Unmarshal(data, &gs)
 	}
 	return gs
@@ -184,7 +184,7 @@ func readGuardState(managerDir string) guardState {
 
 func writeGuardState(managerDir string, gs guardState) {
 	if data, err := json.Marshal(gs); err == nil {
-		_ = os.WriteFile(filepath.Join(managerDir, guardFile), data, 0o644)
+		_ = util.WriteFile(filepath.Join(managerDir, guardFile), data, 0o644)
 	}
 }
 

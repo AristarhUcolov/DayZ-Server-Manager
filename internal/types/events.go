@@ -21,7 +21,8 @@ package types
 
 import (
 	"encoding/xml"
-	"os"
+
+	"dayzmanager/internal/util"
 )
 
 type EventsDoc struct {
@@ -59,7 +60,7 @@ type EventChild struct {
 }
 
 func LoadEvents(path string) (*EventsDoc, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

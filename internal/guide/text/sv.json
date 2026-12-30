@@ -20,7 +20,7 @@
    ],
    "tips": [
     "Använder du panelen bara på den här datorn behövs inget lösenord. Vill du öppna den från en telefon eller från en annan plats ställer du först in en panelinloggning — i den inledande konfigurationen eller under Inställningar → Panelinloggning.",
-    "Nästan alla filredigerare vägrar spara medan servern körs — DayZ låser sina egna filer. Stoppa servern först; panelen säger till när det är orsaken.",
+    "Inställningar kan sparas när som helst. Medan servern körs sparas en ändring direkt och börjar gälla vid nästa omstart; raden högst upp visar vad som väntar och kan starta om servern med en varning till spelarna. Vill du låsa sidorna medan servern körs, som i tidigare versioner, går du till Inställningar → Allmänt.",
     "När datorn går i viloläge stannar DayZ-servern och panelen med den — det ser ut som att hanteraren stängde sig själv. Medan en server körs håller hanteraren datorn vaken (Inställningar → Allmänt → Håll datorn vaken); på en hyrd server, stäng fjärrfönstret i stället för att logga ut."
    ]
   },
@@ -63,7 +63,7 @@
     },
     {
      "title": "Aktivera den vid start",
-     "body": "Att installera är inte samma sak som att ladda. Slå på brytaren Moddar på en rad för att lägga till den i -mod. Använd brytaren Servermodd bara för moddar som klienterna INTE får ha (adminverktyg)."
+     "body": "Att installera är inte samma sak som att ladda: bara påslagna moddar hamnar i -mod. Reglaget ”På” på raden gör båda: det installerar modden om den inte finns än och slår på den. Använd reglaget ”Servermodd” bara för moddar som klienterna INTE ska ha (adminverktyg)."
     },
     {
      "title": "Tänk på laddningsordningen",
@@ -71,7 +71,7 @@
     }
    ],
    "tips": [
-    "Uppdatera kopierar de nyare filerna från moddkällan till servern. Slå på Uppdatera moddar vid varje omstart under Inställningar så hålls de synkade automatiskt.",
+    "Remsan högst upp på sidan visar den automatiska kontrollen: när den senast letade efter nya versioner, vad den hittade och vad som gick fel. När den är på laddar panelen ner en ny version medan folk spelar, varnar spelarna och startar om servern. Ställ in det under Inställningar → Allmänt.",
     "När du avinstallerar en modd tas dess .bikey bara bort om ingen annan installerad modd använder samma nyckel, så delade nycklar (Expansion) lämnas orörda.",
     "Om en modd har egen loot, använd Lägg till moddloot på dess rad — den hittar moddens types.xml och registrerar den åt dig.",
     "På Linux laddar servern bara moddar vars mappar och filer har små bokstäver. Managern byter namn på dem vid installation och uppdatering, och sidan Moddar markerar allt som fortfarande har fel skiftläge.",
@@ -102,6 +102,7 @@
    ],
    "tips": [
     "Lägg dina egna föremål i en egen typfil i stället för att redigera vaniljens types.xml — managern registrerar den i cfgeconomycore.xml åt dig, och en speluppdatering kan inte skriva över den.",
+    "Knappen ”Nytt i DayZ” visar vad som kommit till spelet sedan din types.xml skapades, och föremål från andra kartor. Kryssa för det du vill ha: panelen lägger till varje föremål med dess tillbehör och varje fordon med dess platser på kartan.",
     "Kör valideraren efter varje massändring. Knappen Åtgärda automatiskt lägger till okända usage-/value-/tag-namn i cfglimitsdefinition.xml, vilket är precis det som får moddloot att börja spawna."
    ]
   },
@@ -149,7 +150,7 @@
    ],
    "tips": [
     "healthMin/healthMax är andelar av hälsan: 1.0 är nyskick, 0.0 är förstört. Håll allt i nyskick så att nyspawnade spelare inte dyker upp i slitna kläder.",
-    "Utrustningen sparas med servern stoppad, som alla konfigändringar — starta servern igen efteråt.",
+    "Spelarutrustningen kan ändras medan servern körs; spelarna får den efter nästa omstart.",
     "En uppdatering av DayZ-servern ersätter cfggameplay.json och glömmer din utrustning. Managern listar den igen och slår på reglaget före nästa start — och sidan visar varje fil som inte är ansluten.",
     "Ett vapen med magasin dyker upp laddat, med en patron i patronläget — ingen behöver trycka på R; knappen Ladda gör det med ett klick. Bajonett och ljuddämpare utesluter varandra, och en vapenlampa kräver ett handskydd med skena: redigeraren varnar och föreslår åtgärden.",
     "Ny karaktär, högst upp på sidan, bestämmer hur varje ny karaktär börjar — mätt, utan törst och uppvärmd om du vill. Panelen tillämpar det med sin egen servermod; spelarna laddar inte ner något."
@@ -170,7 +171,7 @@
     },
     {
      "title": "Meddela och schemalägg",
-     "body": "Schemalagda meddelanden skickas vid en viss tid på dygnet; återkommande meddelanden upprepas var N:e minut. Båda skickas via RCon, så de kräver att lösenordet är aktivt."
+     "body": "Servermeddelanden → Från panelen: en hälsning till alla som ansluter, meddelanden vid bestämda tider och med några minuters mellanrum. De går via RCon, så lösenordet måste gälla."
     }
    ],
    "tips": [
@@ -184,25 +185,52 @@
   {
    "id": "messages",
    "title": "Servermeddelanden",
-   "intro": "db/messages.xml är DayZ:s eget meddelandesystem: ett välkomstmeddelande efter anslutning, påminnelser med timer och nedräkningen som stänger servern för en omstart. Sidan Servermeddelanden redigerar det utan XML.",
+   "intro": "Det spelarna läser i spelet: en hälsning, påminnelser, nedräkningen till en omstart. Sidan har två flikar eftersom det finns två sätt: panelen skickar själv meddelanden via RCon, och DayZ visar dem som står i dess egen fil, db/messages.xml.",
    "steps": [
     {
      "title": "Välkomna spelarna",
-     "body": "Skriv vad en spelare läser efter anslutningen — direkt eller några minuter senare. Flera välkomstmeddelanden visas efter varandra."
+     "body": "Från panelen → När en spelare ansluter: bara den spelaren ser det, en minut eller mer efter att hen dykt upp i världen. Infoga ett värde som {player}, {online} eller {restartIn}; förhandsvisningen visar texten som den skulle komma fram nu."
     },
     {
      "title": "Påminnelser med timer",
-     "body": "Regler, Discord-länken, ett event: en påminnelse upprepas var N:e minut medan servern körs."
+     "body": "”Vid bestämda tider” och ”Med några minuters mellanrum”: regler, Discord-länken, kvällens event. De sparas medan du skriver och fungerar direkt, utan omstart."
     },
     {
      "title": "Nedräkningen till omstart",
-     "body": "Slå på den och ställ in minuterna: DayZ varnar spelarna och stänger servern vid slutet. Panelen vet att det stoppet är en omstart, startar servern igen och räknar ingen krasch."
+     "body": "Slå på det på fliken messages.xml och ställ in minuterna: spelarna varnas och till slut stängs servern av. Panelen vet att det är en omstart, startar servern igen och räknar det inte som en krasch."
     }
    ],
    "tips": [
-    "De här meddelandena behöver inget RCon: DayZ visar dem själv.",
+    "Linuxservern i DayZ 1.30 läser messages.xml men visar inget för spelarna – en bugg i spelet. Där skickar panelen de här meddelandena själv via RCon.",
     "Avancerat visar en omstartscykel på en tidslinje, varje meddelande med alla inställningar och filen som XML — kommentarer behålls.",
-    "Panelens egna meddelanden (RCon), längre ner på sidan, är det andra sättet: vid en tid på dygnet eller med några minuters mellanrum, medan servern kör."
+    "Ett meddelande vars värde inte är känt just då – till exempel när ingen wipe är planerad – hoppas över i stället för att skickas med en lucka."
+   ]
+  },
+  {
+   "id": "restarts",
+   "title": "Omstarter och wipes",
+   "intro": "DayZ läser sina filer bara vid starten, så de flesta ändringar väntar på en omstart. Panelen startar om servern enligt ett schema, varnar spelarna först och lägger in det som väntade: inställningar, moddar, en annan karta, en wipe.",
+   "steps": [
+    {
+     "title": "Ställ in schemat",
+     "body": "Inställningar → Omstarter och schema: med några timmars mellanrum eller vid bestämda tider, på de veckodagar du väljer. Där ställer du också in när spelarna varnas och vad de läser."
+    },
+    {
+     "title": "Skjut upp en omstart eller ställ in den",
+     "body": "Medan en nedräkning pågår visas den i raden högst upp. Knappen där skjuter upp omstarten med 5 minuter till 2 timmar eller ställer in den, och spelarna får veta det."
+    },
+    {
+     "title": "Planera wipes",
+     "body": "Wipe: vid nästa omstart, efter en nedräkning eller direkt – eller av sig själv, till exempel första torsdagen varje månad. Nollställ allt, eller bara världen så att spelarna behåller sina karaktärer. Nedräkningen talar om för spelarna att en wipe är på väg."
+    },
+    {
+     "title": "Växla mellan hela uppsättningar",
+     "body": "En konfigprofil är en komplett uppsättning inställningar med ett namn: mer loot på helgen, ett särskilt event. Etiketten bredvid serverns namn visar vilken som används och byter till en annan, vid nästa omstart eller direkt. Ett schema kan också byta."
+    }
+   ],
+   "tips": [
+    "Efter en wipe läggs den gamla världen bara undan: Wipe → Tidigare wipes lägger tillbaka den när servern är stoppad. Du bestämmer hur många gamla världar som sparas.",
+    "Efter en krasch startar panelen servern igen, men en planerad wipe görs inte då: den väntar på en riktig omstart."
    ]
   },
   {
@@ -229,6 +257,29 @@
    ]
   },
   {
+   "id": "holidays",
+   "title": "Högtider",
+   "intro": "Julgranar, tomtens slädar, påskägg, brasor och pumpahuvuden finns i DayZ-filerna året runt, bara avstängda. Panelen slår på dem inför högtiden och återställer allt efteråt. Ingen modd behövs.",
+   "steps": [
+    {
+     "title": "Slå på en högtid",
+     "body": "Tryck på ”På” bredvid nyår, halloween eller en annan på sidan ”Högtider”. ”Visa vad den för med sig” listar allt med antalet platser på din karta."
+    },
+    {
+     "title": "Eller låt den komma varje år",
+     "body": "Välj ”Varje år” och ställ in dagarna. Högtiden börjar och slutar av sig själv, med en omstart av servern de dagarna."
+    },
+    {
+     "title": "Välj vad som kommer",
+     "body": "Stäng av det du inte vill ha och ställ in hur många saker som ligger på kartan. Serverns födelsedag fungerar likadant, en dag du själv väljer: presenter, partysaker och fyrverkerier."
+    }
+   ],
+   "tips": [
+    "Panelen minns varje siffra den ändrar och lägger tillbaka den gamla. En siffra du ändrar själv under högtiden står kvar som du satte den.",
+    "På en karta utan platser för julgranar väljer panelen några mitt i städerna. ”Eventspawnar” visar var de står."
+   ]
+  },
+  {
    "id": "maps",
    "title": "Kartor, event och fordon",
    "intro": "Allt som händer på kartan finns i missionsmappen. De här sidorna läser den direkt: terräng, lootnivåer, byggnader och kontaminerade zoner ritas från dina egna missionsfiler, så kartan stämmer med din server — moddade kartor inräknade.",
@@ -248,8 +299,31 @@
    ],
    "tips": [
     "Ingen kartbild medföljer — lagren kommer från dina missionsfiler. Vill du ha en fotoliknande karta laddar du in en egen bild ovanifrån i kartans inställningar.",
-    "Precis som de andra redigerarna sparar de här sidorna bara när servern är stoppad.",
+    "Det du ändrar på de här sidorna medan servern körs börjar gälla vid nästa omstart.",
     "Varje karta har en linjal (mät avstånd, kopiera koordinater) och adminmarkeringar — anteckningar som en klanbas eller en handlare som varje admin på servern ser på varje karta. Värmekartan lägger till bygge, raider och gömmor från adminloggen; livekartan visar var varje spelare har varit."
+   ]
+  },
+  {
+   "id": "objects",
+   "title": "Egna objekt",
+   "intro": "Ett handelsläger, en bro, en hel militärbas: spelet kan ställa ut byggnader och saker som standardkartan inte har. Det läser dem från filer i missionsmappen, och spelarna laddar inte ner något.",
+   "steps": [
+    {
+     "title": "Bygg en plats eller ta en färdig",
+     "body": "Med DayZ Editor, en gratis modd från Workshop, bygger du direkt i spelvärlden. Panelen läser dess projekt, Expansion-kartor, spelets egna .json-listor och SpawnObject-rader från init.c."
+    },
+    {
+     "title": "Lägg till den på servern",
+     "body": "Egna objekt → Lägg till objekt: släpp filerna eller klistra in raderna. Panelen omvandlar dem, lägger dem på spelets lista i cfggameplay.json och talar om vad som fick utelämnas."
+    },
+    {
+     "title": "Kontrollera den på kartan",
+     "body": "Varje objekt är en prick på kartan. Röda har ett problem: en okänd klass, en plats utanför kartan, en dubblett. Slå på och av hela filer eller ta bort enstaka objekt; nästa omstart genomför ändringen."
+    }
+   ],
+   "tips": [
+    "Byggnader som kommer från en modd syns bara så länge modden är påslagen.",
+    "Lagret ”Egna objekt” visar dem på de andra kartorna också: praktiskt när du placerar eventplatser och zoner runt en ny plats."
    ]
   },
   {
@@ -271,7 +345,7 @@
     }
    ],
    "tips": [
-    "Wipe raderar världens sparade tillstånd — spelare, fordon, baser. Dina loottabeller och konfigurationer lämnas orörda. Mapparna flyttas först undan, så en wipe som gjorts av misstag kan återställas för hand.",
+    "En wipe tar bara bort den sparade världen – spelare, fordon, baser; loottabeller och inställningar blir kvar. Den gamla världen läggs undan och kan läggas tillbaka: se ”Omstarter och wipes”.",
     "Krasch-watchdogen startar om servern om den avslutas av sig själv. Efter tre krascher på fem minuter slutar den och visar en banderoll i stället — en kraschloop behöver en människa, inte ännu en omstart.",
     "Inställningar → Allmänt → Autostart startar managern tillsammans med datorn, och varje server kan starta med managern — efter ett strömavbrott kommer allt tillbaka av sig självt.",
     "Om hanteraren stängs oväntat startar vakten om den i meddelandefältet (högst tre gånger på 15 minuter) och översikten säger det — med Windows egen kraschpost om det finns en. Stäng av under Inställningar → Allmänt."
@@ -297,7 +371,7 @@
    ],
    "tips": [
     "Rutan för konfigens giltighet kör hela valideraren, vilket tar en stund på en stor mission — den fylls i en sekund eller två efter de andra rutorna.",
-    "Att återställa en säkerhetskopia kräver att servern är stoppad, precis som alla andra konfigändringar."
+    "En enskild fil kan återställas när som helst; en server som är igång tar den vid nästa omstart. För att återställa en hel säkerhetskopia (.zip) måste servern vara stoppad."
    ]
   },
   {
@@ -346,7 +420,7 @@
     }
    ],
    "tips": [
-    "Både skalning och förinställningar skriver missionsfiler, så servern måste vara stoppad för att de ska kunna sparas."
+    "Skalning och förval skriver båda till missionens filer. En server som är igång tar de nya siffrorna vid nästa omstart."
    ]
   },
   {
@@ -368,7 +442,7 @@
     }
    ],
    "tips": [
-    "Att spara kräver stoppad server; filens gamla version hamnar först i Historiken.",
+    "En server som är igång tar de sparade värdena vid nästa omstart; filens gamla version läggs först i Historik.",
     "En DayZ-uppdatering kan ge nya inställningar i cfggameplay.json: panelen erbjuder bara de som din servers bygge läser.",
     "Sidan Server visar på samma sätt inställningarna i serverDZ.cfg som bilder."
    ]
@@ -416,7 +490,32 @@
    ],
    "tips": [
     "Ingen adminlogg — inga spelare: historiken kräver startparametern -adminlog (sidan Server → Startparametrar).",
-    "Bannlysningar → ”Bannlys via ID” bannlyser någon som inte är på servern: klistra in Steam64-ID:t från länken till hens Steam-profil, spelar-ID:t från adminloggen, ett BattlEye-GUID eller en IP-adress."
+    "Bannlysningar → ”Bannlys via ID” bannlyser någon som inte är på servern: klistra in Steam64-ID:t från länken till hens Steam-profil, spelar-ID:t från adminloggen, ett BattlEye-GUID eller en IP-adress.",
+    "Fliken ”Köförtur” ställer de spelare du väljer först i kön till en full server, tills vidare eller till ett visst datum. Ingen plats hålls ledig åt dem.",
+    "Spelarna kan skriva till dig från spelet: #toadmin och texten, i chatten. Det kommer till fliken ”Meddelanden”, till översikten och, om du slår på det, till Discord."
+   ]
+  },
+  {
+   "id": "admin",
+   "title": "Adminpanel",
+   "intro": "Se och styr det pågående spelet: var alla är, vad de bär på, fordonen, tiden och vädret. Panelen gör det genom en egen liten servermod — spelarna laddar inte ner något.",
+   "steps": [
+    {
+     "title": "Slå på den",
+     "body": "Öppna Adminpanel, tryck på Slå på och starta om servern. Sidan ansluter så snart kartan är laddad."
+    },
+    {
+     "title": "Hjälp eller stoppa en spelare",
+     "body": "Klicka på en spelare på kartan eller i listan: läk, teleportera, ge ett föremål eller en utrustning, frys, titta i inventariet. Markera flera för att göra det för alla på en gång."
+    },
+    {
+     "title": "Kommandon i spelchatten",
+     "body": "Utse admins med deras Steam ID. De skriver /heal, /tp eller /car i den vanliga chatten, och /help listar allt. Ingen annan får svar."
+    }
+   ],
+   "tips": [
+    "”Eget fönster” lämnar bara den här sidan: öppna den i Steam-överläggets webbläsare (Shift+Tab) så har du panelen inne i spelet.",
+    "Allt som görs skrivs i Journalen: vem, när och mot vem."
    ]
   },
   {
@@ -585,8 +684,8 @@
   "weather.timePreset": "Ställer in klockan i spelet när servern startar. SystemTime följer datorns klocka; ett fast värde startar alltid kartan vid samma timme.",
   "weather.transition": "Hur gradvis vädret förändras. Mjuk ändras under ungefär en halvtimme i små steg, som i vanilj-DayZ. Snabb kan svepa över hela skalan på två minuter, vilket är det som får vädret att kännas som en strömbrytare.",
   "weather.wind": "Vindhastighet i m/s. Styr molnens rörelse och, med reglaget för dynamiskt väder, hur fort vädret ändras.",
-  "wipe": "Raderar världens sparade tillstånd: spelare, fordon, baser. Loottabeller och konfigurationer lämnas orörda. Mapparna flyttas undan i stället för att raderas, så ett misstag kan ångras för hand.",
-  "wipe.undo": "En wipe flyttar världsmapparna till .dayz-manager/wipes/<timestamp>/ i stället för att radera dem, så den går att ångra — tills servern bygger upp det tillståndet igen, och då skulle den gamla världen begrava den nya om du lägger tillbaka den.",
+  "wipe": "Startar servern med en ny värld. ”Allt” tar även karaktärerna; ”Bara världen” låter spelarna behålla sina karaktärer och det de bär. Loottabeller och inställningar rörs inte, och den gamla världen läggs undan så att den kan läggas tillbaka.",
+  "wipe.undo": "En wipe flyttar världens mappar till .dayz-manager/wipes/<datum>/ i stället för att ta bort dem. Stoppa servern för att lägga tillbaka en värld; världen som finns nu läggs först undan, så inget går förlorat i något fall.",
   "server.adminLogPlayerList": "Skriver varje spelares position i adminloggen (.ADM) var 5:e minut. Livekartan använder det: utan det rör sig en spelares prick bara vid anslutning, strid och chatt.",
   "server.adminLogPlayerHitsOnly": "Loggar bara träffar på spelare och utelämnar träffar på smittade och djur, så adminloggen blir mycket mindre.",
   "server.adminLogPlacement": "Skriver placering av fällor, tält och andra placerbara föremål i adminloggen.",
@@ -608,7 +707,9 @@
   "server.logFile": "Filen i profilmappen där servern skriver konsolens utdata (till exempel server_console.log). Tomt: skrivs inte.",
   "server.motd": "Dagens meddelande: raderna visas i chatten efter varandra, motdInterval sekunder isär, när en spelare ansluter. För påminnelser och nedräkning till omstart finns sidan Servermeddelanden (messages.xml).",
   "srvupd": "SteamCMD laddar ner DayZ-servern (Steam-app 223350, den experimentella 1042420) till den här serverns mapp. Före en uppdatering lägger panelen undan dina filer — serverDZ.cfg, dayzsetting.xml, bann- och vitlistan, battleye-konfigurationer och alla uppdragsfiler utom världssparningen — och lägger sedan tillbaka varje fil du hade ändrat; Bohemias nya version sparas bredvid för jämförelse och övertagande. Filer du aldrig ändrat får den nya versionen. Servern måste vara stoppad under uppdateringen.",
-  "srvupd.mode": "När Bohemia släpper en stor patch behöver uppdragsfiler och moddar ofta ändras innan servern kan köras igen: välj då ”Meddela mig” och uppdatera för hand när du är redo. ”Installera automatiskt” passar lugna veckor: kontrollen hittar det nya bygget, servern startar om med den vanliga nedräkningen och kommer tillbaka på det. En misslyckad uppdatering försöks inte igen automatiskt för samma bygge."
+  "srvupd.mode": "När Bohemia släpper en stor patch behöver uppdragsfiler och moddar ofta ändras innan servern kan köras igen: välj då ”Meddela mig” och uppdatera för hand när du är redo. ”Installera automatiskt” passar lugna veckor: kontrollen hittar det nya bygget, servern startar om med den vanliga nedräkningen och kommer tillbaka på det. En misslyckad uppdatering försöks inte igen automatiskt för samma bygge.",
+  "wipe.sched": "En wipe kommer alltid med en omstart. Vid sin tid startar servern om med den vanliga nedräkningen och din egen varning. Är servern avstängd då väntar wipen på nästa start; efter en krasch fortsätter den också att vänta.",
+  "cfgprofiles.now": "Profilen vars inställningar servern använder. Det du ändrar på vilken sida som helst hör till den: spara ändringarna i profilen, eller släng dem och få tillbaka det som var sparat."
  },
  "gameplay": {
   "version": "Filens formatversion. DayZ skriver den — låt den vara som den är.",
@@ -708,7 +809,9 @@
   "protectionTime": "Sekunder som ett kodlås vägrar inmatning efter för många felaktiga koder.",
   "protectionResetTime": "Sekunder efter vilka ett kodlås glömmer de felaktiga koderna och börjar räkna från noll.",
   "SandstormData": "Sandstormar (Nasdara).",
-  "sandstormFrequency": "Hur ofta sandstormar kommer: 0 = aldrig, 1 = som i spelet, 2 = dubbelt så ofta."
+  "sandstormFrequency": "Hur ofta sandstormar kommer: 0 = aldrig, 1 = som i spelet, 2 = dubbelt så ofta.",
+  "motorbikeDecayMultiplier": "Hur snabbt motorcyklar förfaller när ingen spelare är inom 300 m. 1 = som i spelet, 0 = inte alls. En som ligger på sidan förfaller 4 gånger snabbare, en nära en territorieflagga långsammare.",
+  "carDecayMultiplier": "Hur snabbt bilar förfaller när ingen spelare är inom 300 m. 0 = inte alls, som i spelet; 1 = lika snabbt som en båt eller motorcykel."
  },
  "globals": {
   "AnimalMaxCount": "Högsta antal djur som lever på kartan samtidigt.",

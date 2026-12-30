@@ -16,7 +16,7 @@ async function apiOn(id, method, path, body) {
   const text = await r.text();
   if (!r.ok) {
     let msg = text;
-    try { const d = JSON.parse(text); if (d && d.error) msg = State.i18n[d.error] ? t(d.error) : (d.message || d.error); } catch {}
+    try { const d = JSON.parse(text); if (d && d.error) msg = fillError(State.i18n[d.error] ? t(d.error) : (d.message || d.error), d); } catch {}
     const err = new Error(msg || (r.status + ' ' + r.statusText));
     err.status = r.status;
     throw err;
@@ -85,6 +85,7 @@ function closeServerMenu() {
 
 async function toggleServerMenu(btn) {
   if (_srvMenu) { closeServerMenu(); return; }
+  closeProfileMenu();
   const menu = h('div', { class: 'srv-menu', role: 'menu' });
   _srvMenu = menu;
   btn.setAttribute('aria-expanded', 'true');
@@ -280,19 +281,20 @@ Views.servers = async (root) => {
           onclick: async (e) => { if (await srvAction(s, 'start', e.currentTarget)) redraw(); } }));
       }
     }
-    actions.append(h('span', { class: 'grow' }));
-    actions.append(h('button', { class: 'icon-btn', title: t('servers.rename'), 'aria-label': t('servers.rename'), text: '✎',
+    const tools = h('div', { class: 'srv-tools' });
+    actions.append(tools);
+    tools.append(h('button', { class: 'icon-btn', title: t('servers.rename'), 'aria-label': t('servers.rename'), html: svgIcon('i-edit', 16),
       onclick: async () => {
         const v = await promptModal(t('servers.renamePrompt'), { value: s.name, okText: t('action.save') });
         if (!v) return;
         try { await api.post('/api/servers/rename', { id: s.id, name: v }); await redraw(); } catch (e) { handleErr(e); }
       } }));
     if (!s.primary) {
-      if (i > 1) actions.append(h('button', { class: 'icon-btn', title: t('servers.moveUp'), 'aria-label': t('servers.moveUp'), text: '↑',
+      if (i > 1) tools.append(h('button', { class: 'icon-btn', title: t('servers.moveUp'), 'aria-label': t('servers.moveUp'), text: '↑',
         onclick: async () => { try { await api.post('/api/servers/move', { id: s.id, delta: -1 }); await redraw(); } catch (e) { handleErr(e); } } }));
-      if (i < Srv.list.length - 1) actions.append(h('button', { class: 'icon-btn', title: t('servers.moveDown'), 'aria-label': t('servers.moveDown'), text: '↓',
+      if (i < Srv.list.length - 1) tools.append(h('button', { class: 'icon-btn', title: t('servers.moveDown'), 'aria-label': t('servers.moveDown'), text: '↓',
         onclick: async () => { try { await api.post('/api/servers/move', { id: s.id, delta: 1 }); await redraw(); } catch (e) { handleErr(e); } } }));
-      actions.append(h('button', { class: 'icon-btn danger-text', title: t('servers.remove'), 'aria-label': t('servers.remove'), text: '×',
+      tools.append(h('button', { class: 'icon-btn danger-text', title: t('servers.remove'), 'aria-label': t('servers.remove'), text: '×',
         disabled: !!s.running,
         onclick: async () => {
           if (!(await confirmModal(t('servers.removeConfirm').replace('{name}', s.name), { danger: true, okText: t('servers.remove') }))) return;
@@ -466,7 +468,7 @@ Views.servers = async (root) => {
       steamHost.append(h('div', { class: 'wsdl-progress', text: line }));
       if (p && p.total > 0) {
         steamHost.append(h('div', { class: 'progress' }, h('div', { class: 'progress-bar', style: { width: Math.min(100, p.percent) + '%' } })),
-          h('div', { class: 'hint mono', text: p.percent.toFixed(1) + ' % · ' + bytes(p.done) + ' / ' + bytes(p.total) }));
+          h('div', { class: 'hint mono', text: decimals(p.percent, 1) + ' % · ' + bytes(p.done) + ' / ' + bytes(p.total) }));
       } else if (sj.bytes) {
         steamHost.append(h('div', { class: 'hint mono', text: bytes(sj.bytes) }));
       }
@@ -496,7 +498,7 @@ Views.servers = async (root) => {
       }
     };
     poll();
-    steamTimer = setInterval(poll, 1500);
+    steamTimer = pollEvery(1500, poll);
   }
 
   // ---- copy progress
@@ -535,7 +537,7 @@ Views.servers = async (root) => {
       }
     };
     poll();
-    jobTimer = setInterval(poll, 1000);
+    jobTimer = pollEvery(1000, poll);
   }
 
   addCard.append(cardTitle('i-servers', 'servers.add'), modeBar, body);
@@ -556,12 +558,12 @@ Views.servers = async (root) => {
   if (location.hash === '#servers/add') addCard.scrollIntoView({ block: 'start' });
 
   // Live states while the page is open.
-  const poll = setInterval(async () => {
+  const poll = pollEvery(5000, async () => {
     if (!grid.isConnected) return;
     // Never redraw under an open form field being typed in.
     if (grid.contains(document.activeElement)) return;
     try { await loadServers(); renderGrid(); } catch {}
-  }, 5000);
+  });
   root._teardown = () => { clearInterval(poll); clearInterval(jobTimer); clearInterval(steamTimer); };
 };
 

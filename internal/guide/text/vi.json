@@ -20,7 +20,7 @@
    ],
    "tips": [
     "Chỉ dùng bảng điều khiển trên máy tính này thì không cần mật khẩu. Để mở nó từ điện thoại hoặc từ nơi khác, hãy đặt đăng nhập bảng điều khiển trước — trong phần thiết lập lần đầu hoặc trong Cài đặt → Đăng nhập bảng điều khiển.",
-    "Hầu hết các trình sửa tệp đều không cho lưu khi máy chủ đang chạy — DayZ khóa các tệp của chính nó. Hãy dừng máy chủ trước; bảng điều khiển sẽ báo cho bạn khi đây là nguyên nhân.",
+    "Có thể lưu cài đặt bất cứ lúc nào. Khi máy chủ đang chạy, thay đổi được ghi lại ngay và có hiệu lực ở lần khởi động lại tới; thanh trên cùng cho biết những gì đang chờ và có thể khởi động lại máy chủ kèm cảnh báo cho người chơi. Muốn khóa các trang khi máy chủ đang chạy như ở các phiên bản trước, hãy vào Cài đặt → Chung.",
     "Khi máy tính ngủ, máy chủ DayZ và bảng điều khiển cũng dừng theo — trông như trình quản lý tự đóng. Khi máy chủ đang chạy, trình quản lý giữ máy tính luôn thức (Cài đặt → Chung → Giữ máy tính luôn thức); trên máy chủ thuê, hãy đóng cửa sổ từ xa thay vì đăng xuất."
    ]
   },
@@ -63,7 +63,7 @@
     },
     {
      "title": "Bật mod khi khởi chạy",
-     "body": "Cài mod vào máy chủ không đồng nghĩa với tải mod. Hãy bật công tắc Mod trên một dòng để thêm mod vào -mod. Chỉ dùng công tắc Phía máy chủ cho những mod mà client KHÔNG được có (công cụ admin)."
+     "body": "Cài đặt không giống với nạp: chỉ các mod đang bật mới vào -mod. Công tắc “Bật” trong hàng làm cả hai việc: cài mod nếu chưa có rồi bật lên. Chỉ dùng công tắc “Phía máy chủ” cho các mod mà máy khách KHÔNG được có (công cụ quản trị)."
     },
     {
      "title": "Chú ý thứ tự tải",
@@ -71,7 +71,7 @@
     }
    ],
    "tips": [
-    "Cập nhật sẽ sao chép các tệp mới hơn từ nguồn mod vào máy chủ. Hãy bật Cập nhật mod mỗi lần khởi động lại trong Cài đặt để chúng luôn tự đồng bộ.",
+    "Dải ở đầu trang cho thấy việc kiểm tra tự động: lần gần nhất tìm phiên bản mới là khi nào, tìm được gì và lỗi ở đâu. Khi bật, bảng điều khiển tải phiên bản mới trong lúc mọi người đang chơi, cảnh báo người chơi rồi khởi động lại máy chủ. Thiết lập trong Cài đặt → Chung.",
     "Gỡ cài đặt mod chỉ xóa .bikey của nó nếu không có mod đã cài nào khác dùng cùng key, nên các key dùng chung (Expansion) vẫn được giữ nguyên.",
     "Nếu một mod có kèm loot, hãy dùng Thêm loot từ mod trên dòng của nó — tính năng này tìm types.xml của mod và đăng ký giúp bạn.",
     "Trên Linux, máy chủ chỉ tải những mod có thư mục và tệp viết chữ thường. Manager tự đổi tên khi cài đặt và cập nhật, và trang Mod sẽ đánh dấu những gì còn sai kiểu chữ.",
@@ -102,6 +102,7 @@
    ],
    "tips": [
     "Hãy để vật phẩm của riêng bạn trong một tệp types tùy chỉnh thay vì sửa types.xml gốc — Manager sẽ đăng ký nó trong cfgeconomycore.xml giúp bạn, và bản cập nhật game không thể ghi đè lên nó.",
+    "Nút “Có gì mới trong DayZ” cho thấy những gì đã vào game từ khi types.xml của bạn được tạo, và vật phẩm của các bản đồ khác. Đánh dấu những gì bạn muốn: bảng điều khiển thêm từng vật phẩm cùng phụ kiện và từng phương tiện cùng các vị trí trên bản đồ.",
     "Hãy chạy Trình kiểm tra sau mỗi lần sửa hàng loạt. Tự động sửa của nó thêm các tên usage/value/tag chưa biết vào cfglimitsdefinition.xml — chính điều này giúp loot của mod bắt đầu spawn."
    ]
   },
@@ -149,7 +150,7 @@
    ],
    "tips": [
     "healthMin/healthMax là tỉ lệ độ bền: 1.0 là nguyên vẹn, 0.0 là hỏng hoàn toàn. Hãy để mọi thứ nguyên vẹn để người mới spawn không phải mặc đồ cũ sờn.",
-    "Trang bị được lưu khi máy chủ đã dừng, như mọi thay đổi cấu hình khác — hãy khởi động lại máy chủ sau đó.",
+    "Có thể đổi trang bị người chơi khi máy chủ đang chạy; người chơi nhận được sau lần khởi động lại tới.",
     "Bản cập nhật máy chủ DayZ thay cfggameplay.json và làm mất trang bị của bạn. Manager đăng ký lại chúng và bật lại công tắc trước lần khởi động tiếp theo — và trang hiển thị mọi tệp chưa kết nối.",
     "Súng có băng đạn xuất hiện đã nạp, có đạn lên nòng — không ai phải nhấn R; nút Nạp đạn làm việc đó chỉ với một cú nhấp. Lưỡi lê và ống giảm thanh loại trừ nhau, còn đèn gắn súng cần ốp tay có ray: trình chỉnh sửa sẽ cảnh báo và đề xuất cách sửa.",
     "Nhân vật mới ở đầu trang quyết định mỗi nhân vật mới bắt đầu thế nào — no, không khát và ấm áp nếu bạn muốn. Bảng điều khiển áp dụng bằng mod phía máy chủ của riêng nó; người chơi không phải tải gì."
@@ -170,7 +171,7 @@
     },
     {
      "title": "Thông báo và lên lịch",
-     "body": "Thông báo theo lịch được gửi vào một giờ cố định trong ngày; thông báo định kỳ lặp lại mỗi N phút. Cả hai đều gửi qua RCon, nên cần mật khẩu đang có hiệu lực."
+     "body": "Tin nhắn máy chủ → Từ bảng điều khiển: lời chào cho mọi người vào chơi, tin nhắn vào giờ định sẵn và cứ vài phút một lần. Chúng được gửi qua RCon nên mật khẩu phải đang có hiệu lực."
     }
    ],
    "tips": [
@@ -184,25 +185,52 @@
   {
    "id": "messages",
    "title": "Tin nhắn máy chủ",
-   "intro": "db/messages.xml là hệ thống tin nhắn riêng của DayZ: lời chào sau khi vào, lời nhắc theo hẹn giờ, và đếm ngược tắt máy chủ để khởi động lại. Trang Tin nhắn máy chủ chỉnh nó mà không cần XML.",
+   "intro": "Những gì người chơi đọc trong trò chơi: lời chào, lời nhắc, đếm ngược đến lúc khởi động lại. Trang có hai thẻ vì có hai cách: bảng điều khiển tự gửi tin nhắn qua RCon, còn DayZ hiển thị các tin trong tệp của nó, db/messages.xml.",
    "steps": [
     {
      "title": "Chào người chơi",
-     "body": "Viết nội dung người chơi đọc sau khi vào — ngay lập tức hoặc vài phút sau. Nhiều lời chào sẽ hiện lần lượt."
+     "body": "Từ bảng điều khiển → Khi người chơi vào: chỉ người chơi đó thấy, một phút hoặc lâu hơn sau khi xuất hiện trong thế giới. Hãy chèn giá trị như {player}, {online} hoặc {restartIn}; bản xem trước cho thấy nội dung đúng như khi gửi lúc này."
     },
     {
      "title": "Lời nhắc theo hẹn giờ",
-     "body": "Luật chơi, liên kết Discord, một sự kiện: lời nhắc lặp lại mỗi N phút khi máy chủ chạy."
+     "body": "“Vào giờ định sẵn” và “Cứ vài phút một lần”: nội quy, liên kết Discord, sự kiện tối nay. Chúng được lưu ngay khi bạn gõ và hoạt động ngay, không cần khởi động lại."
     },
     {
      "title": "Đếm ngược khởi động lại",
-     "body": "Bật lên và đặt số phút: DayZ cảnh báo người chơi và tắt máy chủ khi hết giờ. Bảng điều khiển biết lần dừng đó là khởi động lại, bật lại máy chủ và không tính là sự cố."
+     "body": "Ở thẻ messages.xml, hãy bật lên và đặt số phút: người chơi được cảnh báo, và cuối cùng máy chủ tắt. Bảng điều khiển biết đó là khởi động lại nên bật máy chủ trở lại và không tính là sập."
     }
    ],
    "tips": [
-    "Các tin nhắn này không cần RCon: DayZ tự hiển thị.",
+    "Máy chủ Linux của DayZ 1.30 đọc messages.xml nhưng không hiển thị gì cho người chơi — một lỗi của trò chơi. Ở đó bảng điều khiển tự gửi các tin nhắn này qua RCon.",
     "Nâng cao hiển thị một chu kỳ khởi động lại trên dòng thời gian, mọi tin nhắn với đủ cài đặt, và tệp dưới dạng XML — giữ nguyên chú thích.",
-    "Thông báo của chính bảng điều khiển (RCon), ở phía dưới trang này, là cách còn lại: vào một giờ trong ngày hoặc vài phút một lần, khi máy chủ đang chạy."
+    "Tin nhắn có giá trị chưa biết vào lúc đó — chẳng hạn chưa lên lịch wipe nào — sẽ được bỏ qua thay vì gửi đi với chỗ trống."
+   ]
+  },
+  {
+   "id": "restarts",
+   "title": "Khởi động lại và wipe",
+   "intro": "DayZ chỉ đọc các tệp khi khởi động nên hầu hết thay đổi phải chờ khởi động lại. Bảng điều khiển khởi động lại máy chủ theo lịch, cảnh báo người chơi trước và áp dụng những gì đang chờ: cài đặt, mod, bản đồ khác, wipe.",
+   "steps": [
+    {
+     "title": "Thiết lập lịch",
+     "body": "Cài đặt → Khởi động lại & lịch: cứ vài giờ hoặc vào giờ định sẵn, trong những ngày bạn chọn. Ở đó bạn cũng đặt lúc nào cảnh báo người chơi và họ đọc gì."
+    },
+    {
+     "title": "Hoãn hoặc hủy một lần khởi động lại",
+     "body": "Khi đang đếm ngược, thanh trên cùng sẽ hiển thị. Nút trên đó hoãn khởi động lại từ 5 phút đến 2 giờ hoặc hủy hẳn, và người chơi được thông báo."
+    },
+    {
+     "title": "Lên kế hoạch wipe",
+     "body": "Wipe: ở lần khởi động lại tới, sau khi đếm ngược hoặc ngay lập tức — hoặc tự động, ví dụ vào thứ Năm đầu tiên của mỗi tháng. Xóa tất cả, hoặc chỉ xóa thế giới để người chơi giữ nhân vật. Phần đếm ngược báo cho người chơi biết sắp có wipe."
+    },
+    {
+     "title": "Chuyển giữa các bộ cài đặt hoàn chỉnh",
+     "body": "Hồ sơ cấu hình là một bộ cài đặt hoàn chỉnh có tên: thêm loot vào cuối tuần, một sự kiện đặc biệt. Nhãn cạnh tên máy chủ cho biết hồ sơ nào đang dùng và chuyển sang hồ sơ khác, ở lần khởi động lại tới hoặc ngay lập tức. Lịch cũng có thể tự chuyển."
+    }
+   ],
+   "tips": [
+    "Sau khi wipe, thế giới cũ chỉ được cất riêng: Wipe → Các lần wipe trước sẽ khôi phục nó khi máy chủ đã dừng. Bạn quyết định giữ bao nhiêu thế giới cũ.",
+    "Sau khi sập, bảng điều khiển bật máy chủ trở lại, nhưng wipe theo lịch không diễn ra lúc đó: nó chờ một lần khởi động lại bình thường."
    ]
   },
   {
@@ -229,6 +257,29 @@
    ]
   },
   {
+   "id": "holidays",
+   "title": "Ngày lễ",
+   "intro": "Cây thông Noel, xe trượt tuyết của ông già Noel, trứng Phục sinh, lửa trại và đầu bí ngô có sẵn trong tệp của DayZ quanh năm, chỉ là đang tắt. Bảng điều khiển bật chúng cho dịp lễ rồi trả mọi thứ về như cũ. Không cần mod nào.",
+   "steps": [
+    {
+     "title": "Bật một ngày lễ",
+     "body": "Trên trang “Ngày lễ”, hãy bấm “Bật” cạnh Năm mới, Halloween hoặc ngày lễ khác. “Xem dịp lễ mang đến gì” liệt kê tất cả cùng số nơi trên bản đồ của bạn."
+    },
+    {
+     "title": "Hoặc để nó đến mỗi năm",
+     "body": "Chọn “Mỗi năm” và đặt ngày. Dịp lễ tự bắt đầu và tự kết thúc, cùng lần khởi động lại của máy chủ trong những ngày đó."
+    },
+    {
+     "title": "Chọn những gì sẽ có",
+     "body": "Tắt những phần bạn không muốn và đặt số lượng đồ vật trên bản đồ. Sinh nhật máy chủ cũng hoạt động như vậy, vào ngày bạn chọn: quà, đồ tiệc và pháo hoa."
+    }
+   ],
+   "tips": [
+    "Bảng điều khiển nhớ mọi con số nó đổi và trả lại số cũ. Con số bạn tự đổi trong dịp lễ vẫn giữ nguyên như bạn đặt.",
+    "Trên bản đồ không có chỗ cho cây thông Noel, bảng điều khiển chọn vài nơi giữa các thị trấn. Trang “Spawn sự kiện” cho biết chúng ở đâu."
+   ]
+  },
+  {
    "id": "maps",
    "title": "Bản đồ, sự kiện và phương tiện",
    "intro": "Mọi thứ diễn ra trên bản đồ đều nằm trong thư mục mission. Các trang này đọc trực tiếp từ đó: địa hình, tier loot, công trình và khu vực nhiễm độc được vẽ từ chính các tệp mission của bạn, nên bản đồ khớp với máy chủ — kể cả bản đồ mod.",
@@ -248,8 +299,31 @@
    ],
    "tips": [
     "Không kèm sẵn ảnh bản đồ nào — các lớp được lấy từ tệp mission của bạn. Để có bản đồ giống ảnh chụp, hãy tải ảnh nhìn từ trên xuống của riêng bạn trong phần thiết lập bản đồ.",
-    "Giống các trình sửa khác, các trang này chỉ lưu được khi máy chủ đã dừng.",
+    "Những gì bạn đổi trên các trang này khi máy chủ đang chạy sẽ có hiệu lực ở lần khởi động lại tới.",
     "Mỗi bản đồ có thước đo (đo khoảng cách, sao chép tọa độ) và ghim quản trị viên — ghi chú như căn cứ của một clan hay thương nhân mà mọi quản trị viên máy chủ đều thấy trên mọi bản đồ. Bản đồ nhiệt thêm xây dựng, đột kích và kho giấu từ nhật ký admin; Bản đồ trực tiếp cho thấy mỗi người chơi đã đi đâu."
+   ]
+  },
+  {
+   "id": "objects",
+   "title": "Vật thể tự thêm",
+   "intro": "Một trại thương nhân, một cây cầu, cả một căn cứ quân sự: trò chơi có thể đặt các công trình và đồ vật mà bản đồ gốc không có. Trò chơi đọc chúng từ các tệp trong thư mục nhiệm vụ, và người chơi không phải tải gì.",
+   "steps": [
+    {
+     "title": "Dựng một địa điểm hoặc lấy cái có sẵn",
+     "body": "DayZ Editor, một mod miễn phí trên Workshop, cho phép bạn xây ngay trong thế giới của trò chơi. Bảng điều khiển đọc được dự án của nó, bản đồ Expansion, danh sách .json của chính trò chơi và các dòng SpawnObject trong init.c."
+    },
+    {
+     "title": "Thêm vào máy chủ",
+     "body": "Vật thể tự thêm → Thêm vật thể: thả tệp vào hoặc dán các dòng. Bảng điều khiển chuyển đổi chúng, đưa vào danh sách của trò chơi trong cfggameplay.json và cho biết những gì phải bỏ ra."
+    },
+    {
+     "title": "Kiểm tra trên bản đồ",
+     "body": "Mỗi vật thể là một chấm trên bản đồ. Chấm đỏ có vấn đề: lớp không rõ, vị trí ngoài bản đồ, bị trùng. Bật tắt cả tệp hoặc gỡ từng vật thể; lần khởi động lại tới sẽ áp dụng thay đổi."
+    }
+   ],
+   "tips": [
+    "Các công trình đến từ mod chỉ xuất hiện khi mod đó đang bật.",
+    "Lớp “Vật thể tự thêm” cũng hiện chúng trên các bản đồ khác: tiện khi đặt điểm sự kiện và vùng quanh một địa điểm mới."
    ]
   },
   {
@@ -271,7 +345,7 @@
     }
    ],
    "tips": [
-    "Wipe xóa trạng thái thế giới đã lưu — người chơi, phương tiện, căn cứ. Bảng loot và cấu hình của bạn không bị động tới. Các thư mục được chuyển sang chỗ khác trước, nên một lần wipe nhầm có thể khôi phục thủ công.",
+    "Wipe chỉ xóa thế giới đã lưu — người chơi, xe cộ, căn cứ; bảng loot và cài đặt vẫn còn. Thế giới cũ được cất riêng và có thể khôi phục: xem “Khởi động lại và wipe”.",
     "Bộ giám sát crash khởi động lại máy chủ nếu nó tự thoát. Sau ba lần crash trong năm phút, nó dừng lại và hiện một thông báo — crash liên tục cần con người xử lý, không phải thêm một lần khởi động lại.",
     "Cài đặt → Chung → Tự khởi động giúp Manager khởi động cùng máy tính, và mỗi máy chủ có thể khởi động cùng Manager — sau khi mất điện mọi thứ tự quay lại.",
     "Nếu trình quản lý đóng bất ngờ, trình canh gác sẽ khởi động lại nó trong khay hệ thống (tối đa ba lần trong 15 phút) và bảng điều khiển sẽ báo — kèm bản ghi sự cố của Windows nếu có. Tắt trong Cài đặt → Chung."
@@ -297,7 +371,7 @@
    ],
    "tips": [
     "Ô tính hợp lệ của cấu hình chạy toàn bộ Trình kiểm tra, việc này mất một lúc với mission lớn — nó hiện kết quả sau các ô khác một hai giây.",
-    "Khôi phục bản sao lưu yêu cầu máy chủ đã dừng, như mọi thay đổi cấu hình khác."
+    "Có thể khôi phục một tệp riêng lẻ bất cứ lúc nào; máy chủ đang chạy sẽ dùng nó ở lần khởi động lại tới. Muốn khôi phục cả bản sao lưu (.zip) thì phải dừng máy chủ."
    ]
   },
   {
@@ -346,7 +420,7 @@
     }
    ],
    "tips": [
-    "Điều chỉnh tỉ lệ và preset đều ghi vào tệp mission, nên máy chủ phải dừng thì mới lưu được."
+    "Cả chỉnh tỷ lệ lẫn mẫu có sẵn đều ghi vào tệp nhiệm vụ. Máy chủ đang chạy sẽ dùng các con số mới ở lần khởi động lại tới."
    ]
   },
   {
@@ -368,7 +442,7 @@
     }
    ],
    "tips": [
-    "Lưu cần dừng máy chủ; phiên bản cũ của tệp được đưa vào Lịch sử trước.",
+    "Máy chủ đang chạy sẽ dùng các giá trị đã lưu ở lần khởi động lại tới; phiên bản cũ của tệp được đưa vào Lịch sử trước.",
     "Bản cập nhật DayZ có thể thêm cài đặt mới cho cfggameplay.json: bảng điều khiển chỉ đưa ra những cài đặt mà bản dựng máy chủ của bạn đọc.",
     "Trang Máy chủ cũng hiển thị các cài đặt của serverDZ.cfg bằng hình ảnh như vậy."
    ]
@@ -416,7 +490,32 @@
    ],
    "tips": [
     "Không có nhật ký admin thì không có người chơi: lịch sử cần tham số khởi động -adminlog (trang Máy chủ → Tham số khởi động).",
-    "Ban → “Ban theo ID” ban một người không ở trên máy chủ: dán Steam64 ID từ liên kết hồ sơ Steam của họ, ID người chơi từ nhật ký admin, BattlEye GUID hoặc địa chỉ IP."
+    "Ban → “Ban theo ID” ban một người không ở trên máy chủ: dán Steam64 ID từ liên kết hồ sơ Steam của họ, ID người chơi từ nhật ký admin, BattlEye GUID hoặc địa chỉ IP.",
+    "Thẻ “Ưu tiên hàng chờ” đưa những người chơi bạn chọn lên đầu hàng chờ của máy chủ đã đầy, vô thời hạn hoặc đến một ngày. Không có chỗ nào được để trống cho họ.",
+    "Người chơi có thể viết cho bạn từ trong trò chơi: gõ #toadmin và nội dung trong chat. Tin đến thẻ “Tin nhắn”, trang tổng quan và Discord nếu bạn bật."
+   ]
+  },
+  {
+   "id": "admin",
+   "title": "Bảng quản trị",
+   "intro": "Xem và quản lý trận chơi đang diễn ra: ai ở đâu, mang theo gì, xe cộ, thời gian và thời tiết. Bảng làm việc này qua mod máy chủ nhỏ của riêng nó — người chơi không phải tải gì.",
+   "steps": [
+    {
+     "title": "Bật lên",
+     "body": "Mở Bảng quản trị, nhấn Bật và khởi động lại máy chủ. Trang sẽ kết nối ngay khi bản đồ tải xong."
+    },
+    {
+     "title": "Giúp hoặc giữ một người chơi",
+     "body": "Nhấp vào người chơi trên bản đồ hoặc trong danh sách: chữa trị, dịch chuyển, đưa vật phẩm hoặc bộ trang bị, giữ yên, xem túi đồ. Đánh dấu nhiều người để làm cho tất cả cùng lúc."
+    },
+    {
+     "title": "Lệnh trong chat của game",
+     "body": "Chỉ định quản trị viên bằng Steam ID. Họ gõ /heal, /tp hoặc /car trong chat thường, còn /help liệt kê tất cả. Người khác không nhận được trả lời."
+    }
+   ],
+   "tips": [
+    "“Cửa sổ riêng” chỉ để lại trang này: mở nó trong trình duyệt của lớp phủ Steam (Shift+Tab) là bạn có bảng ngay trong game.",
+    "Mọi việc đã làm đều được ghi vào Nhật ký: ai, khi nào và với ai."
    ]
   },
   {
@@ -585,8 +684,8 @@
   "weather.timePreset": "Đặt đồng hồ trong game khi máy chủ khởi động. SystemTime theo đồng hồ máy tính của bạn; một giá trị cố định luôn bắt đầu bản đồ vào cùng một giờ.",
   "weather.transition": "Thời tiết thay đổi từ từ đến mức nào. Mượt chuyển dần trong khoảng nửa giờ với các bước nhỏ, giống DayZ gốc. Nhanh có thể chuyển hết biên độ trong hai phút — chính điều này khiến thời tiết thay đổi đột ngột như bật tắt công tắc.",
   "weather.wind": "Tốc độ gió tính bằng m/s. Quyết định chuyển động của mây và, khi bật chế độ động, tốc độ thời tiết biến đổi.",
-  "wipe": "Xóa trạng thái thế giới đã lưu: người chơi, phương tiện, căn cứ. Bảng loot và cấu hình không bị động tới. Các thư mục được chuyển sang chỗ khác thay vì bị xóa, nên có thể hoàn tác sai sót thủ công.",
-  "wipe.undo": "Wipe chuyển các thư mục thế giới vào .dayz-manager/wipes/<timestamp>/ thay vì xóa chúng, nên vẫn có thể hoàn tác — cho đến khi máy chủ tạo lại trạng thái đó, lúc ấy đưa thế giới cũ trở lại sẽ đè mất thế giới mới.",
+  "wipe": "Khởi động máy chủ với thế giới mới. “Tất cả” xóa luôn nhân vật; “Chỉ thế giới” để người chơi giữ nhân vật và đồ mang theo. Bảng loot và cài đặt không bị đụng đến, và thế giới cũ được cất riêng nên có thể khôi phục.",
+  "wipe.undo": "Wipe chuyển các thư mục thế giới vào .dayz-manager/wipes/<ngày>/ thay vì xóa. Muốn khôi phục một thế giới, hãy dừng máy chủ; thế giới hiện tại được cất riêng trước nên dù thế nào cũng không mất gì.",
   "server.adminLogPlayerList": "Ghi vị trí của mọi người chơi vào nhật ký admin (.ADM) mỗi 5 phút. Bản đồ trực tiếp dùng nó: thiếu nó, chấm của người chơi chỉ di chuyển khi kết nối, giao tranh và chat.",
   "server.adminLogPlayerHitsOnly": "Chỉ ghi các phát trúng người chơi, bỏ qua các phát trúng người nhiễm và động vật, nên nhật ký admin nhỏ hơn nhiều.",
   "server.adminLogPlacement": "Ghi việc đặt bẫy, lều và các đồ vật đặt được khác vào nhật ký admin.",
@@ -608,7 +707,9 @@
   "server.logFile": "Tệp trong thư mục hồ sơ nơi máy chủ ghi đầu ra console (ví dụ server_console.log). Để trống: không ghi.",
   "server.motd": "Tin nhắn trong ngày: các dòng này lần lượt hiện trong chat, cách nhau motdInterval giây, sau khi người chơi vào. Nhắc nhở theo giờ và đếm ngược khởi động lại có ở trang Tin nhắn máy chủ (messages.xml).",
   "srvupd": "SteamCMD tải máy chủ DayZ (ứng dụng Steam 223350, bản thử nghiệm 1042420) vào thư mục của máy chủ này. Trước khi cập nhật, bảng điều khiển cất các tệp của bạn — serverDZ.cfg, dayzsetting.xml, danh sách cấm và trắng, cấu hình battleye và mọi tệp nhiệm vụ trừ bản lưu thế giới — rồi sau đó đặt lại mọi tệp bạn đã sửa; bản mới của Bohemia được giữ bên cạnh để so sánh và dùng. Tệp bạn chưa từng sửa sẽ nhận bản mới. Máy chủ phải dừng trong khi cập nhật.",
-  "srvupd.mode": "Khi Bohemia phát hành bản vá lớn, tệp nhiệm vụ và mod thường phải sửa trước khi máy chủ chạy lại được: khi đó hãy chọn “Chỉ báo cho tôi” và tự cập nhật khi sẵn sàng. “Tự động cài” hợp với những tuần yên ả: lần kiểm tra tìm thấy bản dựng mới, máy chủ khởi động lại với đếm ngược như thường lệ và trở lại trên bản đó. Bản cập nhật thất bại sẽ không tự thử lại cho cùng bản dựng."
+  "srvupd.mode": "Khi Bohemia phát hành bản vá lớn, tệp nhiệm vụ và mod thường phải sửa trước khi máy chủ chạy lại được: khi đó hãy chọn “Chỉ báo cho tôi” và tự cập nhật khi sẵn sàng. “Tự động cài” hợp với những tuần yên ả: lần kiểm tra tìm thấy bản dựng mới, máy chủ khởi động lại với đếm ngược như thường lệ và trở lại trên bản đó. Bản cập nhật thất bại sẽ không tự thử lại cho cùng bản dựng.",
+  "wipe.sched": "Wipe luôn đi cùng một lần khởi động lại. Đến giờ, máy chủ khởi động lại với đếm ngược như thường lệ và cảnh báo riêng của bạn. Nếu lúc đó máy chủ đang tắt, wipe chờ lần khởi động tới; sau khi sập nó cũng tiếp tục chờ.",
+  "cfgprofiles.now": "Hồ sơ mà máy chủ đang dùng cài đặt. Những gì bạn đổi ở bất kỳ trang nào đều thuộc về hồ sơ này: hãy lưu thay đổi vào hồ sơ, hoặc bỏ đi và lấy lại những gì đã lưu."
  },
  "gameplay": {
   "version": "Phiên bản định dạng của tệp. Do DayZ ghi — hãy giữ nguyên.",
@@ -708,7 +809,9 @@
   "protectionTime": "Số giây khóa mã số từ chối nhập sau quá nhiều mã sai.",
   "protectionResetTime": "Số giây sau đó khóa mã số quên các mã sai và đếm lại từ 0.",
   "SandstormData": "Bão cát (Nasdara).",
-  "sandstormFrequency": "Bão cát đến thường xuyên thế nào: 0 = không bao giờ, 1 = như trong game, 2 = gấp đôi."
+  "sandstormFrequency": "Bão cát đến thường xuyên thế nào: 0 = không bao giờ, 1 = như trong game, 2 = gấp đôi.",
+  "motorbikeDecayMultiplier": "Xe máy xuống cấp nhanh thế nào khi không có người chơi trong vòng 300 m. 1 = như trong trò chơi, 0 = không hề. Xe đổ nghiêng xuống cấp nhanh gấp 4 lần, xe gần cờ lãnh thổ thì chậm hơn.",
+  "carDecayMultiplier": "Ô tô xuống cấp nhanh thế nào khi không có người chơi trong vòng 300 m. 0 = không hề, như trong trò chơi; 1 = nhanh như thuyền hoặc xe máy."
  },
  "globals": {
   "AnimalMaxCount": "Số động vật tối đa còn sống trên bản đồ cùng lúc.",

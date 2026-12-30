@@ -21,7 +21,7 @@ Views.serverupdate = async (root) => {
   const reportCard = h('div', { class: 'card srvupd-report hidden' });
   const modeCard = h('div', { class: 'card srvupd-mode' });
   const steamCard = h('div', { class: 'card srvupd-steam' });
-  root.append(statusCard, reportCard, modeCard, steamCard);
+  root.append(statusCard, reportCard, newDayzCard(), modeCard, steamCard);
 
   let st = null;
   let poll = 0;
@@ -59,11 +59,22 @@ Views.serverupdate = async (root) => {
   }
   root._teardown = () => clearTimeout(poll);
 
+  // The page asks every few seconds. A card is drawn anew only when it has
+  // something else to say: an opened list stays open, a button stays where it
+  // is, and nothing typed is lost.
+  const said = {};
+  function changed(card, says) {
+    const now = JSON.stringify(says);
+    if (said[card] === now) return false;
+    said[card] = now;
+    return true;
+  }
   function renderAll() {
-    renderStatus();
-    renderReport();
-    renderMode();
-    renderSteam();
+    const { reports, steam, free, checked, ...server } = st;
+    if (changed('status', [server, server.exe ? '' : bytes(free || 0), checked && fmtAge(Date.now() / 1000 - checked), steamReady(), jobOf()])) renderStatus();
+    if (changed('report', [reports, st.running])) renderReport();
+    if (changed('mode', [st.mode, st.branch, st.every, st.exe])) renderMode();
+    if (changed('steam', [steam, acct.codeNeed])) renderSteam();
     applyI18n();
   }
 
@@ -170,7 +181,7 @@ Views.serverupdate = async (root) => {
         box.append(h('div', { class: 'wsdl-progress', text: line }));
         if (p && p.total > 0) {
           box.append(h('div', { class: 'progress' }, h('div', { class: 'progress-bar', style: { width: Math.min(100, p.percent) + '%' } })),
-            h('div', { class: 'hint mono', text: p.percent.toFixed(1) + ' % · ' + bytes(p.done) + ' / ' + bytes(p.total) }));
+            h('div', { class: 'hint mono', text: decimals(p.percent, 1) + ' % · ' + bytes(p.done) + ' / ' + bytes(p.total) }));
         } else if (sj.bytes) {
           box.append(h('div', { class: 'hint mono', text: bytes(sj.bytes) }));
         }
@@ -245,47 +256,63 @@ Views.serverupdate = async (root) => {
   function renderMode() {
     modeCard.innerHTML = '';
     const d = modeDraft || { mode: st.mode || '', branch: st.branch || '', every: st.every || 60 };
+    // What was typed or picked before goes along with the next choice.
+    const choose = (what) => { modeDraft = Object.assign({}, modeDraft || d, what); };
     modeCard.append(cardTitle('i-refresh', 'srvupd.mode.title', 'srvupd.mode'));
     const opts = h('div', { class: 'source-opts srvupd-modes' });
     for (const [v, key] of [['', 'off'], ['notify', 'notify'], ['auto', 'auto']]) {
       const inp = h('input', { type: 'radio', name: 'srvupd-mode', value: v });
       inp.checked = d.mode === v;
-      inp.onchange = () => { modeDraft = Object.assign({}, d, { mode: v }); renderMode(); applyI18n(); };
+      inp.onchange = () => { choose({ mode: v }); redrawMode('input:checked'); };
       opts.append(h('label', { class: 'source-opt' + (d.mode === v ? ' active' : '') }, [inp, h('span', {}, [
         h('b', { i18n: 'srvupd.mode.' + key }), h('small', { class: 'hint', i18n: 'srvupd.mode.' + key + '.desc' })])]));
     }
     modeCard.append(opts);
-    const every = h('input', { type: 'number', min: '10', max: '1440', step: '5', value: String(d.every || 60) });
-    every.oninput = () => { modeDraft = Object.assign({}, d, { every: Number(every.value) || 60 }); };
+    const every = h('input', { type: 'number', min: '10', max: '1440', step: '5', value: d.every ? String(d.every) : '' });
+    every.oninput = () => { choose({ every: Number(every.value) || 0 }); paint(); };
     const branch = h('select', {}, [h('option', { value: '', i18n: 'srvupd.branch.stable' }), h('option', { value: 'experimental', i18n: 'srvupd.branch.exp' })]);
     branch.value = d.branch || '';
-    branch.onchange = () => { modeDraft = Object.assign({}, d, { branch: branch.value }); renderMode(); applyI18n(); };
+    branch.onchange = () => { choose({ branch: branch.value }); redrawMode('select'); };
     modeCard.append(h('div', { class: 'grid-2' }, [
       field('srvupd.every', every, 'srvupd.every.hint'),
       field('srvupd.branch', branch, 'srvupd.branch.hint'),
     ]));
     if ((d.branch || '') !== (st.branch || '') && st.exe) modeCard.append(h('div', { class: 'warning-bar', i18n: 'srvupd.branch.switch' }));
     if (d.mode === 'auto') modeCard.append(h('p', { class: 'hint', i18n: 'srvupd.mode.auto.note' }));
-    const changed = modeDraft && (modeDraft.mode !== (st.mode || '') || modeDraft.branch !== (st.branch || '') || Number(modeDraft.every) !== Number(st.every || 60));
-    modeCard.append(h('div', { class: 'actions' }, [
-      h('span', { class: 'grow' }),
-      changed ? h('button', { class: 'linkish', i18n: 'action.cancel', onclick: () => { modeDraft = null; renderMode(); applyI18n(); } }) : null,
-      h('button', { class: 'primary', i18n: 'action.save', disabled: !changed, onclick: (e) => withBusy(e.currentTarget, async () => {
-        const dd = modeDraft || d;
-        const ev = Number(dd.every) || 60;
-        if (ev < 10 || ev > 1440) { toast(t('srvupd.every.bad'), 'error'); return; }
-        try {
-          await api.post('/api/serverupdate/settings', { mode: dd.mode, branch: dd.branch, every: ev === 60 ? 0 : ev });
-          modeDraft = null;
-          toast(t('msg.saved'), 'ok');
-          await load();
-        } catch (err) { handleErr(err); }
-      }) }),
-    ].filter(Boolean)));
+    const drop = h('button', { class: 'linkish', i18n: 'action.cancel', onclick: () => { modeDraft = null; redrawMode(); } });
+    const save = h('button', { class: 'primary', i18n: 'action.save', onclick: (e) => withBusy(e.currentTarget, async () => {
+      const dd = modeDraft || d;
+      const ev = Number(dd.every);
+      if (!(ev >= 10 && ev <= 1440)) { toast(t('srvupd.every.bad'), 'error'); every.focus(); return; }
+      try {
+        await api.post('/api/serverupdate/settings', { mode: dd.mode, branch: dd.branch, every: ev === 60 ? 0 : ev });
+        modeDraft = null;
+        toast(t('msg.saved'), 'ok');
+        await load();
+        redrawMode();
+      } catch (err) { handleErr(err); }
+    }) });
+    onEnter(save, every);
+    const paint = () => {
+      const other = !!modeDraft && (modeDraft.mode !== (st.mode || '') || modeDraft.branch !== (st.branch || '') || Number(modeDraft.every) !== Number(st.every || 60));
+      save.disabled = !other;
+      drop.hidden = !other;
+    };
+    paint();
+    modeCard.append(h('div', { class: 'actions' }, [h('span', { class: 'grow' }), drop, save]));
+  }
+  // redrawMode draws the settings with what was just chosen in them, which
+  // keeps the focus.
+  function redrawMode(chosen) {
+    renderMode();
+    applyI18n();
+    const el = chosen && modeCard.querySelector(chosen);
+    if (el) el.focus({ preventScroll: true });
   }
 
   // ---- SteamCMD and the Steam account (the Mods page's too).
-  function renderSteam() {
+  function renderSteam() { keepTyping(steamCard, drawSteam); }
+  function drawSteam() {
     steamCard.innerHTML = '';
     if (!st || !st.steam) return;
     const s = st.steam;

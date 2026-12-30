@@ -32,7 +32,7 @@ func fakeServer(t *testing.T, c *Controller) *runningProc {
 	t.Cleanup(func() { _ = cmd.Process.Kill() })
 	p := &runningProc{pid: cmd.Process.Pid, cmd: cmd, startedAt: time.Now()}
 	c.mu.Lock()
-	c.proc = p
+	c.proc.Store(p)
 	c.mu.Unlock()
 	c.runGen.Add(1)
 	c.running.Store(true)
@@ -58,20 +58,38 @@ func TestFormatWarn(t *testing.T) {
 
 func TestNextOccurrence(t *testing.T) {
 	base := time.Date(2026, 10, 1, 13, 30, 0, 0, time.Local)
-	at, ok := nextOccurrence("14:00", base)
+	at, ok := nextOccurrence("14:00", nil, base)
 	if !ok || !at.Equal(time.Date(2026, 10, 1, 14, 0, 0, 0, time.Local)) {
 		t.Errorf("later today: %v %v", at, ok)
 	}
-	at, _ = nextOccurrence("03:00", base)
+	at, _ = nextOccurrence("03:00", nil, base)
 	if !at.Equal(time.Date(2026, 10, 2, 3, 0, 0, 0, time.Local)) {
 		t.Errorf("tomorrow: %v", at)
 	}
-	at, _ = nextOccurrence("13:30", base)
+	at, _ = nextOccurrence("13:30", nil, base)
 	if !at.Equal(base) {
 		t.Errorf("exact now: %v", at)
 	}
-	if _, ok := nextOccurrence("25:99", base); ok {
+	if _, ok := nextOccurrence("25:99", nil, base); ok {
 		t.Errorf("invalid time accepted")
+	}
+	// Weekdays: 2026-10-01 is a Thursday (4).
+	for _, c := range []struct {
+		hhmm string
+		days []int
+		want time.Time
+	}{
+		{"14:00", []int{4}, time.Date(2026, 10, 1, 14, 0, 0, 0, time.Local)},
+		{"13:00", []int{4}, time.Date(2026, 10, 8, 13, 0, 0, 0, time.Local)}, // today's is over: in a week
+		{"14:00", []int{6, 0}, time.Date(2026, 10, 3, 14, 0, 0, 0, time.Local)},
+		{"14:00", []int{3}, time.Date(2026, 10, 7, 14, 0, 0, 0, time.Local)},
+	} {
+		if at, ok := nextOccurrence(c.hhmm, c.days, base); !ok || !at.Equal(c.want) {
+			t.Errorf("%s on %v: %v %v, want %v", c.hhmm, c.days, at, ok, c.want)
+		}
+	}
+	if _, ok := nextOccurrence("14:00", []int{9}, base); ok {
+		t.Errorf("a weekday that does not exist was found")
 	}
 }
 
@@ -90,7 +108,7 @@ func TestManualRestartMovesIntervalSchedule(t *testing.T) {
 	// Manual restart after 1.5s: a new run, a new deadline (t≈4.5s).
 	time.Sleep(1500 * time.Millisecond)
 	c.mu.Lock()
-	c.proc = nil
+	c.proc.Store(nil)
 	c.mu.Unlock()
 	second := fakeServer(t, c)
 	_ = first

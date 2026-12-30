@@ -12,7 +12,7 @@ const MARKER_HEX = { red: '#e5484d', orange: '#f76b15', yellow: '#e8b500', green
 // fmtDist formats a world distance in metres: "850 m", "1.24 km".
 function fmtDist(m) {
   const num = (v, d) => {
-    try { return v.toLocaleString(State.lang || undefined, { minimumFractionDigits: d, maximumFractionDigits: d }); }
+    try { return v.toLocaleString(uiLocale(), { minimumFractionDigits: d, maximumFractionDigits: d }); }
     catch { return v.toFixed(d); }
   };
   if (m < 1000) return num(Math.round(m), 0) + ' ' + t('unit.m');
@@ -24,6 +24,28 @@ const fmtXZ = (x, z) => 'X ' + Math.round(x) + ' · Z ' + Math.round(z);
 
 function markersShown() {
   try { return localStorage.getItem('mapMarkers') !== '0'; } catch { return true; }
+}
+
+// mapLabels keeps the names of circles readable: above everything drawn, and
+// of names that would lie over one another only the first, the one being edited
+// (sel) before the rest. Zooming in makes room for the others.
+function mapLabels(gm, sel) {
+  const all = [...gm.layer.querySelectorAll('.zone-label')];
+  if (!all.length) return;
+  const first = sel && sel.querySelector('.zone-label');
+  all.sort((a, b) => (b === first) - (a === first));
+  const top = svgEl('g', { class: 'zone-labels' }, gm.layer);
+  const pad = gm.px(2), taken = [];
+  for (const el of all) {
+    if (el.closest('.arena-g.other')) el.classList.add('other'); // its style went by the circle's
+    top.append(el);
+    const b = el.getBBox();
+    if (!b.width) continue; // the page is not shown yet
+    const r = { l: b.x - pad, t: b.y - pad, r: b.x + b.width + pad, b: b.y + b.height + pad };
+    const over = taken.some(o => r.l < o.r && o.l < r.r && r.t < o.b && o.t < r.b);
+    el.style.display = over ? 'none' : '';
+    if (!over) taken.push(r);
+  }
 }
 
 function attachMapTools(gm, map) {

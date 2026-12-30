@@ -31,7 +31,7 @@ import (
 // Mods: sync-all + collection importer.
 
 func (h *handlers) modsSyncAll(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -44,17 +44,31 @@ func (h *handlers) modsSyncAll(w http.ResponseWriter, r *http.Request) {
 		Only []string `json:"only"` // optional filter by @Mod names
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req) // body optional
-	res, err := mods.SyncAll(h.app.ServerDir, h.app.Cfg().ModSourceDir(), req.Only)
-	if err != nil {
+	res, err := mods.SyncAll(h.app.ServerDir, h.app.Cfg().ModSourceDir(), req.Only, h.modLoaded)
+	if err != nil && (res == nil || len(res.Installed)+len(res.Updated)+len(res.Later) == 0) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if serr := h.stageMods(res.Later...); serr != nil {
+		http.Error(w, serr.Error(), http.StatusInternalServerError)
+		return
+	}
 	touched := append(append([]string(nil), res.Installed...), res.Updated...)
+	h.unstageMods(touched...)
+	missions, vehicles := h.modsCopied(touched)
 	writeJSON(w, struct {
 		*mods.SyncAllResult
+		Failed   string         `json:"failed,omitempty"` // the mods that did not go through
 		Missions []autoMission  `json:"missions"`
 		Vehicles []autoVehicles `json:"vehicles"`
-	}{res, h.autoInstallModMissions(touched), h.syncModVehicles(touched)})
+	}{res, errText(err), missions, vehicles})
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 func (h *handlers) modsCollectionResolve(w http.ResponseWriter, r *http.Request) {
@@ -230,7 +244,7 @@ func banFileBytes(bans []banEntry, comments []string) []byte {
 func (h *handlers) battleyeBans(w http.ResponseWriter, r *http.Request) {
 	path := h.bansPath()
 	if r.Method == http.MethodGet {
-		data, err := os.ReadFile(path)
+		data, err := util.ReadFile(path)
 		if err != nil && !os.IsNotExist(err) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -263,7 +277,7 @@ func (h *handlers) battleyeBans(w http.ResponseWriter, r *http.Request) {
 	}
 	// Preserve any comment lines the admin keeps at the top of the file.
 	var comments []string
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := util.ReadFile(path); err == nil {
 		_, comments = parseBans(string(data))
 	}
 	// Write the expiry the way BattlEye reads it.
@@ -308,7 +322,7 @@ func (h *handlers) battleyeBans(w http.ResponseWriter, r *http.Request) {
 // Types bulk-edit.
 
 func (h *handlers) typesBulkPatch(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -345,7 +359,7 @@ func (h *handlers) typesBulkPatch(w http.ResponseWriter, r *http.Request) {
 // five backups are kept, saving six rows pruned the copy of the file as it was
 // before the save.
 func (h *handlers) typesPatchMany(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -498,7 +512,7 @@ func (h *handlers) missionDBRead(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	f, err := os.Open(full)
+	f, err := util.Open(full)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
@@ -556,7 +570,7 @@ func checkSyntax(path, content string) error {
 }
 
 func (h *handlers) missionDBWrite(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -587,12 +601,7 @@ func (h *handlers) missionDBWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = util.BackupBeforeWrite(full)
-	tmp := full + ".tmp"
-	if err := os.WriteFile(tmp, []byte(req.Content), 0o644); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := os.Rename(tmp, full); err != nil {
+	if err := util.WriteFile(full, []byte(req.Content), 0o644); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -605,83 +614,4 @@ func (h *handlers) missionDBWrite(w http.ResponseWriter, r *http.Request) {
 // (The old /api/announcements endpoint was removed — scheduled announcements
 // are now part of the manager config and saved via /api/config, item #2.)
 
-// ---------------------------------------------------------------------------
-// Mods: Workshop staleness check.
-//
-// Compares the *Workshop-side* mod folder mtime (i.e. the user's local Steam
-// download) against Steam's published time_updated. A mod is "outdated" when
-// the local Workshop copy is older than what Steam reports — meaning the
-// user needs to run Steam to pull the new files before SyncAll can copy them
-// into the server dir. We surface PublishedID, local time, remote time, and
-// the diff so the frontend can render a clear stale/up-to-date state.
-//
-// Mods without a meta.cpp PublishedID are skipped (e.g. hand-rolled @Mods).
-
-func (h *handlers) modsCheckUpdates(w http.ResponseWriter, r *http.Request) {
-	// Works without a mod source too (server-only hosting): the installed
-	// copies' meta.cpp timestamps are compared with Steam, so the admin still
-	// learns which mods need a fresh upload.
-	list, err := mods.List(h.app.ServerDir, h.app.Cfg().ModSourceDir())
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	idToMod := map[string]*mods.Mod{}
-	ids := make([]string, 0, len(list))
-	for i := range list {
-		m := &list[i]
-		if m.PublishedID == "" {
-			continue
-		}
-		idToMod[m.PublishedID] = m
-		ids = append(ids, m.PublishedID)
-	}
-	remote, err := mods.FetchWorkshopMeta(r.Context(), ids)
-	if err != nil {
-		// Partial results are still useful — return what we got with the error.
-		writeJSON(w, map[string]interface{}{
-			"error":   err.Error(),
-			"results": buildCheckResults(idToMod, remote),
-		})
-		return
-	}
-	writeJSON(w, map[string]interface{}{
-		"results": buildCheckResults(idToMod, remote),
-	})
-}
-
-// buildCheckResults compares each mod with Steam (mods.CompareWithSteam: by
-// content id where Steam's or the panel's notes know it, else by time):
-// ok | update (the source copy is newer: Update copies it) | outdated (Steam
-// has a newer version than was downloaded) | missing | unknown.
-func buildCheckResults(idToMod map[string]*mods.Mod, remote map[string]mods.WorkshopRemote) []map[string]interface{} {
-	out := make([]map[string]interface{}, 0, len(idToMod))
-	for id, m := range idToMod {
-		row := map[string]interface{}{
-			"name":        m.Name,
-			"publishedId": id,
-		}
-		r, ok := remote[id]
-		if !ok {
-			row["status"] = "unknown"
-			out = append(out, row)
-			continue
-		}
-		st := mods.CompareWithSteam(*m, r)
-		row["title"] = r.Title
-		row["remoteUpdated"] = r.TimeUpdated
-		row["remoteResult"] = r.Result
-		row["status"] = st.Status
-		row["exact"] = st.Exact
-		if !st.Local.IsZero() {
-			row["localUpdated"] = st.Local
-		}
-		out = append(out, row)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		ai, _ := out[i]["name"].(string)
-		aj, _ := out[j]["name"].(string)
-		return strings.ToLower(ai) < strings.ToLower(aj)
-	})
-	return out
-}
+// (Mods compared with the Workshop: modsteam.go.)

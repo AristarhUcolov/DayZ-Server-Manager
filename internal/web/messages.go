@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"dayzmanager/internal/config"
@@ -42,6 +43,10 @@ func (h *handlers) messagesGet(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]interface{}{
 		"running":  h.app.ServerIsRunning(),
+		"by":       cfg.MessagesBy,
+		"byPanel":  cfg.MessagesByPanel(),
+		"linux":    runtime.GOOS != "windows",
+		"rcon":     strings.TrimSpace(cfg.RConPassword) != "",
 		"messages": []dztypes.ServerMessage{},
 		"panel": map[string]interface{}{
 			"every":    every,
@@ -54,7 +59,7 @@ func (h *handlers) messagesGet(w http.ResponseWriter, r *http.Request) {
 			out["serverName"] = strings.Trim(strings.TrimSpace(v), `";`)
 		}
 	}
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err == nil {
 		out["exists"] = true
 		if len(data) <= 512<<10 {
@@ -102,7 +107,7 @@ func (h *handlers) messagesSave(w http.ResponseWriter, r *http.Request) {
 		// Written as typed: its comments and layout are the admin's — with
 		// the file's own line ends (a browser's textarea gives LF).
 		data = []byte(req.XML)
-		if old, err := os.ReadFile(path); err == nil && bytes.Contains(old, []byte("\r\n")) {
+		if old, err := util.ReadFile(path); err == nil && bytes.Contains(old, []byte("\r\n")) {
 			data = bytes.ReplaceAll(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), []byte("\n"), []byte("\r\n"))
 		}
 	} else {
@@ -125,7 +130,7 @@ func (h *handlers) messagesSave(w http.ResponseWriter, r *http.Request) {
 		}
 		data = doc.Marshal()
 	}
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

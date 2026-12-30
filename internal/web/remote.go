@@ -153,7 +153,7 @@ func (h *handlers) mappedFile() string { return filepath.Join(h.app.ManagerDir, 
 
 func (h *handlers) loadMapped() []portState {
 	var list []portState
-	if data, err := os.ReadFile(h.mappedFile()); err == nil {
+	if data, err := util.ReadFile(h.mappedFile()); err == nil {
 		_ = json.Unmarshal(data, &list)
 	}
 	return list
@@ -165,7 +165,7 @@ func (h *handlers) saveMapped(list []portState) {
 		return
 	}
 	if data, err := json.MarshalIndent(list, "", "  "); err == nil {
-		_ = os.WriteFile(h.mappedFile(), data, 0o644)
+		_ = util.WriteFile(h.mappedFile(), data, 0o644)
 	}
 }
 
@@ -617,7 +617,7 @@ func (h *handlers) lastCheckFile() string {
 }
 
 func (h *handlers) loadLastCheck() *lastCheck {
-	data, err := os.ReadFile(h.lastCheckFile())
+	data, err := util.ReadFile(h.lastCheckFile())
 	if err != nil {
 		return nil
 	}
@@ -644,7 +644,7 @@ func (h *handlers) rememberCheck(lc lastCheck) {
 		lc.Changed, lc.Previous = old.Changed, old.Previous
 	}
 	if data, err := json.MarshalIndent(lc, "", "  "); err == nil {
-		_ = os.WriteFile(h.lastCheckFile(), data, 0o644)
+		_ = util.WriteFile(h.lastCheckFile(), data, 0o644)
 	}
 }
 

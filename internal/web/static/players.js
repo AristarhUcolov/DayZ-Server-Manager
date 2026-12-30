@@ -26,7 +26,7 @@ function banDurText(min) {
 function fmtDateTime(sec) {
   if (!sec) return '—';
   const d = new Date(sec * 1000);
-  return d.toLocaleDateString() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  return d.toLocaleDateString(uiLocale()) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
 
 // leftText is the time until a unix moment: "3 h 10 min", "2 d 4 h".
@@ -153,7 +153,9 @@ function openMessageDialog(playerNo, name) {
   });
   okBtn.onclick = send;
   msg.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
-  m.body.append(h('label', { i18n: 'rcon.message.label' }), msg,
+  const seen = h('div', { class: 'msg-preview ann-preview', hidden: true });
+  msg.addEventListener('input', () => msgVarPreview(seen, msg.value, name || true));
+  m.body.append(h('label', { i18n: 'rcon.message.label', for: assocId(msg) }), h('div', { class: 'ann-text' }, [msg, varButton(msg, { player: name || true })]), seen,
     h('div', { class: 'actions' }, [okBtn, h('button', { i18n: 'action.cancel', onclick: () => m.close() })]));
   applyI18n();
   setTimeout(() => msg.focus(), 0);
@@ -179,7 +181,7 @@ function serverActions(online, locked, reload) {
         } catch (err) { handleErr(err); }
       }) }),
   ]);
-  if (locked) bar.append(h('span', { class: 'badge warn online-lock', text: '🔒 ' + t('players.lockedBadge') }));
+  if (locked) bar.append(h('span', { class: 'badge warn online-lock' }, icoText('i-lock', t('players.lockedBadge'), 12)));
   return bar;
 }
 
@@ -297,8 +299,10 @@ async function openPlayerProfile(key, onChange) {
 
   const badges = h('div', { class: 'profile-badges' }, [
     p.online ? h('span', { class: 'badge ok', text: t('players.onlineBadge') + (d.ping != null ? ' · ' + t('profile.ping').replace('{ms}', d.ping) : '') }) : null,
-    p.watch ? h('span', { class: 'badge warn', text: '★ ' + t('players.watched') }) : null,
+    p.watch ? h('span', { class: 'badge warn ico-full' }, icoText('i-star', t('players.watched'), 12)) : null,
     d.banned ? h('span', { class: 'badge err', text: banBadgeLabel(d.ban) }) : null,
+    d.priority ? h('span', { class: 'badge info', title: d.priority.note || null,
+      text: t('prio.badge') + (d.priority.until ? ' · ' + tn('ban.until', { date: prioDay(d.priority.until) }) : '') }) : null,
   ]);
   const identity = h('div', { class: 'profile-id' }, [
     idRow('profile.dayzId', p.id),
@@ -321,7 +325,8 @@ async function openPlayerProfile(key, onChange) {
     stat('col.playtime', fmtMinutes(p.playtimeMinutes || 0)),
     stat('col.kills', String(p.kills || 0)),
     stat('col.deaths', String(p.deaths || 0)),
-    stat('col.kd', kd.toFixed(2)),
+    stat('col.kd', decimals(kd, 2)),
+    p.combatLogs ? stat('profile.combatLogs', String(p.combatLogs)) : null,
   ]);
 
   // Ban details.
@@ -381,6 +386,13 @@ async function openPlayerProfile(key, onChange) {
         reopen();
       } catch (err) { handleErr(err); }
     }) }));
+    actions.append(h('button', { class: 'secondary', i18n: d.priority ? 'prio.take' : 'prio.give', onclick: async (e) => {
+      if (!d.priority) { if (await openPriorityDialog({ key: p.key, name: p.name })) reopen(); return; }
+      await withBusy(e.currentTarget, async () => {
+        try { await api.post('/api/priority/remove', { id: d.priority.id }); toast(t('prio.removed'), 'ok'); refreshStatus(); reopen(); }
+        catch (err) { handleErr(err); }
+      });
+    } }));
   }
   const noIds = !d.canBan && !d.banned ? h('p', { class: 'hint', i18n: 'profile.noIds' }) : null;
 
@@ -434,15 +446,18 @@ async function openPlayerProfile(key, onChange) {
   applyI18n();
 }
 
-// killTime is when a kill happened: the log's HH:MM:SS today, the day and
+// killTime is when a kill happened: the time to the second today, the day and
 // minute for anything older (the feed spans days).
 function killTime(k) {
   const d = k.at ? new Date(k.at) : null;
-  if (!d || isNaN(d) || d.toDateString() === new Date().toDateString()) return k.time || '';
+  if (!d || isNaN(d)) return k.time || '';
+  const two = (n) => String(n).padStart(2, '0');
+  const hm = two(d.getHours()) + ':' + two(d.getMinutes());
+  if (d.toDateString() === new Date().toDateString()) return hm + ':' + two(d.getSeconds());
   let day;
-  try { day = d.toLocaleDateString(State.lang || undefined, { day: '2-digit', month: '2-digit' }); }
-  catch { day = d.toLocaleDateString(); }
-  return day + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  try { day = d.toLocaleDateString(uiLocale(), { day: '2-digit', month: '2-digit' }); }
+  catch { day = d.toLocaleDateString(uiLocale()); }
+  return day + ' ' + hm;
 }
 
 // playerKeyLookup maps a name (or an older alias) to the one player who has
@@ -474,15 +489,34 @@ function killRow(k, opts = {}) {
   else if (kind === 'env' && k.source) pieces.push(killSourceEl(k.source), h('span', { class: 'adm-arrow', text: '→' }));
   pieces.push(who(k.victim));
   const meta = [];
-  if (k.weapon) meta.push(k.weapon);
+  if (k.weapon) meta.push(killWeaponLabel(k.weapon));
   if (k.distance) meta.push(fmtMeters(k.distance));
   if (meta.length) pieces.push(h('span', { class: 'adm-meta', text: '(' + meta.join(', ') + ')' }));
   return h('div', { class: 'adm-row' }, pieces);
 }
 
+// updateReportsBadge shows how many messages from the players nobody has dealt
+// with, beside Players in the menu.
+function updateReportsBadge() {
+  const link = document.querySelector('.nav a[data-route="players"]');
+  if (!link) return;
+  const n = (State.serverStatus || {}).reports || 0;
+  let b = link.querySelector('.count-dot');
+  if (!n) { if (b) b.remove(); return; }
+  if (!b) link.append(b = h('span', { class: 'count-dot' }));
+  b.textContent = String(n);
+  b.title = tn('reports.badge', { n });
+}
+
+// openReports opens the Players page on the players' messages.
+function openReports() {
+  try { localStorage.setItem('playersTab', 'reports'); } catch {}
+  navigate('players');
+}
+
 // ------------------------------------------------------------- the page
 
-const PLAYER_TABS = ['all', 'online', 'bans', 'whitelist', 'killfeed'];
+const PLAYER_TABS = ['all', 'online', 'reports', 'bans', 'whitelist', 'priority', 'killfeed'];
 
 Views.players = async (root) => {
   const myNav = _navSeq;
@@ -526,10 +560,11 @@ Views.players = async (root) => {
   }
   function renderTabs() {
     tabBar.innerHTML = '';
-    const labels = { all: 'players.tab.all', online: 'players.online', bans: 'players.tab.bans', whitelist: 'wl.tab', killfeed: 'players.killfeed' };
+    const labels = { all: 'players.tab.all', online: 'players.online', reports: 'reports.tab', bans: 'players.tab.bans', whitelist: 'wl.tab', priority: 'prio.tab', killfeed: 'players.killfeed' };
     for (const id of PLAYER_TABS) {
+      const n = id === 'reports' ? d.reports || 0 : 0;
       tabBar.append(h('button', { type: 'button', role: 'tab', class: 'section-tab' + (tab === id ? ' active' : ''),
-        'aria-selected': String(tab === id), i18n: labels[id], onclick: () => setTab(id) }));
+        'aria-selected': String(tab === id), onclick: () => setTab(id) }, [h('span', { i18n: labels[id] }), n ? h('span', { class: 'count-dot', text: String(n) }) : null]));
     }
     // A phone shows only part of the strip: bring the active tab into view
     // (sideways only — the page itself must not jump).
@@ -551,15 +586,18 @@ Views.players = async (root) => {
   window.addEventListener('resize', stripFades);
 
   async function reloadAll() {
+    if (await reloadLists() && host.isConnected) renderTab();
+  }
+  async function reloadLists() {
     try {
       [d, bans] = await Promise.all([api.get('/api/players'), api.get('/api/bans').catch(() => bans)]);
-    } catch (e) { handleErr(e); return; }
+    } catch (e) { handleErr(e); return false; }
     list = d.players || [];
     tiles.total.textContent = String(d.total || 0);
     tiles.online.textContent = String(d.online || 0);
     tiles.watch.textContent = String(list.filter(p => p.watch).length);
     tiles.bans.textContent = String((bans.active || []).length);
-    if (host.isConnected) renderTab();
+    return true;
   }
 
   // ---- all players
@@ -623,14 +661,14 @@ Views.players = async (root) => {
         tb.append(h('tr', { class: p.watch ? 'row-watch' : '' }, [
           h('td', { class: 'star-cell' }, h('button', {
             class: 'star-btn' + (p.watch ? ' on' : ''), title: t(p.watch ? 'players.watch.off' : 'players.watch.on'),
-            'aria-label': t(p.watch ? 'players.watch.off' : 'players.watch.on'), text: p.watch ? '★' : '☆',
+            'aria-label': t(p.watch ? 'players.watch.off' : 'players.watch.on'), html: svgIcon('i-star', 17),
             onclick: async () => {
               try { await api.post('/api/players/note', { key: p.key, note: p.note || '', watch: !p.watch }); p.watch = !p.watch; tiles.watch.textContent = String(list.filter(x => x.watch).length); draw(); }
               catch (e) { handleErr(e); }
             } })),
           h('td', { class: 'pl-name' }, [
             h('div', { class: 'player-cell' }, [
-              h('span', { class: 'player-link', text: p.name || '—', onclick: () => openPlayerProfile(p.key, reloadAll) }),
+              nameLink({ text: p.name || '—', onclick: () => openPlayerProfile(p.key, reloadAll) }),
               p.online ? h('span', { class: 'badge ok', i18n: 'players.onlineBadge' }) : null,
               isBanned ? h('span', { class: 'badge err', i18n: 'profile.banned' }) : null,
             ]),
@@ -732,7 +770,7 @@ Views.players = async (root) => {
       const now = Date.now() + (State.clockSkew || 0);
       for (const p of ps) {
         const nameEl = p.key
-          ? h('span', { class: 'player-link', text: p.name, onclick: () => openPlayerProfile(p.key, reloadAll) })
+          ? nameLink({ text: p.name, onclick: () => openPlayerProfile(p.key, reloadAll) })
           : h('span', { text: p.name });
         const inGame = p.since ? fmtMinutes((now - Date.parse(p.since)) / 60000) : '';
         tb.append(h('tr', {}, [
@@ -757,7 +795,7 @@ Views.players = async (root) => {
     };
     await load();
     clearInterval(onlineTimer);
-    onlineTimer = setInterval(() => { if (!body.isConnected) { clearInterval(onlineTimer); return; } load(); }, 10000);
+    onlineTimer = pollEvery(10000, () => { if (body.isConnected) return load(); clearInterval(onlineTimer); });
   }
 
   // ---- bans
@@ -770,6 +808,20 @@ Views.players = async (root) => {
       cardTitle('i-shield', 'players.tab.bans'),
       h('button', { class: 'small danger', i18n: 'bans.add', onclick: () => addByID() }),
     ]));
+    // disableBanlist in serverDZ.cfg: the bans are written and do nothing.
+    if (bans.ignored) {
+      card.append(h('div', { class: 'warning-bar bar-action' }, [
+        h('span', { class: 'bar-text', i18n: 'bans.ignored' }),
+        h('button', { type: 'button', class: 'small', i18n: 'bans.ignored.fix', onclick: (e) => withBusy(e.currentTarget, async () => {
+          try {
+            const res = await api.post('/api/bans/enable', { on: true });
+            toast(t(res.restartNeeded ? 'bans.ignored.restart' : 'msg.saved'), 'ok');
+            reloadAll();
+            refreshStatus();
+          } catch (err) { handleErr(err); }
+        }) }),
+      ]));
+    }
     const active = bans.active || [];
     if (!active.length) {
       card.append(h('p', { class: 'hint', i18n: 'bans.empty' }));
@@ -784,7 +836,7 @@ Views.players = async (root) => {
       for (const b of active) {
         const ident = b.name || b.steam64 || b.dayzId || b.guid || b.ip || '—';
         const who = b.key
-          ? h('span', { class: 'player-link', text: ident, onclick: () => openPlayerProfile(b.key, reloadAll) })
+          ? nameLink({ text: ident, onclick: () => openPlayerProfile(b.key, reloadAll) })
           : h('span', { class: b.name ? '' : 'mono', text: ident });
         const untilText = !b.until ? t('profile.banDur.perm')
           : b.expired ? t('bans.expired') : tn('profile.banLeft', { left: leftText(b.until) });
@@ -908,7 +960,7 @@ Views.players = async (root) => {
       const tb = h('tbody');
       for (const e of entries) {
         const who = e.key
-          ? h('span', { class: 'player-link', text: e.name, onclick: () => openPlayerProfile(e.key, reloadAll) })
+          ? nameLink({ text: e.name, onclick: () => openPlayerProfile(e.key, reloadAll) })
           : h('span', { class: 'hint', text: e.comment || '—' });
         tb.append(h('tr', {}, [
           h('td', { class: 'pl-name' }, [
@@ -995,9 +1047,82 @@ Views.players = async (root) => {
     applyI18n();
   }
 
+  // ---- what players told the admins
+  let repAll = false;
+  async function renderReports() {
+    host.innerHTML = '';
+    const rows = h('div', { class: 'reports' });
+    const doneAll = h('button', { type: 'button', class: 'small secondary', i18n: 'reports.doneAll', hidden: true,
+      onclick: (e) => withBusy(e.currentTarget, () => mark('', true)) });
+    const allCb = h('input', { type: 'checkbox' });
+    allCb.checked = repAll;
+    allCb.onchange = () => { repAll = allCb.checked; draw(); };
+    host.append(h('div', { class: 'card' }, [
+      h('div', { class: 'card-head' }, [cardTitle('i-chat', 'reports.title'), h('div', { class: 'row' }, [
+        h('label', { class: 'inline-check' }, [allCb, h('span', { i18n: 'reports.showDone' })]), doneAll])]),
+      h('p', { class: 'hint', i18n: 'reports.hint' }),
+      h('div', { class: 'reports-tell' }, [h('code', { text: '#toadmin ' + t('reports.example') }),
+        h('button', { type: 'button', class: 'small secondary', i18n: 'reports.tell', title: t('reports.tell.hint'), onclick: () => navigate('messages') })]),
+      rows,
+    ]));
+    let r = { reports: [] };
+    const take = (x) => {
+      r = x;
+      d.reports = x.open || 0;
+      State.serverStatus.reports = x.open || 0;
+      updateReportsBadge();
+      renderTabs();
+      if (tab === 'reports' && rows.isConnected) draw();
+    };
+    const mark = async (id, done) => {
+      try { take(await api.post('/api/players/reports', { id, done })); } catch (e) { handleErr(e); }
+    };
+    // Answering goes over RCon, to the player while they are on.
+    const reply = (x) => (e) => withBusy(e.currentTarget, async () => {
+      let on;
+      try { on = await api.get('/api/players/online'); } catch (err) { handleErr(err); return; }
+      const p = (on.players || []).find(q => (x.key && q.key === x.key) || (!x.key && q.name === x.player));
+      if (p) openMessageDialog(p.no, p.name);
+      else toast(tn('reports.offline', { name: x.player }), 'warn');
+    });
+    function draw() {
+      const open = r.reports.filter(x => !x.done);
+      doneAll.hidden = open.length < 2;
+      const items = repAll ? r.reports : open;
+      if (!items.length) {
+        rows.replaceChildren(emptyBox('i-chat', r.reports.length ? 'reports.allDone' : 'reports.empty', r.reports.length ? '' : 'reports.empty.hint'));
+        applyI18n();
+        return;
+      }
+      rows.replaceChildren(...items.map(x => {
+        const who = !x.player ? h('b', { text: '?' })
+          : x.key ? nameLink({ text: x.player, onclick: () => openPlayerProfile(x.key, reloadAll) }) : h('b', { text: x.player });
+        return h('div', { class: 'report' + (x.done ? ' done' : '') + ' rep-' + x.kind }, [
+          h('div', { class: 'report-head' }, [
+            h('span', { class: 'badge ' + (x.kind === 'exploit' ? 'err' : 'info'), i18n: x.kind === 'exploit' ? 'admlog.ev.exploit' : 'reports.kind.report' }),
+            who,
+            x.count > 1 ? h('span', { class: 'badge mute', text: '×' + x.count, title: tn('reports.times', { n: x.count, at: fmtWhen(x.lastAt) }) }) : null,
+            h('span', { class: 'hint report-at', text: fmtWhen(x.at) }),
+          ]),
+          h('div', { class: 'report-text', text: x.kind === 'exploit' ? exploitText(x.text) : x.text, title: x.kind === 'exploit' ? x.text : null }),
+          x.pos ? h('div', { class: 'hint mono', text: 'X ' + Math.round(x.pos[0]) + ' · Z ' + Math.round(x.pos[1]) }) : null,
+          h('div', { class: 'report-acts' }, [
+            x.kind === 'report' && x.player ? h('button', { type: 'button', class: 'small secondary', i18n: 'reports.reply', onclick: reply(x) }) : null,
+            h('button', { type: 'button', class: 'small ' + (x.done ? 'secondary' : 'primary'), i18n: x.done ? 'reports.reopen' : 'reports.done',
+              onclick: (e) => withBusy(e.currentTarget, () => mark(x.id, !x.done)) }),
+          ]),
+        ]);
+      }));
+      applyI18n();
+    }
+    applyI18n();
+    try { take(await api.get('/api/players/reports')); } catch (e) { handleErr(e); }
+  }
+
   function renderTab() {
     clearInterval(onlineTimer);
-    ({ all: renderAll, online: renderOnline, bans: renderBans, whitelist: renderWhitelist, killfeed: renderKillfeed })[tab]();
+    ({ all: renderAll, online: renderOnline, reports: renderReports, bans: renderBans, whitelist: renderWhitelist,
+      priority: () => renderPriorityTab(host, { shown: () => tab === 'priority', changed: reloadLists }), killfeed: renderKillfeed })[tab]();
   }
 
   renderTabs();

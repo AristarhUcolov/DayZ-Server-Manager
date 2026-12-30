@@ -27,6 +27,8 @@ func allModScripts() map[string]string {
 		"DZM_SpawnStats.c":    SpawnStatsScript(&config.SpawnStats{Food: f(0.8), Water: f(0.7), Warmth: f(0.9)}, true),
 		"DZM_Arena.c":         ArenaWorldScript,
 		"DZM_ArenaMission.c":  ArenaMissionScript,
+		"DZM_PanelAdmin.c":    PanelAdminScript,
+		"DZM_PanelMission.c":  PanelMissionScript,
 		"config.cpp (config)": tweaksConfig(true, true),
 	}
 }

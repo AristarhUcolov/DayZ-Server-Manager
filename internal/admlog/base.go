@@ -10,12 +10,13 @@ import (
 // serverDZ.cfg has adminLogPlacement = 1 (tents, kits, traps placed) and
 // adminLogBuildActions = 1 (parts built or destroyed, stashes, flags).
 type Base struct {
-	// Kind groups the actions for the map: "build" (placed, built, a flag
-	// raised or lowered), "raid" (a part or a lock destroyed) or "stash"
-	// (a stash dug in or out).
+	// Kind groups the actions for the map: "build" (placed, built, taken
+	// down, repaired, a flag raised or lowered), "raid" (a part or a lock
+	// destroyed) or "stash" (a stash dug in or out).
 	Kind string `json:"kind"`
-	// Action is what exactly happened: placed, built, destroyed, flag-up,
-	// flag-down, dug-in or dug-out.
+	// Action is what exactly happened: placed, built, dismantled, repaired,
+	// folded, wire-on, wire-off, destroyed, flag-up, flag-down, dug-in or
+	// dug-out.
 	Action string `json:"action"`
 	Object string `json:"object,omitempty"` // "Fence Kit", "Fence", "combination lock", "UndergroundStash"
 	Class  string `json:"class,omitempty"`  // the placed item's class ("FenceKit")
@@ -28,6 +29,16 @@ var (
 	rePlaced = regexp.MustCompile(`^placed (.*?)\s*<([^<>]*)>\s*$`)
 	// Built wall_base_down on Fence with Hammer
 	reBuilt = regexp.MustCompile(`^Built (\S+) on (.+?) with (.+)$`)
+	// built ShelterFabric with Hands
+	reShelter = regexp.MustCompile(`^built (\S+) with `)
+	// Dismantled wall_base_down from Fence with Hammer
+	reDismantled = regexp.MustCompile(`^Dismantled (\S+) from (.+?) with (.+)$`)
+	// repaired Fence with Hammer
+	reRepaired = regexp.MustCompile(`^repaired (.+?) with (.+)$`)
+	// folded Fence / packed Medium Tent with Hands / re-packed …
+	reFolded = regexp.MustCompile(`^(?:folded|packed|re-packed) (.+?)(?: with .*)?$`)
+	// Player SurvivorM_Boris<…> Mounted BarbedWire on Fence
+	reWire = regexp.MustCompile(`(Mounted|Unmounted) BarbedWire (?:on|from) (\S+)`)
 	// destroyed Fence with Sledgehammer / destroyed combination lock with Hacksaw
 	reDestroyed = regexp.MustCompile(`^destroyed (.+?) with (.+)$`)
 	// has raised Flag_Chernarus on TerritoryFlag at <…>
@@ -52,6 +63,25 @@ func BaseAction(ev Event) (Base, bool) {
 	}
 	if m := reBuilt.FindStringSubmatch(tail); m != nil {
 		return Base{Kind: "build", Action: "built", Part: m[1], Object: strings.TrimSpace(m[2]), Tool: strings.TrimSpace(m[3])}, true
+	}
+	if m := reShelter.FindStringSubmatch(tail); m != nil {
+		return Base{Kind: "build", Action: "placed", Object: m[1], Class: m[1]}, true
+	}
+	if m := reDismantled.FindStringSubmatch(tail); m != nil {
+		return Base{Kind: "build", Action: "dismantled", Part: m[1], Object: strings.TrimSpace(m[2]), Tool: strings.TrimSpace(m[3])}, true
+	}
+	if m := reRepaired.FindStringSubmatch(tail); m != nil {
+		return Base{Kind: "build", Action: "repaired", Object: strings.TrimSpace(m[1]), Tool: strings.TrimSpace(m[2])}, true
+	}
+	if m := reFolded.FindStringSubmatch(tail); m != nil {
+		return Base{Kind: "build", Action: "folded", Object: strings.TrimSpace(m[1])}, true
+	}
+	if m := reWire.FindStringSubmatch(tail); m != nil {
+		act := "wire-on"
+		if m[1] == "Unmounted" {
+			act = "wire-off"
+		}
+		return Base{Kind: "build", Action: act, Object: m[2]}, true
 	}
 	if m := reDestroyed.FindStringSubmatch(tail); m != nil {
 		return Base{Kind: "raid", Action: "destroyed", Object: strings.TrimSpace(m[1]), Tool: strings.TrimSpace(m[2])}, true

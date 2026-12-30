@@ -95,13 +95,7 @@ func economyFiles(missionDir, kind string) []ecoEntry {
 // ---------------------------------------------------------------------------
 // Block removal: <tag name="X">…</tag> entries, comments kept as they are.
 
-// blockRe matches one live <tag … name="…" …>…</tag> (or self-closing) entry
-// with its indentation and line end; group 1 is the name, which need not be
-// the first attribute (vanilla writes <cargo chance="0.16" name="…">).
-func blockRe(tag string) *regexp.Regexp {
-	attr := `(?:\s+[\w.:-]+\s*=\s*"[^"]*")`
-	return regexp.MustCompile(`(?s)[ \t]*<` + tag + attr + `*?\s+name\s*=\s*"([^"]*)"` + attr + `*\s*(?:/>|>.*?</` + tag + `\s*>)[ \t]*\r?\n?`)
-}
+func blockRe(tag string) *regexp.Regexp { return dztypes.BlockRe(tag) }
 
 // dropBlocks removes the entries drop says go (it sees each name in file
 // order) and returns the new text and the names removed.
@@ -185,7 +179,7 @@ func ceEntries(p, kind string) (map[string]string, bool) {
 	default:
 		return nil, false
 	}
-	data, err := os.ReadFile(p)
+	data, err := util.ReadFile(p)
 	if err != nil {
 		return nil, false
 	}
@@ -282,7 +276,7 @@ func ceRepeats(missionDir, src string) []ceRepeat {
 
 func checkCEDuplicates(missionDir string) []Issue {
 	eco := filepath.Join(missionDir, "cfgeconomycore.xml")
-	data, err := os.ReadFile(eco)
+	data, err := util.ReadFile(eco)
 	if err != nil {
 		return nil
 	}
@@ -314,7 +308,7 @@ func fixCEDuplicates(o Options) ([]Fixed, error) {
 		return nil, nil
 	}
 	eco := filepath.Join(md, "cfgeconomycore.xml")
-	data, err := os.ReadFile(eco)
+	data, err := util.ReadFile(eco)
 	if err != nil {
 		return nil, nil
 	}
@@ -376,7 +370,7 @@ type cachedKey struct {
 }
 
 func hashContent(p string) (string, bool) {
-	data, err := os.ReadFile(p)
+	data, err := util.ReadFile(p)
 	if err != nil {
 		return "", false
 	}
@@ -440,7 +434,7 @@ func fixTypesCopies(o Options) ([]Fixed, error) {
 			}
 		}
 		aside := f.path + ".bak." + stamp
-		if err := os.Rename(f.path, aside); err != nil {
+		if err := util.Rename(f.path, aside); err != nil {
 			return done, err
 		}
 		done = append(done, F("typesCopyRemoved", fmt.Sprintf("%s was a copy of %s — unregistered and set aside as %s", f.rel, orig, filepath.Base(aside)),
@@ -452,7 +446,7 @@ func fixTypesCopies(o Options) ([]Fixed, error) {
 // unregisterCE removes every <file> tag of cfgeconomycore.xml that names rel
 // (folder/name), backing the file up once.
 func unregisterCE(eco, rel string) error {
-	data, err := os.ReadFile(eco)
+	data, err := util.ReadFile(eco)
 	if err != nil {
 		return err
 	}
@@ -648,7 +642,7 @@ func MergeTypesRepeats(p string) (int, error) {
 }
 
 func mergeTypesFile(p string) ([]Fixed, int, error) {
-	data, err := os.ReadFile(p)
+	data, err := util.ReadFile(p)
 	if err != nil {
 		return nil, 0, nil
 	}
@@ -872,7 +866,7 @@ func eventsAcross(missionDir string) []eventsFinding {
 	idx := map[[2]string]int{}
 	var out []eventsFinding
 	for _, f := range economyFiles(missionDir, "events") {
-		data, err := os.ReadFile(f.path)
+		data, err := util.ReadFile(f.path)
 		if err != nil {
 			continue
 		}
@@ -913,7 +907,7 @@ func eventsAcross(missionDir string) []eventsFinding {
 func checkEventsDupes(missionDir string) []Issue {
 	var out []Issue
 	for _, f := range economyFiles(missionDir, "events") {
-		data, err := os.ReadFile(f.path)
+		data, err := util.ReadFile(f.path)
 		if err != nil {
 			continue
 		}
@@ -956,7 +950,7 @@ func fixEventsDup(o Options, inFile, across bool) ([]Fixed, error) {
 	var done []Fixed
 	if inFile {
 		for _, f := range economyFiles(md, "events") {
-			data, err := os.ReadFile(f.path)
+			data, err := util.ReadFile(f.path)
 			if err != nil {
 				continue
 			}
@@ -981,7 +975,7 @@ func fixEventsDup(o Options, inFile, across bool) ([]Fixed, error) {
 			if len(c.same) == 0 {
 				continue
 			}
-			data, err := os.ReadFile(c.file)
+			data, err := util.ReadFile(c.file)
 			if err != nil {
 				continue
 			}
@@ -1024,7 +1018,7 @@ func posKey(p dztypes.SpawnPos) spawnKey {
 
 func checkEventSpawnDupes(missionDir string) []Issue {
 	p := filepath.Join(missionDir, "cfgeventspawns.xml")
-	data, err := os.ReadFile(p)
+	data, err := util.ReadFile(p)
 	if err != nil {
 		return nil
 	}
@@ -1070,7 +1064,7 @@ func fixEventSpawnDupes(o Options, blocks, points bool) ([]Fixed, error) {
 		return nil, nil
 	}
 	p := filepath.Join(md, "cfgeventspawns.xml")
-	data, err := os.ReadFile(p)
+	data, err := util.ReadFile(p)
 	if err != nil {
 		return nil, nil
 	}
@@ -1129,7 +1123,7 @@ var rePresetRe = map[string]*regexp.Regexp{"cargo": blockRe("cargo"), "attachmen
 
 func checkPresetDupes(missionDir string) []Issue {
 	p := filepath.Join(missionDir, "cfgrandompresets.xml")
-	data, err := os.ReadFile(p)
+	data, err := util.ReadFile(p)
 	if err != nil {
 		return nil
 	}
@@ -1155,7 +1149,7 @@ func fixPresetDupes(o Options) ([]Fixed, error) {
 		return nil, nil
 	}
 	p := filepath.Join(md, "cfgrandompresets.xml")
-	data, err := os.ReadFile(p)
+	data, err := util.ReadFile(p)
 	if err != nil {
 		return nil, nil
 	}
@@ -1184,7 +1178,7 @@ func fixPresetDupes(o Options) ([]Fixed, error) {
 // spawnable.duplicate — cfgspawnabletypes.xml
 
 func spawnableDupIssues(path string) []Issue {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -1213,7 +1207,7 @@ func fixSpawnableDup(o Options) ([]Fixed, error) {
 	if _, err := dztypes.LoadSpawnable(path); err != nil {
 		return nil, nil // a parse failure is reported, not fixed
 	}
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, nil
 	}
@@ -1300,7 +1294,7 @@ func fixCfgDuplicateKeys(o Options) ([]Fixed, error) {
 		return nil, nil
 	}
 	p := filepath.Join(o.ServerDir, o.ServerCfg)
-	data, err := os.ReadFile(p)
+	data, err := util.ReadFile(p)
 	if err != nil {
 		return nil, nil
 	}

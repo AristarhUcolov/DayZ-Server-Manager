@@ -18,23 +18,43 @@
 function configForm(onSaved) {
   const F = {};
   const savedNote = h('span', { class: 'saved-note', i18n: 'settings.saved' });
+  const read = (el) => {
+    if (el.type === 'checkbox') return el.checked;
+    if (el.type !== 'number') return el.value; // text/select + the custom list/radio getters
+    // A field cleared mid-edit must not auto-save as 0 (serverPort 0 600 ms
+    // after select-all-delete); omitting it keeps the old value.
+    const v = String(el.value).trim();
+    return v === '' || Number.isNaN(Number(v)) ? undefined : Number(v);
+  };
+  // What every field held before the first touch, later what was saved. Only
+  // what differs is sent: a page left open in another browser must not put its
+  // old values over what has been changed since.
+  const held = {};
+  const hold = () => { for (const [k, el] of Object.entries(F)) if (!(k in held)) held[k] = JSON.stringify(read(el)); };
+  // A control can change without being touched first (speech control, a script,
+  // autofill): then the stored settings say what it held.
+  // (The server leaves out what is empty.)
+  const empty = (v) => v == null || v === '' || (typeof v === 'object' && !Object.keys(v).length);
+  const same = (k, v) => {
+    if (k in held) return JSON.stringify(v) === held[k];
+    const was = (State.config || {})[k];
+    return (empty(v) && empty(was)) || JSON.stringify(v) === JSON.stringify(was);
+  };
   const gather = () => {
     const next = {};
     for (const [k, el] of Object.entries(F)) {
-      if (el.type === 'checkbox') next[k] = el.checked;
-      else if (el.type === 'number') {
-        // A field cleared mid-edit must not auto-save as 0 (serverPort 0 600 ms
-        // after select-all-delete); omitting it keeps the old value.
-        const v = String(el.value).trim();
-        if (v === '' || Number.isNaN(Number(v))) continue;
-        next[k] = Number(v);
-      } else next[k] = el.value; // text/select + the custom list/radio getters
+      const v = read(el);
+      if (v !== undefined && !same(k, v)) next[k] = v;
     }
     return next;
   };
+  const noted = () => {
+    savedNote.classList.add('show');
+    clearTimeout(save._t); save._t = setTimeout(() => savedNote.classList.remove('show'), 1500);
+  };
   const save = async () => {
     const next = gather();
-    if (!Object.keys(next).length) return;
+    if (!Object.keys(next).length) { noted(); return; }
     const langChanged = 'language' in next && next.language !== State.config.language;
     try {
       const r = await api.post('/api/config', next);
@@ -43,9 +63,9 @@ function configForm(onSaved) {
       const access = r && r.accessChange;
       if (access) delete r.accessChange;
       State.config = r;
+      for (const k of Object.keys(next)) held[k] = JSON.stringify(next[k]);
       if (access) announceAccess(access);
-      savedNote.classList.add('show');
-      clearTimeout(save._t); save._t = setTimeout(() => savedNote.classList.remove('show'), 1500);
+      noted();
       if (langChanged) {
         await loadI18n(next.language);
         const ls = document.getElementById('lang-switch'); if (ls) ls.value = next.language;
@@ -56,6 +76,7 @@ function configForm(onSaved) {
   let timer = 0;
   const autoSave = () => { clearTimeout(timer); timer = setTimeout(save, 600); };
   const body = h('div', { class: 'section-body' });
+  for (const ev of ['pointerdown', 'focusin', 'keydown']) body.addEventListener(ev, hold, true);
   body.addEventListener('change', (e) => {
     if (e.target && e.target.matches('input, select, textarea')) autoSave();
   });
@@ -105,16 +126,18 @@ function switchRow(el, labelKey, helpKey) {
 // world's initial for maps without one.
 function mapThumb(key, size, name, imageVer) {
   const shape = (typeof MAP_SHAPES !== 'undefined' && key) ? MAP_SHAPES[key] : null;
-  const wrap = h('div', { class: 'map-thumb' });
-  // The world's own picture (drawn from its files, or uploaded), small.
+  // The world's own picture (drawn from its files, or uploaded), small. It
+  // lies over the schematic, which shows until it is loaded, or if it cannot be.
   if (imageVer && key) {
-    const img = h('img', { class: 'map-thumb-img', alt: '', loading: 'lazy', decoding: 'async',
-      src: srvUrl('/api/map/image?map=' + encodeURIComponent(key) + '&thumb=1&v=' + imageVer) });
-    // A picture that cannot be shown falls back to the schematic.
-    img.onerror = () => wrap.replaceWith(mapThumb(key, size, name));
-    wrap.append(img);
-    return wrap;
+    const under = mapThumb(key, size, name);
+    const img = h('img', { class: 'map-thumb-img', alt: '', loading: 'lazy', decoding: 'async' });
+    img.onload = () => img.classList.add('in');
+    img.onerror = () => img.remove();
+    img.src = srvUrl('/api/map/image?map=' + encodeURIComponent(key) + '&thumb=1&v=' + imageVer);
+    under.append(img);
+    return under;
   }
+  const wrap = h('div', { class: 'map-thumb' });
   if (!shape) {
     wrap.classList.add('placeholder');
     wrap.append(h('span', { class: 'map-thumb-initial', text: String(name || '?').trim().charAt(0).toUpperCase() || '?' }));
@@ -140,7 +163,6 @@ function mapThumb(key, size, name, imageVer) {
 // mapCard — which map the server runs: every mission in mpmissions as a tile,
 // the active one first; one click makes another one active.
 function mapCard(full) {
-  const running = !!State.serverStatus.running;
   const list = (full && full.missions) || [];
   const card = h('div', { class: 'card map-card' }, [
     h('div', { class: 'card-head' }, [
@@ -155,15 +177,10 @@ function mapCard(full) {
   }
   const sorted = list.slice().sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name));
   card.append(h('div', { class: 'map-grid' }, sorted.map(m => missionTile(m, { route: 'server' }))));
-  if (running) card.append(h('small', { class: 'hint', i18n: 'mods.toggleRunning' }));
   if (list.some(m => m.mapState === 'drawing' || m.mapState === 'searching')) watchMissionMaps(card);
   return card;
 }
 
-// missionTile is one installed mission as a tile: thumbnail, world, folder
-// name, size, badges, then Activate / Duplicate and any opts.extra buttons.
-// Shared by the Server page's map card and the Missions page (opts.route is
-// the page re-rendered after a change).
 // missionThumb is a mission's picture with what is happening to it: drawn
 // right now, its world looked for in the mods, or not found.
 function missionThumb(key, size, name, imageVer, state) {
@@ -218,24 +235,36 @@ async function drawMissionMap(m, btn) {
   });
 }
 
+// missionTile is one installed mission as a tile: thumbnail, world, folder
+// name, size, badges, then Activate / Duplicate and any opts.extra buttons.
+// Shared by the Server page's map card and the Missions page (opts.route is
+// the page re-rendered after a change).
 function missionTile(m, opts = {}) {
-  const running = !!State.serverStatus.running;
+  const locked = editLocked();
   const route = opts.route || 'server';
   const badges = [];
+  // Chosen while the server runs: this map loads at its next restart.
+  const staged = ((State.serverStatus || {}).staged || {}).mission || '';
+  const next = !!staged && staged.toLowerCase() === m.name.toLowerCase();
   if (m.active) badges.push(h('span', { class: 'badge ok', i18n: 'missions.active' }));
+  if (next) badges.push(h('span', { class: 'badge warn', i18n: 'missions.staged' }));
   if (!m.valid) badges.push(h('span', { class: 'badge warn', i18n: 'missions.invalid' }));
   if (m.fromMod && !m.modActive) badges.push(h('span', { class: 'badge warn', text: t('missions.modOff').replace('{mod}', m.fromMod) }));
   const actions = h('div', { class: 'map-tile-actions' });
-  if (!m.active) {
-    actions.append(h('button', { type: 'button', class: 'primary', i18n: 'missions.activate', disabled: running,
+  if (next) {
+    actions.append(h('button', { type: 'button', class: 'secondary wide', i18n: 'pending.cancel', onclick: (e) => withBusy(e.currentTarget, async () => {
+      try { await api.post('/api/staged/cancel', { what: 'mission' }); await refreshStatus(); await navigate(route); } catch (err) { handleErr(err); }
+    }) }));
+  } else if (!m.active) {
+    actions.append(h('button', { type: 'button', class: 'primary', i18n: 'missions.activate', disabled: locked,
       onclick: (e) => activateMission(m, e.currentTarget, route) }));
   }
-  actions.append(h('button', { type: 'button', class: 'secondary', i18n: 'missions.duplicate', disabled: running, onclick: async () => {
+  actions.append(h('button', { type: 'button', class: 'secondary', i18n: 'missions.duplicate', disabled: locked, onclick: async () => {
     const tgt = await promptModal(t('missions.duplicate.prompt'), { title: t('missions.duplicate'), value: m.name + '_copy' });
     if (!tgt) return;
     try {
-      await api.post('/api/missions/duplicate', { source: m.name, target: tgt.trim() });
-      toast(t('msg.duplicated'), 'ok');
+      const r = await api.post('/api/missions/duplicate', { source: m.name, target: tgt.trim() });
+      toast(t(r.freshWorld ? 'missions.duplicated.fresh' : 'msg.duplicated'), 'ok');
       await navigate(route);
     } catch (err) { handleErr(err); }
   } }));
@@ -267,8 +296,9 @@ async function activateMission(m, btn, route) {
   }
   await withBusy(btn, async () => {
     try {
-      await api.post('/api/missions/activate', { name: m.name });
-      toast(t('missions.activated').replace('{name}', m.name), 'ok');
+      const r = await api.post('/api/missions/activate', { name: m.name });
+      toast(tn(r.status === 'staged' ? 'missions.stagedToast' : 'missions.activated', { name: m.name }), 'ok');
+      await refreshStatus();
       await navigate(route);
     } catch (err) { handleErr(err); }
   });
@@ -512,10 +542,7 @@ function serverCfgCard(data) {
         const label = h('label', { for: id, i18n: 'cfg.' + f.k });
         let control = input;
         if (f.kind === 'secret') {
-          const eye = h('button', { type: 'button', class: 'icon-btn eye-btn', title: t('rcon.showPassword'), 'aria-label': t('rcon.showPassword'), text: '👁', onclick: () => {
-            input.type = input.type === 'password' ? 'text' : 'password';
-          } });
-          control = h('div', { class: 'secret-wrap' }, [input, eye]);
+          control = h('div', { class: 'secret-wrap' }, [input, eyeBtn(input)]);
         }
         cell = h('div', { class: 'cfg-field' + (f.wide ? ' wide' : '') }, [
           h('div', { class: 'cfg-label' }, [f.help ? withHelp(label, f.help) : label, keyTag]),
@@ -595,7 +622,7 @@ function serverCfgCard(data) {
     barText,
     h('span', { class: 'grow' }),
     h('button', { class: 'secondary small', i18n: 'action.discard', onclick: discard }),
-    h('button', { class: 'primary small', i18n: 'action.save', onclick: (e) => withBusy(e.currentTarget, saveCfg) }),
+    h('button', { class: 'primary small', i18n: 'action.save', disabled: editLocked(), onclick: (e) => withBusy(e.currentTarget, saveCfg) }),
   ]);
   const updateBar = () => {
     const n = changedKeys().length;
@@ -605,7 +632,7 @@ function serverCfgCard(data) {
   card.addEventListener('input', updateBar);
   card.addEventListener('change', updateBar);
   card.append(h('div', { class: 'actions' }, [
-    h('button', { class: 'primary', i18n: 'action.save', onclick: (e) => withBusy(e.currentTarget, saveCfg) }),
+    h('button', { class: 'primary', i18n: 'action.save', disabled: editLocked(), onclick: (e) => withBusy(e.currentTarget, saveCfg) }),
   ]), bar);
   card._save = saveCfg;
   card._isDirty = () => changedKeys().length > 0;
@@ -769,22 +796,52 @@ function generalTab(c, form) {
     h('div', { class: 'card' }, [
       cardTitle('i-settings', 'settings.title'),
       h('div', { class: 'grid-2' }, [field('settings.language', F.language), field('settings.theme', themeSel)]),
+      festiveRow(),
       setupBack,
     ].filter(Boolean)),
     modSourceCard(c, F, detectBtn),
     h('div', { class: 'card' }, [
-      cardTitle('i-mods', 'settings.autoupdate.title'),
-      switchRow(sw('autoUpdateModsOnRestart'), 'settings.autoupdate.onRestart'),
-      h('small', { class: 'hint', i18n: 'settings.autoupdate.onRestart.hint' }),
-      switchRow(sw('autoInstallMissions'), 'settings.autoInstallMissions'),
-      h('small', { class: 'hint', i18n: 'settings.autoInstallMissions.hint' }),
-      switchRow(autoVehiclesSwitch(c, F), 'settings.autoModVehicles'),
-      h('small', { class: 'hint', i18n: 'settings.autoModVehicles.hint' }),
-      field('settings.autoupdate.check', F.autoUpdateCheckMinutes, 'settings.autoupdate.check.hint'),
+      cardTitle('i-refresh', 'settings.live.title'),
+      switchRow(sw('lockWhileRunning'), 'settings.live.lock'),
+      h('small', { class: 'hint', i18n: 'settings.live.lock.hint' }),
     ]),
+    modUpdatesCard(c, F, sw),
     startupCard(c, F),
     managerCard(),
   ];
+}
+
+// modUpdatesCard: the automatic check for newer mods, with what it is doing,
+// and what happens to mods at a restart. The hints speak of the mod source in
+// use: with SteamCMD there is no !Workshop folder and no Steam client.
+function modUpdatesCard(c, F, sw) {
+  const steamcmd = (src) => src === 'steamcmd';
+  const every = h('small', { class: 'hint' });
+  const atRestart = h('small', { class: 'hint' });
+  const strip = modCheckStrip(null);
+  const paint = (src) => {
+    every.textContent = t(steamcmd(src) ? 'settings.autoupdate.check.hint.steamcmd' : 'settings.autoupdate.check.hint');
+    atRestart.textContent = t(steamcmd(src) ? 'settings.autoupdate.onRestart.hint.steamcmd' : 'settings.autoupdate.onRestart.hint');
+  };
+  paint(c.modSource);
+  const card = h('div', { class: 'card', id: 'settings-modupdates' }, [
+    cardTitle('i-mods', 'settings.autoupdate.title'),
+    field('settings.autoupdate.check', F.autoUpdateCheckMinutes),
+    every,
+    strip,
+    switchRow(sw('autoUpdateModsOnRestart'), 'settings.autoupdate.onRestart'),
+    atRestart,
+    switchRow(sw('autoInstallMissions'), 'settings.autoInstallMissions'),
+    h('small', { class: 'hint', i18n: 'settings.autoInstallMissions.hint' }),
+    switchRow(autoVehiclesSwitch(c, F), 'settings.autoModVehicles'),
+    h('small', { class: 'hint', i18n: 'settings.autoModVehicles.hint' }),
+  ]);
+  // The mod source card above: its choice changes what the hints say.
+  document.addEventListener('dzm:modsource', function on(e) {
+    if (!card.isConnected) { document.removeEventListener('dzm:modsource', on); return; }
+    paint(e.detail);
+  });
+  return card;
 }
 
 // startupCard: the manager starting together with the computer (an entry in
@@ -873,6 +930,7 @@ function startupCard(c, F) {
       h('label', { for: assocId(awakeSel), i18n: 'settings.awake.title' }), awakeSel,
     ]),
     h('small', { class: 'hint', i18n: 'settings.awake.hint' }),
+    State.info.os === 'windows' ? h('small', { class: 'hint', i18n: 'settings.awake.lid' }) : null,
     awakeNow,
     switchRow(guardSwitch, 'settings.guardian'),
     h('small', { class: 'hint', i18n: 'settings.guardian.hint' }),
@@ -931,29 +989,43 @@ function accessTab(c, form) {
   ];
 }
 
+// hoursMinutes edits a number of seconds as hours and minutes. A value set in
+// seconds elsewhere stays exact until one of the two is changed.
+function hoursMinutes(secs, label) {
+  let value = Math.max(0, Number(secs) || 0);
+  const num = (v, max, unit) => h('input', { type: 'number', min: '0', max: String(max), value: String(v), 'aria-label': label + ', ' + t(unit) });
+  const total = Math.round(value / 60);
+  const hh = num(Math.floor(total / 60), 168, 'unit.h'), mm = num(total % 60, 59, 'unit.min');
+  const read = (el) => Math.max(0, Math.floor(Number(el.value) || 0));
+  for (const el of [hh, mm]) el.addEventListener('input', () => { value = read(hh) * 3600 + read(mm) * 60; });
+  return { type: 'seconds', get value() { return value; },
+    el: h('span', { class: 'hm' }, [hh, h('span', { i18n: 'unit.h' }), mm, h('span', { i18n: 'unit.min' })]) };
+}
+
 function restartsTab(c, form) {
   const { F, autoSave } = form;
   const sw = (k) => { F[k] = h('input', { type: 'checkbox', class: 'switch' }); F[k].checked = !!c[k]; return F[k]; };
-  F.autoRestartSeconds = h('input', { type: 'number', min: '0', value: c.autoRestartSeconds });
+  const every = hoursMinutes(c.autoRestartSeconds, t('settings.autorestart'));
+  F.autoRestartSeconds = every;
   F.restartEmptyMaxWaitMinutes = h('input', { type: 'number', min: '0', value: c.restartEmptyMaxWaitMinutes ?? 60 });
   F.restartMemThresholdMB = h('input', { type: 'number', min: '0', value: c.restartMemThresholdMB ?? 8000 });
   return [
     h('div', { class: 'card' }, [
       cardTitle('i-refresh', 'settings.autorestart.title', 'settings.restart'),
-      h('div', { class: 'grid-2' }, [
-        h('div', { class: 'field' }, [switchRow(sw('autoRestartEnabled'), 'settings.autorestart.enable')]),
-        field('settings.autorestart', F.autoRestartSeconds),
+      switchRow(sw('autoRestartEnabled'), 'settings.autorestart.enable'),
+      h('div', { class: 'under-switch' }, [
+        h('div', { class: 'every-row' }, [h('span', { i18n: 'settings.autorestart' }), every.el]),
+        h('small', { class: 'hint', i18n: 'settings.autorestart.hint' }),
       ]),
-      h('p', { class: 'hint', i18n: 'settings.autorestart.hint' }),
       switchRow(sw('restartOnCrash'), 'settings.watchdog', 'settings.watchdog'),
       h('small', { class: 'hint', i18n: 'settings.watchdog.hint' }),
       h('h4', { class: 'sub-title', i18n: 'settings.smartrestart.title' }),
       switchRow(sw('restartOnlyWhenEmpty'), 'settings.smartrestart.empty'),
       h('small', { class: 'hint', i18n: 'settings.smartrestart.empty.hint' }),
-      field('settings.smartrestart.maxwait', F.restartEmptyMaxWaitMinutes),
+      h('div', { class: 'under-switch narrow' }, field('settings.smartrestart.maxwait', F.restartEmptyMaxWaitMinutes)),
       switchRow(sw('restartOnHighMem'), 'settings.smartrestart.mem'),
       h('small', { class: 'hint', i18n: 'settings.smartrestart.mem.hint' }),
-      field('settings.smartrestart.memthresh', F.restartMemThresholdMB),
+      h('div', { class: 'under-switch narrow' }, field('settings.smartrestart.memthresh', F.restartMemThresholdMB)),
     ]),
     scheduledRestartsCard(c, F, autoSave),
     restartBehaviourCard(c, F, autoSave),
@@ -961,7 +1033,7 @@ function restartsTab(c, form) {
     // The RCon announcements live on the Server messages page now, next to
     // the messages DayZ shows itself.
     h('div', { class: 'info-bar ann-moved' }, [h('span', { class: 'grow', i18n: 'settings.ann.moved' }),
-      h('button', { type: 'button', class: 'secondary small', i18n: 'settings.ann.open', onclick: () => navigate('messages') })]),
+      h('button', { type: 'button', class: 'secondary small', i18n: 'settings.ann.open', onclick: () => { State.msgsTab = 'panel'; navigate('messages'); } })]),
   ];
 }
 
@@ -1016,7 +1088,7 @@ function worldBackupCard(c, F) {
     const items = d.items || [];
     list.replaceChildren(...(items.length ? items.map(b => h('div', { class: 'wb-row' }, [
       h('span', { class: 'wb-ico', html: svgIcon('i-archive', 15) }),
-      h('div', { class: 'wb-main' }, [h('b', { class: 'mono', text: b.name }), h('span', { class: 'hint', text: new Date(b.time).toLocaleString() + ' · ' + bytes(b.size) })]),
+      h('div', { class: 'wb-main' }, [h('b', { class: 'mono', text: b.name }), h('span', { class: 'hint', text: new Date(b.time).toLocaleString(uiLocale()) + ' · ' + bytes(b.size) })]),
       h('button', { type: 'button', class: 'secondary small', text: t('wb.restore'), onclick: async (e) => {
         const btn = e.currentTarget;
         if (!(await confirmModal(t('wb.restore.confirm').replace('{name}', b.name), { danger: true, okText: t('wb.restore') }))) return;
@@ -1055,7 +1127,8 @@ function worldBackupCard(c, F) {
 // kind of message (players' announcements, alerts, joins, kill feed, chat,
 // moderation), which events go where, who is pinged on alerts, the bot's name
 // and language, the live status message.
-const DC_CHANNEL_ICON = { main: '🏠', public: '📢', alerts: '🚨', players: '👥', kills: '💀', chat: '💬', admin: '🛡️' };
+const DC_CHANNEL_ICON = { main: 'i-objects', public: 'i-messages', alerts: 'i-siren', players: 'i-players', kills: 'i-skull', chat: 'i-chat', admin: 'i-shield' };
+const dcChannelIcon = (id) => h('span', { class: 'dc-ch-ico ' + id, 'aria-hidden': 'true', html: svgIcon(DC_CHANNEL_ICON[id] || 'i-chat', 18) });
 
 function discordTab(c, form) {
   const { F } = form;
@@ -1111,7 +1184,7 @@ function discordTab(c, form) {
   } };
 
   let channels = [];          // [{id, fallback}] from the catalog
-  const chName = (id) => (DC_CHANNEL_ICON[id] || '#') + ' ' + t('discord.ch.' + id);
+  const chName = (id) => t('discord.ch.' + id);
   const hasHook = (id) => {
     const inp = id === 'main' ? F.discordWebhookURL : id === 'players' ? F.discordPlayersWebhookURL : chInputs[id];
     return !!(inp && inp.value.trim());
@@ -1153,7 +1226,7 @@ function discordTab(c, form) {
     const avatar = F.discordAvatarURL.value.trim();
     const ping = ev.alert ? F.discordMention.value.trim() : '';
     const srv = (Srv.current && Srv.current()) ? Srv.current().name : '';
-    const at = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const at = new Date().toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' });
     const dest = resolve((routeSel[ev.key] && routeSel[ev.key].value) || ev.channel || 'main');
     preview.style.setProperty('--dc', ev.color || 'var(--accent)');
     preview.replaceChildren(...[
@@ -1209,7 +1282,7 @@ function discordTab(c, form) {
       });
       inp.addEventListener('input', paintAll);
       channelsHost.append(h('div', { class: 'dc-ch' }, [
-        h('span', { class: 'dc-ch-ico', 'aria-hidden': 'true', text: DC_CHANNEL_ICON[ch.id] || '#' }),
+        dcChannelIcon(ch.id),
         h('div', { class: 'dc-ch-main' }, [
           h('div', { class: 'dc-ch-head' }, [h('b', { i18n: 'discord.ch.' + ch.id }), state]),
           h('small', { class: 'hint', i18n: 'discord.ch.' + ch.id + '.hint' }),
@@ -1281,7 +1354,7 @@ function discordTab(c, form) {
       h('p', { class: 'hint', i18n: 'settings.discord.hint' }),
       switchRow(F.discordEnabled, 'settings.discord.enable'),
       h('div', { class: 'dc-ch dc-ch-main-hook' }, [
-        h('span', { class: 'dc-ch-ico', 'aria-hidden': 'true', text: DC_CHANNEL_ICON.main }),
+        dcChannelIcon('main'),
         h('div', { class: 'dc-ch-main' }, [
           h('div', { class: 'dc-ch-head' }, [h('b', { i18n: 'discord.ch.main' })]),
           h('small', { class: 'hint', i18n: 'discord.ch.main.hint' }),
@@ -1313,6 +1386,7 @@ function discordTab(c, form) {
       switchRow(F.discordStatus, 'discord.status.enable'),
       h('small', { class: 'hint', i18n: 'discord.status.hint2' }),
       h('div', { class: 'grid-2 dc-daily' }, [field('discord.dailyHour', dailySel, 'discord.dailyHour.hint')]),
+      serverClockNote(),
     ]),
   ];
 }

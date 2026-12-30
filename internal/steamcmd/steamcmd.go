@@ -192,8 +192,7 @@ func (t *Tool) Forget() error {
 		}
 	}
 	for _, dir := range t.steamFiles() {
-		matches, _ := filepath.Glob(filepath.Join(dir, "ssfn*"))
-		for _, m := range matches {
+		for _, m := range util.Match(dir, "ssfn*") {
 			_ = os.Remove(m)
 		}
 	}
@@ -210,9 +209,9 @@ func (t *Tool) SavedLogin(user string) bool {
 	if user == "" || !t.Installed() {
 		return false
 	}
-	ssfn, _ := filepath.Glob(filepath.Join(t.Dir, "ssfn*"))
+	ssfn := util.Match(t.Dir, "ssfn*")
 	for _, p := range t.configFiles() {
-		data, err := os.ReadFile(p)
+		data, err := util.ReadFile(p)
 		if err == nil && savedLoginIn(string(data), user, len(ssfn) > 0) {
 			return true
 		}
@@ -550,7 +549,7 @@ func (t *Tool) LogSize() int64 {
 // LogSince returns the last n lines SteamCMD logged after offset (a log
 // that started anew — smaller than the offset — is read from its start).
 func (t *Tool) LogSince(off int64, n int) []string {
-	f, err := os.Open(t.logPath())
+	f, err := util.Open(t.logPath())
 	if err != nil {
 		return nil
 	}
@@ -587,7 +586,7 @@ func (t *Tool) LogSince(off int64, n int) []string {
 // LogTail returns the last lines of SteamCMD's console log (what it is
 // doing right now — its stdout arrives only at the end).
 func (t *Tool) LogTail(n int) []string {
-	data, err := os.ReadFile(t.logPath())
+	data, err := util.ReadFile(t.logPath())
 	if err != nil {
 		return nil
 	}

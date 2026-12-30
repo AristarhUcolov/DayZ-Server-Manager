@@ -132,7 +132,7 @@ func TestProfileNamesDoNotCollide(t *testing.T) {
 	if c.Slug != d.Slug {
 		t.Fatalf("saving the same name again made a new profile: %q vs %q", c.Slug, d.Slug)
 	}
-	entries, _ := os.ReadDir(h.cfgProfilesDir())
+	entries, _ := filepath.Glob(filepath.Join(h.cfgProfilesDir(), "*.zip"))
 	if len(entries) != 3 {
 		t.Fatalf("want 3 profiles, have %d", len(entries))
 	}

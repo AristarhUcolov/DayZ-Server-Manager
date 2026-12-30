@@ -72,7 +72,7 @@ func (h *handlers) randomPresetsList(w http.ResponseWriter, r *http.Request) {
 // Requires the server stopped (it's a mission config file). Empty groups and
 // blank item rows are dropped so the file stays clean.
 func (h *handlers) randomPresetsSave(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}

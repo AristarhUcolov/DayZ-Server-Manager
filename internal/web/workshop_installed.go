@@ -9,13 +9,13 @@ package web
 
 import (
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"dayzmanager/internal/mods"
 	"dayzmanager/internal/steamcmd"
+	"dayzmanager/internal/util"
 )
 
 type wsInstalledRow struct {
@@ -117,7 +117,7 @@ func (h *handlers) wsRemoveDownload(id string) (bool, error) {
 	if h.wsBusy() {
 		return false, errWorkshopBusy
 	}
-	return true, os.RemoveAll(p)
+	return true, util.RemoveAll(p)
 }
 
 // wsBusy: a SteamCMD job (a download, a sign-in) is running.

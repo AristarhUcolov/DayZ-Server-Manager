@@ -11,6 +11,19 @@
 // The status object (st) is /api/workshop/dl/status's (or the "steam" part
 // of /api/serverupdate/status): installed, user, loggedIn, saved, secure, exe.
 
+// keepTyping draws anew (redraw) what a field stands in without the typist
+// noticing: the field keeps the focus and the caret.
+function keepTyping(host, redraw) {
+  const el = document.activeElement;
+  const typing = !!el && host.contains(el) && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+  let from = null, to = null;
+  if (typing) try { from = el.selectionStart; to = el.selectionEnd; } catch (e) { /* no caret */ }
+  redraw();
+  if (!typing || !el.isConnected || document.activeElement === el) return;
+  el.focus({ preventScroll: true });
+  try { if (from != null) el.setSelectionRange(from, to); } catch (e) { /* no caret */ }
+}
+
 function steamSignIn(ctl) {
   let codeNeed = '';    // 'guard' | '2fa' after a sign-in asked for a code
   let lastUser = '';
@@ -36,12 +49,12 @@ function steamSignIn(ctl) {
       h('summary', { i18n: 'wsdl.term.title' }),
       h('p', { class: 'hint', text: t('wsdl.term.hint').replace('{btn}', t('wsdl.login.check')) }),
       h('div', { class: 'wsdl-cmd' }, [cmd, h('button', { class: 'secondary small', i18n: 'action.copy', onclick: () => copyText(cmd.textContent) })]),
-      h('div', { class: 'row wsdl-row' }, [termUser, h('button', { class: 'secondary', i18n: 'wsdl.login.check', disabled: busy,
+      h('div', { class: 'row wsdl-row' }, [termUser, onEnter(h('button', { class: 'secondary', i18n: 'wsdl.login.check', disabled: busy,
         onclick: (e) => withBusy(e.currentTarget, async () => {
           const u = termUser.value.trim();
           if (!u) { toast(t('wsdl.term.needUser'), 'error'); return; }
           await ctl.watch(api.post('/api/workshop/dl/check', { user: u }));
-        }) })]),
+        }) }), termUser)]),
     ]);
     box.addEventListener('toggle', () => { termOpen = box.open; });
     return box;
@@ -57,7 +70,11 @@ function steamSignIn(ctl) {
     jobDone(job) {
       const lr = (job && job.login) || {};
       if (lr.ok) { lastPass = ''; codeNeed = ''; passIn.value = ''; codeIn.value = ''; toast(t('wsdl.login.ok'), 'ok'); }
-      else if (lr.need) { codeNeed = lr.need; }
+      else if (lr.need) {
+        codeNeed = lr.need;
+        // The code is the next thing to type.
+        setTimeout(() => { if (codeIn.isConnected && noFocus()) codeIn.focus({ preventScroll: true }); }, 0);
+      }
     },
     // The account step's content.
     view(st, busy) {
@@ -94,10 +111,10 @@ function steamSignIn(ctl) {
           out.push(h('p', { class: 'warning-bar', i18n: 'wsdl.login.insecure' }));
         } else if (codeNeed) {
           out.push(h('p', { class: 'info-bar', i18n: codeNeed === '2fa' ? 'wsdl.code.2faHint' : 'wsdl.code.mailHint' }));
-          out.push(h('div', { class: 'row wsdl-row' }, [codeIn, h('button', { class: 'primary', i18n: 'wsdl.code.send', disabled: busy, onclick: go }),
+          out.push(h('div', { class: 'row wsdl-row' }, [codeIn, onEnter(h('button', { class: 'primary', i18n: 'wsdl.code.send', disabled: busy, onclick: go }), codeIn),
             h('button', { class: 'linkish', i18n: 'action.cancel', onclick: () => { codeNeed = ''; lastPass = ''; codeIn.value = ''; ctl.render(); } })]));
         } else {
-          out.push(h('div', { class: 'row wsdl-row' }, [userIn, passIn, h('button', { class: 'primary', i18n: 'wsdl.login.signin', disabled: busy, onclick: go }),
+          out.push(h('div', { class: 'row wsdl-row' }, [userIn, passIn, onEnter(h('button', { class: 'primary', i18n: 'wsdl.login.signin', disabled: busy, onclick: go }), userIn, passIn),
             // An account was used before: SteamCMD may still have its login.
             st.user && st.loggedIn == null ? h('button', { class: 'secondary', i18n: 'wsdl.login.check', disabled: busy,
               onclick: (e) => withBusy(e.currentTarget, () => ctl.watch(api.post('/api/workshop/dl/check', {}))) }) : null,

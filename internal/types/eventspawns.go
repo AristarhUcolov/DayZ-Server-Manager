@@ -18,8 +18,9 @@ package types
 import (
 	"bytes"
 	"encoding/xml"
-	"os"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 // SpawnPos is one spawn position. Y (height) is optional in the file — most
@@ -60,7 +61,7 @@ type EventSpawnsDoc struct {
 }
 
 func LoadEventSpawns(path string) (*EventSpawnsDoc, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -116,9 +117,5 @@ func SaveEventSpawns(path string, doc *EventSpawnsDoc) error {
 	// an open/close pair on one line; with children the close tag always sits on
 	// its own indented line, so this only ever matches an empty event.
 	out = bytes.ReplaceAll(out, []byte(`"></event>`), []byte(`"/>`))
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, out, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return util.WriteFile(path, out, 0o644)
 }

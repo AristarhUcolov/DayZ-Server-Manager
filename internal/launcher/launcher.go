@@ -184,8 +184,9 @@ func Start(opts Options) (*Instance, error) {
 	if opts.Port == 0 {
 		opts.Port = 8787
 	}
-	// Probe BEFORE initialising: app.New adopts a running DayZ server, and a
-	// second copy that adopted and then bailed out would stop it.
+	// Probe BEFORE initialising: the panel takes over a DayZ server that is
+	// running already, and a second copy that took it over and then bailed out
+	// would stop it.
 	if url := fmt.Sprintf("http://127.0.0.1:%d/", opts.Port); probe(url, serverDir) {
 		return nil, &ErrAlreadyRunning{URL: url}
 	}
@@ -264,13 +265,12 @@ func Start(opts Options) (*Instance, error) {
 	if n := len(fleet.Members()); n > 1 {
 		a.Log.Printf("multi-server: %d servers in the panel", n)
 	}
+	srv := web.New(fleet, bind, port)
 	// Servers set to start with the manager (e.g. after the computer
 	// restarted and brought the manager up with it).
 	for _, srvApp := range fleet.Apps() {
 		srvApp.StartOnLaunch(5 * time.Second)
 	}
-
-	srv := web.New(fleet, bind, port)
 	if opts.Bind != "" {
 		srv.FixBind() // -bind: the admin's address stays when the access setting changes
 	}

@@ -8,11 +8,12 @@ package web
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"dayzmanager/internal/util"
 )
 
 // dailySummaryLoop posts the summary at the set hour, once a day (a restart
@@ -31,10 +32,10 @@ func (h *handlers) dailySummaryLoop(ctx context.Context) {
 		}
 		mark := filepath.Join(h.app.ManagerDir, "discord-daily.txt")
 		today := now.Format("2006-01-02")
-		if data, err := os.ReadFile(mark); err == nil && strings.TrimSpace(string(data)) == today {
+		if data, err := util.ReadFile(mark); err == nil && strings.TrimSpace(string(data)) == today {
 			continue
 		}
-		_ = os.WriteFile(mark, []byte(today), 0o644)
+		_ = util.WriteFile(mark, []byte(today), 0o644)
 		h.app.Notify("daily", h.dailySummary(now))
 	}
 }

@@ -20,7 +20,7 @@
    ],
    "tips": [
     "Gebruik je het paneel alleen op deze pc, dan heb je geen wachtwoord nodig. Wil je het vanaf een telefoon of een andere plek openen, stel dan eerst een paneellogin in — bij de eerste installatie of via Instellingen → Paneellogin.",
-    "Bijna elke bestandseditor weigert op te slaan terwijl de server draait — DayZ vergrendelt zijn eigen bestanden. Stop eerst de server; het paneel zegt het als dat de reden is.",
+    "Instellingen kunnen altijd worden opgeslagen. Terwijl de server draait, wordt een wijziging meteen bewaard en geldt ze vanaf de volgende herstart; de balk bovenaan toont wat er wacht en kan de server herstarten met een waarschuwing aan de spelers. Wil je de pagina's vergrendelen terwijl de server draait, zoals in eerdere versies, ga dan naar Instellingen → Algemeen.",
     "Als de computer in slaapstand gaat, stoppen de DayZ-server en het paneel mee — het lijkt alsof de manager vanzelf sloot. Zolang er een server draait, houdt de manager de computer wakker (Instellingen → Algemeen → Computer wakker houden); sluit op een gehuurde server het externe venster in plaats van je af te melden."
    ]
   },
@@ -63,7 +63,7 @@
     },
     {
      "title": "Schakel hem in voor de start",
-     "body": "Installeren is niet hetzelfde als laden. Zet de Mods-schakelaar op een rij aan om hem aan -mod toe te voegen. Gebruik de schakelaar Serverzijde alleen voor mods die clients NIET mogen hebben (admintools)."
+     "body": "Installeren is niet hetzelfde als laden: alleen ingeschakelde mods komen in -mod. De schakelaar ‘Aan’ in een rij doet beide: hij installeert de mod als die er nog niet is en schakelt hem in. Gebruik de schakelaar ‘Serverzijde’ alleen voor mods die clients NIET mogen hebben (admintools)."
     },
     {
      "title": "Let op de laadvolgorde",
@@ -71,7 +71,7 @@
     }
    ],
    "tips": [
-    "Bijwerken kopieert de nieuwere bestanden uit de modbron naar de server. Zet Mods bijwerken bij elke herstart aan in Instellingen om ze automatisch gelijk te houden.",
+    "De strook bovenaan de pagina toont de automatische controle: wanneer er voor het laatst naar nieuwe versies is gezocht, wat er is gevonden en wat er misging. Staat de controle aan, dan downloadt het paneel een nieuwe versie terwijl er gespeeld wordt, waarschuwt het de spelers en herstart het de server. Je stelt dit in bij Instellingen → Algemeen.",
     "Een mod verwijderen wist zijn .bikey alleen als geen andere geïnstalleerde mod dezelfde sleutel gebruikt, dus gedeelde sleutels (Expansion) blijven intact.",
     "Levert een mod loot, gebruik dan Modloot toevoegen op zijn rij — die vindt de types.xml van de mod en registreert hem voor je.",
     "Op Linux laadt de server alleen mods waarvan mappen en bestanden in kleine letters staan. De manager hernoemt ze bij installeren en bijwerken, en de pagina Mods markeert alles wat nog verkeerd geschreven is.",
@@ -102,6 +102,7 @@
    ],
    "tips": [
     "Houd je eigen items in een eigen types-bestand in plaats van de vanilla types.xml te bewerken — de manager registreert het voor je in cfgeconomycore.xml, en een game-update kan het niet overschrijven.",
+    "De knop ‘Nieuw in DayZ’ toont wat er in het spel is gekomen sinds je types.xml werd gemaakt, en de items van andere maps. Vink aan wat je wilt: het paneel voegt elk item toe met zijn accessoires en elk voertuig met zijn plekken op de map.",
     "Draai de Validator na elke bulkbewerking. Zijn Automatisch herstellen voegt onbekende usage/value/tag-namen toe aan cfglimitsdefinition.xml — precies wat gemodde loot laat spawnen."
    ]
   },
@@ -149,7 +150,7 @@
    ],
    "tips": [
     "healthMin/healthMax zijn fracties van de gezondheid: 1.0 is nieuw, 0.0 is kapot. Houd alles op nieuw, zodat verse spawns niet in versleten kleding aankomen.",
-    "De uitrusting wordt opgeslagen met de server gestopt, zoals elke configwijziging — start de server daarna opnieuw.",
+    "De spawnuitrusting kan worden gewijzigd terwijl de server draait; spelers krijgen haar na de volgende herstart.",
     "Een DayZ-serverupdate vervangt cfggameplay.json en vergeet je uitrustingen. De manager zet ze vóór de volgende start weer in de lijst en zet de schakelaar weer aan — en de pagina toont elk bestand dat niet gekoppeld is.",
     "Een wapen met een magazijn verschijnt geladen, met een patroon in de kamer — niemand hoeft op R te drukken; de knop Laden doet het in één klik. Bajonet en geluiddemper sluiten elkaar uit, en een wapenlamp heeft een handguard met rail nodig: de editor waarschuwt en biedt de oplossing aan.",
     "Nieuw personage, bovenaan de pagina, bepaalt hoe elk nieuw personage begint — verzadigd, zonder dorst en opgewarmd als je wilt. Het paneel past het toe met zijn eigen servermod; spelers downloaden niets."
@@ -170,7 +171,7 @@
     },
     {
      "title": "Aankondigen en plannen",
-     "body": "Geplande aankondigingen gaan op een tijdstip van de dag uit; aankondigingen op interval herhalen zich elke N minuten. Beide gaan via RCon, dus het wachtwoord moet actief zijn."
+     "body": "Serverberichten → Vanuit het paneel: een welkom voor iedereen die verbinding maakt, berichten op vaste tijden en om de paar minuten. Ze gaan via RCon, dus het wachtwoord moet van kracht zijn."
     }
    ],
    "tips": [
@@ -184,25 +185,52 @@
   {
    "id": "messages",
    "title": "Serverberichten",
-   "intro": "db/messages.xml is DayZ's eigen berichtensysteem: een welkom na het joinen, herinneringen op een timer en het aftellen dat de server uitzet voor een herstart. De pagina Serverberichten bewerkt het zonder XML.",
+   "intro": "Wat spelers in het spel lezen: een welkom, herinneringen, het aftellen naar een herstart. De pagina heeft twee tabbladen omdat er twee manieren zijn: het paneel verstuurt zelf berichten via RCon, en DayZ toont die uit zijn eigen bestand, db/messages.xml.",
    "steps": [
     {
      "title": "Verwelkom spelers",
-     "body": "Schrijf wat een speler na het joinen leest — meteen of een paar minuten later. Meerdere welkomstberichten verschijnen na elkaar."
+     "body": "Vanuit het paneel → Als een speler verbinding maakt: alleen die speler ziet het, een minuut of langer nadat die in de wereld verschijnt. Voeg een waarde in zoals {player}, {online} of {restartIn}; het voorbeeld toont de tekst zoals die nu zou aankomen."
     },
     {
      "title": "Herinneringen op een timer",
-     "body": "Regels, de Discord-link, een event: een herinnering herhaalt zich elke N minuten zolang de server draait."
+     "body": "‘Op vaste tijden’ en ‘Om de paar minuten’: de regels, de Discord-link, een evenement vanavond. Ze worden tijdens het typen opgeslagen en werken meteen, zonder herstart."
     },
     {
      "title": "Het aftellen naar de herstart",
-     "body": "Zet het aan en stel de minuten in: DayZ waarschuwt de spelers en zet de server aan het eind uit. Het paneel weet dat die stop een herstart is, start de server weer en telt geen crash."
+     "body": "Schakel het op het tabblad messages.xml in en stel de minuten in: de spelers worden gewaarschuwd en aan het eind gaat de server uit. Het paneel weet dat dit een herstart is, start de server weer en telt het niet als crash."
     }
    ],
    "tips": [
-    "Deze berichten hebben geen RCon nodig: DayZ toont ze zelf.",
+    "De Linux-server van DayZ 1.30 leest messages.xml maar toont de spelers niets, een bug van het spel. Daar verstuurt het paneel deze berichten zelf via RCon.",
     "Geavanceerd toont één herstartcyclus op een tijdlijn, elk bericht met alle instellingen en het bestand als XML — opmerkingen blijven.",
-    "De eigen aankondigingen van het paneel (RCon), verderop op deze pagina, zijn de andere weg: op een tijdstip of om de paar minuten, zolang de server draait."
+    "Een bericht waarvan de waarde op dat moment niet bekend is (er is bijvoorbeeld geen wipe gepland), wordt overgeslagen in plaats van met een gat verstuurd."
+   ]
+  },
+  {
+   "id": "restarts",
+   "title": "Herstarts en wipes",
+   "intro": "DayZ leest zijn bestanden alleen bij het starten, dus de meeste wijzigingen wachten op een herstart. Het paneel herstart de server volgens een planning, waarschuwt eerst de spelers en voert door wat er wachtte: instellingen, mods, een andere map, een wipe.",
+   "steps": [
+    {
+     "title": "Stel de planning in",
+     "body": "Instellingen → Herstarts & planning: om de paar uur of op vaste tijden, op de weekdagen die je kiest. Daar stel je ook in wanneer de spelers worden gewaarschuwd en wat ze lezen."
+    },
+    {
+     "title": "Stel een herstart uit of zeg hem af",
+     "body": "Terwijl er wordt afgeteld, toont de balk bovenaan dat. De knop daar verschuift de herstart met 5 minuten tot 2 uur of zegt hem af, en de spelers krijgen het te horen."
+    },
+    {
+     "title": "Plan de wipes",
+     "body": "Wipe: bij de volgende herstart, na aftellen of meteen; of vanzelf, bijvoorbeeld elke eerste donderdag van de maand. Wis alles, of alleen de wereld zodat spelers hun personages houden. Het aftellen vertelt de spelers dat er een wipe komt."
+    },
+    {
+     "title": "Wissel tussen complete opstellingen",
+     "body": "Een configprofiel is een complete set instellingen onder een naam: meer loot in het weekend, een speciaal evenement. Het label naast de servernaam toont welk profiel in gebruik is en wisselt naar een ander, bij de volgende herstart of meteen. Een planning kan ook wisselen."
+    }
+   ],
+   "tips": [
+    "Na een wipe wordt de oude wereld alleen apart gezet: Wipe → Eerdere wipes zet haar terug terwijl de server is gestopt. Jij bepaalt hoeveel oude werelden worden bewaard.",
+    "Na een crash start het paneel de server weer, maar een geplande wipe gaat dan niet door: die wacht op een echte herstart."
    ]
   },
   {
@@ -229,6 +257,29 @@
    ]
   },
   {
+   "id": "holidays",
+   "title": "Feestdagen",
+   "intro": "Kerstbomen, sleeën van de Kerstman, paaseieren, vreugdevuren en pompoenhoofden zitten het hele jaar in de bestanden van DayZ, alleen uitgeschakeld. Het paneel schakelt ze in voor de feestdag en zet daarna alles terug. Er is geen mod nodig.",
+   "steps": [
+    {
+     "title": "Schakel een feestdag in",
+     "body": "Klik op de pagina ‘Feestdagen’ op ‘Aan’ naast Nieuwjaar, Halloween of een andere. ‘Tonen wat het brengt’ somt alles op, met het aantal plekken op je map."
+    },
+    {
+     "title": "Of laat hem elk jaar komen",
+     "body": "Kies ‘Elk jaar’ en stel de dagen in. De feestdag begint en eindigt vanzelf, met een herstart van de server op die dagen."
+    },
+    {
+     "title": "Kies wat er komt",
+     "body": "Schakel uit wat je niet wilt en stel in hoeveel spullen er op de map liggen. De verjaardag van de server werkt net zo, op een dag naar keuze: cadeaus, feestspullen en vuurwerk."
+    }
+   ],
+   "tips": [
+    "Het paneel onthoudt elk getal dat het wijzigt en zet het oude terug. Een getal dat je tijdens de feestdag zelf wijzigt, blijft zoals jij het hebt ingesteld.",
+    "Op een map zonder plekken voor kerstbomen kiest het paneel er een paar midden in de steden. ‘Event-spawns’ toont waar ze staan."
+   ]
+  },
+  {
    "id": "maps",
    "title": "Kaarten, events en voertuigen",
    "intro": "Alles wat op de kaart gebeurt, staat in de missiemap. Deze pagina's lezen die rechtstreeks: terrein, loot-tiers, gebouwen en besmette zones worden getekend uit je eigen missiebestanden, dus de kaart klopt met je server — gemodde kaarten inbegrepen.",
@@ -248,8 +299,31 @@
    ],
    "tips": [
     "Er wordt geen kaartafbeelding meegeleverd — de lagen komen uit je missiebestanden. Voor een fotoachtige kaart laad je je eigen afbeelding van bovenaf in de kaartinstellingen.",
-    "Net als de andere editors slaan deze pagina's alleen op als de server gestopt is.",
+    "Wat je op deze pagina's wijzigt terwijl de server draait, geldt vanaf de volgende herstart.",
     "Elke kaart heeft een liniaal (afstanden meten, coördinaten kopiëren) en adminmarkeringen — notities zoals een clanbasis of een handelaar die elke admin van de server op elke kaart ziet. De Heatmap voegt bouwen, raids en bergplaatsen uit de adminlog toe; de Live kaart toont waar elke speler is geweest."
+   ]
+  },
+  {
+   "id": "objects",
+   "title": "Eigen objecten",
+   "intro": "Een handelaarskamp, een brug, een hele militaire basis: het spel kan gebouwen en dingen plaatsen die de standaardmap niet heeft. Het leest ze uit bestanden in de missiemap, en spelers hoeven niets te downloaden.",
+   "steps": [
+    {
+     "title": "Bouw een plek of neem een kant-en-klare",
+     "body": "Met DayZ Editor, een gratis mod uit de Workshop, bouw je rechtstreeks in de spelwereld. Het paneel leest de projecten ervan, Expansion-maps, de eigen .json-lijsten van het spel en SpawnObject-regels uit init.c."
+    },
+    {
+     "title": "Voeg het toe aan de server",
+     "body": "Eigen objecten → Objecten toevoegen: sleep de bestanden erheen of plak de regels. Het paneel zet ze om, zet ze op de lijst van het spel in cfggameplay.json en meldt wat er moest worden weggelaten."
+    },
+    {
+     "title": "Controleer het op de map",
+     "body": "Elk object is een stip op de map. Rode hebben een probleem: een onbekende klasse, een plek buiten de map, een herhaling. Schakel hele bestanden in en uit of verwijder losse objecten; de volgende herstart voert de wijziging door."
+    }
+   ],
+   "tips": [
+    "Gebouwen uit een mod verschijnen alleen zolang die mod is ingeschakeld.",
+    "De laag ‘Eigen objecten’ toont ze ook op de andere kaarten: handig om eventplekken en zones rond een nieuwe plek te zetten."
    ]
   },
   {
@@ -271,7 +345,7 @@
     }
    ],
    "tips": [
-    "Wipe verwijdert de opgeslagen wereldstatus — spelers, voertuigen, bases. Je loottabellen en configs blijven onaangeroerd. Mappen worden eerst opzij gezet, zodat een wipe per ongeluk met de hand kan worden hersteld.",
+    "Een wipe verwijdert alleen de opgeslagen wereld: spelers, voertuigen, bases; loottabellen en instellingen blijven. De oude wereld wordt apart gezet en kan worden teruggezet: zie ‘Herstarts en wipes’.",
     "De crashwatchdog herstart de server als die vanzelf afsluit. Na drie crashes in vijf minuten stopt hij en toont hij in plaats daarvan een banner — een crashlus vraagt om een mens, niet om nog een herstart.",
     "Instellingen → Algemeen → Automatisch starten start de manager samen met de computer, en elke server kan met de manager mee starten — na een stroomstoring komt alles vanzelf terug.",
     "Sluit de manager onverwacht, dan start de bewaker hem opnieuw in het systeemvak (hooguit drie keer in 15 minuten) en het dashboard meldt het — met de crashregistratie van Windows als die er is. Uitzetten via Instellingen → Algemeen."
@@ -297,7 +371,7 @@
    ],
    "tips": [
     "De tegel voor configgeldigheid draait de volledige validator, wat bij een grote missie even duurt — hij vult zich een seconde of twee na de andere tegels.",
-    "Een back-up herstellen vereist een gestopte server, net als elke andere configwijziging."
+    "Eén los bestand kan altijd worden teruggezet; een draaiende server neemt het over bij de volgende herstart. Voor het terugzetten van een hele back-up (.zip) moet de server zijn gestopt."
    ]
   },
   {
@@ -346,7 +420,7 @@
     }
    ],
    "tips": [
-    "Schaling en presets schrijven allebei missiebestanden, dus de server moet gestopt zijn om ze op te slaan."
+    "Schalen en presets schrijven allebei naar de missiebestanden. Een draaiende server neemt de nieuwe getallen over bij de volgende herstart."
    ]
   },
   {
@@ -368,7 +442,7 @@
     }
    ],
    "tips": [
-    "Opslaan vraagt een gestopte server; de oude versie van het bestand gaat eerst naar de Geschiedenis.",
+    "Een draaiende server neemt de opgeslagen waarden over bij de volgende herstart; de oude versie van het bestand gaat eerst naar Geschiedenis.",
     "Een DayZ-update kan nieuwe cfggameplay.json-instellingen brengen: het paneel biedt alleen die de build van je server leest.",
     "De pagina Server toont de instellingen van serverDZ.cfg op dezelfde manier als afbeeldingen."
    ]
@@ -416,7 +490,32 @@
    ],
    "tips": [
     "Geen adminlog, geen spelers: de geschiedenis heeft de startparameter -adminlog nodig (pagina Server → Startparameters).",
-    "Bans → „Bannen op ID” bant iemand die niet op de server is: plak de Steam64-ID uit de link van zijn Steam-profiel, de speler-ID uit de adminlog, een BattlEye-GUID of een IP-adres."
+    "Bans → „Bannen op ID” bant iemand die niet op de server is: plak de Steam64-ID uit de link van zijn Steam-profiel, de speler-ID uit de adminlog, een BattlEye-GUID of een IP-adres.",
+    "Het tabblad ‘Voorrang in de wachtrij’ zet de spelers die je kiest vooraan in de wachtrij van een volle server, voorgoed of tot een datum. Er wordt geen plek voor ze vrijgehouden.",
+    "Spelers kunnen je vanuit het spel schrijven: #toadmin en de tekst, in de chat. Het komt binnen op het tabblad ‘Berichten’, op het dashboard en, als je dat inschakelt, in Discord."
+   ]
+  },
+  {
+   "id": "admin",
+   "title": "Adminpaneel",
+   "intro": "Bekijk en beheer het lopende spel: waar iedereen is, wat ze bij zich hebben, de voertuigen, de tijd en het weer. Het paneel doet dat met een eigen kleine servermod — spelers downloaden niets.",
+   "steps": [
+    {
+     "title": "Schakel het in",
+     "body": "Open Adminpaneel, druk op Inschakelen en herstart de server. De pagina maakt verbinding zodra de kaart geladen is."
+    },
+    {
+     "title": "Help een speler of houd die vast",
+     "body": "Klik op een speler op de kaart of in de lijst: genezen, teleporteren, een voorwerp of uitrusting geven, vastzetten, de inventaris bekijken. Vink er meer aan om het voor allemaal tegelijk te doen."
+    },
+    {
+     "title": "Opdrachten in de spelchat",
+     "body": "Wijs admins aan met hun Steam ID. Zij typen /heal, /tp of /car in de gewone chat en /help toont alles. Niemand anders krijgt antwoord."
+    }
+   ],
+   "tips": [
+    "‘Apart venster’ laat alleen deze pagina over: open die in de browser van de Steam-overlay (Shift+Tab) en je hebt het paneel in het spel.",
+    "Alles wat gedaan is, staat in het Logboek: wie, wanneer en bij wie."
    ]
   },
   {
@@ -585,8 +684,8 @@
   "weather.timePreset": "Stelt de in-game klok in bij de serverstart. SystemTime volgt de klok van je pc; een vaste waarde start de kaart altijd op hetzelfde uur.",
   "weather.transition": "Hoe geleidelijk het weer verandert. Vloeiend loopt in ongeveer een half uur in kleine stappen op, zoals vanilla DayZ. Snel kan in twee minuten het hele bereik doorlopen — daardoor voelt het weer als een lichtschakelaar.",
   "weather.wind": "Windsnelheid in m/s. Drijft de beweging van wolken aan en, met de dynamische schakelaar, hoe snel het weer verandert.",
-  "wipe": "Verwijdert de opgeslagen wereldstatus: spelers, voertuigen, bases. Loottabellen en configs blijven onaangeroerd. Mappen worden opzij gezet in plaats van gewist, dus een vergissing kan met de hand ongedaan worden gemaakt.",
-  "wipe.undo": "Een wipe verplaatst de wereldmappen naar .dayz-manager/wipes/<timestamp>/ in plaats van ze te verwijderen, dus hij blijft omkeerbaar — tot de server die status opnieuw opbouwt; vanaf dan zou het terugzetten van de oude wereld de nieuwe begraven.",
+  "wipe": "Start de server met een verse wereld. ‘Alles’ neemt ook de personages mee; ‘Alleen de wereld’ laat de spelers hun personages en wat ze dragen. Loottabellen en instellingen blijven ongemoeid, en de oude wereld wordt apart gezet, zodat die kan worden teruggezet.",
+  "wipe.undo": "Een wipe verplaatst de wereldmappen naar .dayz-manager/wipes/<datum>/ in plaats van ze te verwijderen. Stop de server om een wereld terug te zetten; de wereld van nu wordt eerst apart gezet, dus er gaat hoe dan ook niets verloren.",
   "server.adminLogPlayerList": "Schrijft elke 5 minuten de positie van elke speler in de adminlog (.ADM). De live kaart gebruikt dit: zonder dit beweegt de stip van een speler alleen bij verbinden, gevechten en chat.",
   "server.adminLogPlayerHitsOnly": "Logt alleen treffers op spelers en laat treffers op geïnfecteerden en dieren weg, zodat de adminlog veel kleiner blijft.",
   "server.adminLogPlacement": "Schrijft het plaatsen van vallen, tenten en andere plaatsbare items in de adminlog.",
@@ -608,7 +707,9 @@
   "server.logFile": "Het bestand in de profielmap waarin de server zijn console-uitvoer schrijft (bijvoorbeeld server_console.log). Leeg: wordt niet geschreven.",
   "server.motd": "Bericht van de dag: deze regels verschijnen na het joinen na elkaar in de chat, motdInterval seconden uit elkaar. Voor herinneringen en de herstart-aftelling is er de pagina Serverberichten (messages.xml).",
   "srvupd": "SteamCMD downloadt de DayZ-server (Steam-app 223350, de experimentele 1042420) in de map van deze server. Voor een update zet het paneel je bestanden apart — serverDZ.cfg, dayzsetting.xml, ban- en whitelist, battleye-configs en alle missiebestanden behalve de wereldopslag — en zet daarna elk bestand terug dat je had bewerkt; de nieuwe versie van Bohemia blijft ernaast om te vergelijken en over te nemen. Bestanden die je nooit bewerkte, krijgen de nieuwe versie. De server moet tijdens de update gestopt zijn.",
-  "srvupd.mode": "Als Bohemia een grote patch uitbrengt, moeten missiebestanden en mods vaak eerst aangepast worden voordat de server weer draait: kies dan ‘Mij waarschuwen’ en werk met de hand bij als je klaar bent. ‘Automatisch installeren’ past bij rustige weken: de controle vindt de nieuwe build, de server herstart met het gebruikelijke aftellen en komt erop terug. Een mislukte update wordt voor dezelfde build niet vanzelf opnieuw geprobeerd."
+  "srvupd.mode": "Als Bohemia een grote patch uitbrengt, moeten missiebestanden en mods vaak eerst aangepast worden voordat de server weer draait: kies dan ‘Mij waarschuwen’ en werk met de hand bij als je klaar bent. ‘Automatisch installeren’ past bij rustige weken: de controle vindt de nieuwe build, de server herstart met het gebruikelijke aftellen en komt erop terug. Een mislukte update wordt voor dezelfde build niet vanzelf opnieuw geprobeerd.",
+  "wipe.sched": "Een wipe komt altijd samen met een herstart. Op het ingestelde tijdstip herstart de server met het gebruikelijke aftellen en je eigen waarschuwing. Staat de server dan uit, dan wacht de wipe op de volgende start; ook na een crash blijft hij wachten.",
+  "cfgprofiles.now": "Het profiel waarvan de server de instellingen gebruikt. Wat je op welke pagina dan ook wijzigt, hoort erbij: sla de wijzigingen op in het profiel, of verwerp ze en krijg terug wat was opgeslagen."
  },
  "gameplay": {
   "version": "Formaatversie van het bestand. DayZ schrijft deze — laat haar zoals ze is.",
@@ -708,7 +809,9 @@
   "protectionTime": "Seconden dat een codeslot invoer weigert na te veel foute codes.",
   "protectionResetTime": "Seconden waarna een codeslot de foute codes vergeet en weer bij nul begint te tellen.",
   "SandstormData": "Zandstormen (Nasdara).",
-  "sandstormFrequency": "Hoe vaak zandstormen komen: 0 = nooit, 1 = zoals in het spel, 2 = twee keer zo vaak."
+  "sandstormFrequency": "Hoe vaak zandstormen komen: 0 = nooit, 1 = zoals in het spel, 2 = twee keer zo vaak.",
+  "motorbikeDecayMultiplier": "Hoe snel motoren vervallen als er geen speler binnen 300 m is. 1 = zoals in het spel, 0 = helemaal niet. Een motor die op zijn kant ligt, vervalt 4 keer zo snel, een motor bij een territoriumvlag langzamer.",
+  "carDecayMultiplier": "Hoe snel auto's vervallen als er geen speler binnen 300 m is. 0 = helemaal niet, zoals in het spel; 1 = zo snel als een boot of motor."
  },
  "globals": {
   "AnimalMaxCount": "Maximaal aantal dieren dat tegelijk levend op de kaart is.",

@@ -60,7 +60,7 @@ type gearState struct {
 
 func readGear(missionDir string) gearState {
 	g := gearState{gameplay: filepath.Join(missionDir, "cfggameplay.json")}
-	data, err := os.ReadFile(g.gameplay)
+	data, err := util.ReadFile(g.gameplay)
 	if err != nil {
 		return g
 	}

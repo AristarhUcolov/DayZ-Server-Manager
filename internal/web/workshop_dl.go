@@ -32,7 +32,7 @@ type wsItem struct {
 	ID    string `json:"id"`
 	Title string `json:"title,omitempty"`
 	Size  int64  `json:"size,omitempty"`
-	State string `json:"state"` // queued | downloading | downloaded | installing | done | error
+	State string `json:"state"` // queued | downloading | downloaded | installing | done | waiting (for the restart) | error
 	Bytes int64  `json:"bytes,omitempty"`
 	Mod   string `json:"mod,omitempty"` // the @folder it was installed as
 	Error string `json:"error,omitempty"`
@@ -51,6 +51,11 @@ type wsJob struct {
 	Error    string                `json:"error,omitempty"`
 	Log      []string              `json:"log,omitempty"`
 	ServerID string                `json:"serverId,omitempty"`
+	// Auto: the automatic mod update's own download (no admin started it).
+	Auto bool `json:"auto,omitempty"`
+	// Missions and vehicles the installed mods brought along.
+	Missions []autoMission  `json:"missions,omitempty"`
+	Vehicles []autoVehicles `json:"vehicles,omitempty"`
 	// Server: the DayZ server's own install or update (serverupdate.go).
 	Server *srvJob `json:"server,omitempty"`
 }
@@ -365,11 +370,8 @@ func workshopIDs(text string) []string {
 // installedByID maps Workshop ids to the @folders installed in this server.
 func (h *handlers) installedByID() map[string]string {
 	out := map[string]string{}
-	list, _ := mods.List(h.app.ServerDir, "")
-	for _, m := range list {
-		if m.InstalledInServer && m.PublishedID != "" {
-			out[m.PublishedID] = m.Name
-		}
+	for id, m := range h.installedMods("") {
+		out[id] = m.Name
 	}
 	return out
 }
@@ -529,8 +531,7 @@ func (h *handlers) wsDownload(w http.ResponseWriter, r *http.Request) {
 		authError(w, http.StatusBadRequest, "workshop.needLogin", nil)
 		return
 	}
-	if h.app.ServerIsRunning() {
-		authError(w, http.StatusConflict, "guard.serverRunning", nil)
+	if !h.requireEdit(w) {
 		return
 	}
 	var items []wsItem
@@ -553,22 +554,13 @@ func (h *handlers) wsDownload(w http.ResponseWriter, r *http.Request) {
 		h.app.Log.Printf("SteamCMD: downloading %d Workshop item(s) as %s", len(ids), user)
 		res, login, err := st.tool.Download(context.Background(), user, ids)
 		close(stop)
-		st.mu.Lock()
-		if !login.OK && (login.Reason != "" || login.Need != "") {
-			no := false
-			st.loggedIn = &no
-			job.Login = &login
+		if !h.wsLoginSeen(st, job, login) {
+			st.mu.Lock()
 			job.State, job.Error = "error", "login"
-			for i := range job.Items {
-				job.Items[i].State, job.Items[i].Error = "error", "login"
-			}
 			st.mu.Unlock()
 			return
 		}
-		if login.OK {
-			yes := true
-			st.loggedIn, st.checked = &yes, time.Now().Unix()
-		}
+		st.mu.Lock()
 		byID := map[string]steamcmd.ItemResult{}
 		for _, r := range res {
 			byID[r.ID] = r
@@ -590,8 +582,8 @@ func (h *handlers) wsDownload(w http.ResponseWriter, r *http.Request) {
 		}
 		st.mu.Unlock()
 
-		// Install what arrived. The server may have been started meanwhile:
-		// then the copies wait (files of a running server are locked).
+		// Install what arrived. A mod the running server has loaded waits for
+		// its restart (the files are in use); new ones go in at once.
 		for i := range job.Items {
 			st.mu.Lock()
 			it := job.Items[i]
@@ -599,34 +591,49 @@ func (h *handlers) wsDownload(w http.ResponseWriter, r *http.Request) {
 			if it.State != "downloaded" {
 				continue
 			}
-			if h.app.ServerIsRunning() {
-				st.mu.Lock()
-				job.Items[i].State, job.Items[i].Error = "error", "server running"
-				st.mu.Unlock()
-				continue
-			}
 			st.mu.Lock()
 			job.Items[i].State = "installing"
 			st.mu.Unlock()
-			name, ierr := h.wsInstall(st.tool.ContentDir(), it.ID, serverSide)
+			name, later, ierr := h.wsInstall(st.tool.ContentDir(), it.ID, serverSide)
 			st.mu.Lock()
-			if ierr != nil {
+			switch {
+			case ierr != nil:
 				job.Items[i].State, job.Items[i].Error = "error", ierr.Error()
-			} else {
+			case later:
+				job.Items[i].State, job.Items[i].Mod = "waiting", name
+			default:
 				job.Items[i].State, job.Items[i].Mod = "done", name
 			}
 			st.mu.Unlock()
 		}
 		st.mu.Lock()
-		failed := 0
+		var done []string
+		waiting := false
 		for _, it := range job.Items {
-			if it.State != "done" {
-				failed++
+			switch it.State {
+			case "done":
+				done = append(done, it.Mod)
+			case "waiting":
+				waiting = true
 			}
 		}
-		if failed == len(job.Items) {
-			job.State = "error"
+		st.mu.Unlock()
+		if len(done) > 0 {
+			// As after an install from a mod folder: the missions of map
+			// mods, the vehicles of car mods.
+			h.app.WriteMu.Lock()
+			ms, vs := h.modsCopied(done)
+			h.app.WriteMu.Unlock()
+			st.mu.Lock()
+			job.Missions, job.Vehicles = ms, vs
+			st.mu.Unlock()
+			return
 		}
+		if waiting {
+			return
+		}
+		st.mu.Lock()
+		job.State = "error"
 		st.mu.Unlock()
 	})
 }
@@ -649,18 +656,19 @@ func (h *handlers) wsTarget(contentDir, id string, installed map[string]string) 
 }
 
 // wsInstall copies one downloaded item into the server as @Name, merges its
-// keys and switches it on (client mod, or server-side when asked).
-func (h *handlers) wsInstall(contentDir, id string, serverSide bool) (string, error) {
+// keys and switches it on (client mod, or server-side when asked). later: the
+// running server has that mod loaded, so its new version waits for the restart.
+func (h *handlers) wsInstall(contentDir, id string, serverSide bool) (name string, later bool, err error) {
 	h.app.WriteMu.Lock()
 	defer h.app.WriteMu.Unlock()
-	name := h.wsTarget(contentDir, id, h.installedByID())
+	name = h.wsTarget(contentDir, id, h.installedByID())
 	if name == "" {
-		return "", errNotAMod
+		return "", false, errNotAMod
 	}
-	if err := mods.InstallFrom(h.app.ServerDir, filepath.Join(contentDir, id), name); err != nil {
-		return "", err
+	if later, err = h.copyOrStage(filepath.Join(contentDir, id), name); err != nil || later {
+		return name, later, err
 	}
-	err := h.app.MutateConfig(func(c *config.Manager) error {
+	err = h.app.MutateConfig(func(c *config.Manager) error {
 		if contains(c.Mods, name) || contains(c.ServerMods, name) {
 			return nil // already on (an update): keep where it is
 		}
@@ -672,7 +680,21 @@ func (h *handlers) wsInstall(contentDir, id string, serverSide bool) (string, er
 		return nil
 	})
 	h.app.Log.Printf("SteamCMD: installed Workshop item %s as %s", id, name)
-	return name, err
+	return name, false, err
+}
+
+// copyOrStage copies the mod folder src into the server as name, or — when the
+// running server has that mod loaded — leaves it for the restart (true). The
+// caller holds the write lock.
+func (h *handlers) copyOrStage(src, name string) (bool, error) {
+	if h.modLoaded(name) {
+		return true, h.stageMods(name)
+	}
+	if err := mods.InstallFrom(h.app.ServerDir, src, name); err != nil {
+		return false, err
+	}
+	h.unstageMods(name)
+	return false, nil
 }
 
 var errNotAMod = &wsError{"the download is not a DayZ mod (no addons folder or meta.cpp)"}

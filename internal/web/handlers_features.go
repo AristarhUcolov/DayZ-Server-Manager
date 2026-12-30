@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Aristarh Ucolov.
 //
-// Release-3 feature handlers: weather + in-game time (item 16), server wipe
-// (item 17), and LAN network-address discovery (item 9). Kept in their own
+// Weather + in-game time, and LAN network-address discovery. Kept in their own
 // file so the core handlers stay readable.
 package web
 
@@ -11,10 +10,8 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"dayzmanager/internal/config"
 	dztypes "dayzmanager/internal/types"
@@ -70,7 +67,7 @@ func (h *handlers) weatherGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) weatherPreset(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -110,7 +107,7 @@ func (h *handlers) weatherPreset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) weatherCustom(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -141,7 +138,7 @@ func (h *handlers) writeWeather(p weather.Params) error {
 }
 
 func (h *handlers) weatherTime(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -194,151 +191,6 @@ func (h *handlers) weatherTime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]interface{}{"status": "ok"})
-}
-
-// ---------------------------------------------------------------------------
-// Server wipe (item 17).
-//
-// A "wipe" clears the central-economy persistence: the mission's storage_<N>
-// folder(s), where DayZ saves players, vehicles, base building and territory
-// state. The map, loot tables (types.xml), economy and other config are NOT
-// touched. We move the storage folders into .dayz-manager/wipes/<timestamp>/
-// (instant, same-volume rename = a free backup) rather than deleting, so a
-// mistaken wipe is fully recoverable. Server must be stopped.
-
-type wipeFolder struct {
-	Name      string `json:"name"`
-	SizeBytes int64  `json:"sizeBytes"`
-	// WorldBytes is the world part, <storage>/data — bases, vehicles, tents
-	// and the economy's state. Players' characters are players.db, beside it.
-	WorldBytes int64 `json:"worldBytes"`
-	HasPlayers bool  `json:"hasPlayers"`
-}
-
-// worldWipeMarker marks a backup of a world-only wipe: its storage folders
-// hold just the data folder, players.db stayed in the mission.
-const worldWipeMarker = "world-only"
-
-func (h *handlers) wipeStorageFolders(missionDir string) []string {
-	var names []string
-	entries, _ := os.ReadDir(missionDir)
-	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "storage_") {
-			names = append(names, e.Name())
-		}
-	}
-	return names
-}
-
-func (h *handlers) wipePreview(w http.ResponseWriter, r *http.Request) {
-	mission, err := h.missionTemplate()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	missionDir := dztypes.MissionDir(h.app.ServerDir, mission)
-
-	folders := []wipeFolder{}
-	var total int64
-	for _, name := range h.wipeStorageFolders(missionDir) {
-		dir := filepath.Join(missionDir, name)
-		sz := dirSizeWalk(dir)
-		_, perr := os.Stat(filepath.Join(dir, "players.db"))
-		folders = append(folders, wipeFolder{Name: name, SizeBytes: sz,
-			WorldBytes: dirSizeWalk(filepath.Join(dir, "data")), HasPlayers: perr == nil})
-		total += sz
-	}
-
-	instanceID := ""
-	if cfg, err := config.LoadServerCfg(filepath.Join(h.app.ServerDir, h.app.Cfg().ServerCfg)); err == nil {
-		if v, ok := cfg.Get("instanceId"); ok {
-			instanceID = v
-		}
-	}
-	writeJSON(w, map[string]interface{}{
-		"mission":       mission,
-		"folders":       folders,
-		"totalBytes":    total,
-		"instanceId":    instanceID,
-		"serverRunning": h.app.ServerIsRunning(),
-	})
-}
-
-func (h *handlers) wipeApply(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
-	if !ok {
-		return
-	}
-	defer unlock()
-
-	// mode "world": only the world — bases, vehicles, tents, the economy's
-	// state (<storage>/data) — while players keep their characters
-	// (players.db). Anything else: everything.
-	var req struct {
-		Mode string `json:"mode"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	world := req.Mode == "world"
-
-	mission, err := h.missionTemplate()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	missionDir := dztypes.MissionDir(h.app.ServerDir, mission)
-	targets := h.wipeStorageFolders(missionDir)
-	if world {
-		kept := targets[:0:0]
-		for _, name := range targets {
-			if dirExists(filepath.Join(missionDir, name, "data")) {
-				kept = append(kept, name)
-			}
-		}
-		targets = kept
-	}
-	if len(targets) == 0 {
-		writeJSON(w, map[string]interface{}{"wiped": 0, "message": "no persistence to wipe"})
-		return
-	}
-
-	ts := time.Now().Format("20060102-150405")
-	backupDir := filepath.Join(h.app.ManagerDir, "wipes", ts)
-	if err := os.MkdirAll(backupDir, 0o755); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if world {
-		_ = os.WriteFile(filepath.Join(backupDir, worldWipeMarker), []byte("players.db kept in the mission\n"), 0o644)
-	}
-	moved := []string{}
-	for _, name := range targets {
-		src := filepath.Join(missionDir, name)
-		dst := filepath.Join(backupDir, name)
-		if world {
-			if err := os.MkdirAll(dst, 0o755); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			src, dst = filepath.Join(src, "data"), filepath.Join(dst, "data")
-		}
-		if err := os.Rename(src, dst); err != nil {
-			http.Error(w, fmt.Sprintf("move %s: %v", name, err), http.StatusInternalServerError)
-			return
-		}
-		moved = append(moved, name)
-	}
-	if world {
-		h.app.Log.Printf("server wipe (world only, players kept): moved the data of %d storage folder(s) to %s", len(moved), backupDir)
-	} else {
-		h.app.Log.Printf("server wipe: moved %d storage folder(s) to %s", len(moved), backupDir)
-	}
-	h.app.Notify("wipe", strings.Join(moved, ", "))
-	writeJSON(w, map[string]interface{}{
-		"wiped":     len(moved),
-		"folders":   moved,
-		"backupDir": backupDir,
-		"world":     world,
-	})
 }
 
 // ---------------------------------------------------------------------------

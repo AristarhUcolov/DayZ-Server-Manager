@@ -3,8 +3,8 @@
 // Pictures for settings that are easier seen than read: the Gameplay page's
 // interface options (the hit indicator, the 2D or 3D map, the glow around a
 // player at night) picked from drawings, and the Server page's gameplay
-// settings. The Globals page's guided cards are in globalsviz.js. All
-// drawings are our own.
+// settings. The Globals page's guided cards are in globalsviz.js, the
+// drawings themselves in art.js.
 
 // gpPicker shows a setting's values as pictures to pick from (the night
 // lighting picker's look): options [{ v, art() → svg, title, sub }].
@@ -33,20 +33,6 @@ function gpArgb(s) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a.toFixed(2)})`;
 }
 
-// gpScene is the game's view the interface pictures sit on: a field, trees
-// and a crosshair in the middle.
-function gpScene(inner, id) {
-  return `<svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <defs><linearGradient id="gps${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d8fb0"/><stop offset="1" stop-color="#b9cfdf"/></linearGradient></defs>
-  <rect width="160" height="90" fill="url(#gps${id})"/>
-  <path d="M0 58 Q40 48 80 55 T160 52 V90 H0 Z" fill="#5d7a48"/>
-  <path d="M0 70 Q50 62 100 68 T160 66 V90 H0 Z" fill="#4a6638"/>
-  <path d="M20 56 l5-15 5 15 Z M118 53 l6-17 6 17 Z M132 55 l4-11 4 11 Z" fill="#2f4428"/>
-  ${inner}
-  <path d="M80 41 v-4 M80 49 v4 M76 45 h-4 M84 45 h4" stroke="#fff" stroke-width="1.2" opacity=".85"/>
-</svg>`;
-}
-
 // The hit indicator styles, drawn on the left of the screen in colour c.
 const GP_HIT = {
   splash: (c, id) => `<defs><radialGradient id="gph${id}"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs>
@@ -60,7 +46,7 @@ const GP_HIT = {
 function gpHitStylePicker(cur, onPick, disabled, colour) {
   const kinds = ['splash', 'spike', 'arrow'];
   return gpPicker(t('gp.hit.style'), kinds.map((k, i) => ({
-    v: i, art: () => gpScene(GP_HIT[k](gpArgb(colour()), 's' + i), 'hs' + i),
+    v: i, art: () => gpScene(GP_HIT[k](gpArgb(colour()), 's' + i)),
     title: t('gp.hit.style.' + i), sub: t('gp.hit.style.' + i + '.sub'),
   })), cur, onPick, disabled);
 }
@@ -69,58 +55,13 @@ function gpHitStylePicker(cur, onPick, disabled, colour) {
 // the attacker) — the third picture shows the indicator sliding round.
 function gpHitBehaviourPicker(cur, onPick, disabled, colour) {
   const arts = [
-    () => gpScene('<path d="M20 30 l16 16 M36 30 l-16 16" stroke="#fff" stroke-width="2.5" opacity=".7" stroke-linecap="round"/>', 'hb0'),
-    () => gpScene(GP_HIT.spike(gpArgb(colour())), 'hb1'),
+    () => gpScene('<path d="M20 30 l16 16 M36 30 l-16 16" stroke="#fff" stroke-width="2.5" opacity=".7" stroke-linecap="round"/>'),
+    () => gpScene(GP_HIT.spike(gpArgb(colour()))),
     () => gpScene(`<path d="M6 40 L50 32 L10 54 Z" fill="${gpArgb(colour())}" opacity=".45"/>${GP_HIT.spike(gpArgb(colour()))}
-      <path d="M40 22 Q60 14 74 26" stroke="#fff" stroke-width="2" fill="none" stroke-dasharray="3 3"/><path d="M70 21 l5 5 -7 1" fill="#fff"/>`, 'hb2'),
+      <path d="M40 22 Q60 14 74 26" stroke="#fff" stroke-width="2" fill="none" stroke-dasharray="3 3"/><path d="M70 21 l5 5 -7 1" fill="#fff"/>`),
   ];
   return gpPicker(t('gp.hit.beh'), arts.map((art, i) => ({ v: i, art, title: t('gp.hit.beh.' + i), sub: t('gp.hit.beh.' + i + '.sub') })), cur, onPick, disabled);
 }
-
-// gpMapPicker: use3DMap — the map full screen, or a paper map in the hands.
-function gpMapPicker(cur, onPick, disabled) {
-  const grid = 'M30 14 V78 M55 14 V78 M80 14 V78 M105 14 V78 M130 14 V78 M18 30 H142 M18 46 H142 M18 62 H142';
-  const flat = () => `<svg viewBox="0 0 160 90" aria-hidden="true">
-  <rect width="160" height="90" fill="#cdbf98"/>
-  <path d="${grid}" stroke="#a89a73" stroke-width=".8"/>
-  <path d="M10 70 Q50 40 90 52 T150 24" stroke="#8d6a3c" stroke-width="2.5" fill="none"/>
-  <path d="M60 10 Q70 40 64 86" stroke="#5a88b5" stroke-width="3" fill="none"/>
-  <circle cx="98" cy="50" r="4" fill="#c0392b"/><circle cx="40" cy="66" r="3" fill="#7d5a3c"/><circle cx="120" cy="30" r="3" fill="#7d5a3c"/>
-</svg>`;
-  const held = () => `<svg viewBox="0 0 160 90" aria-hidden="true">
-  <rect width="160" height="90" fill="#46593a"/>
-  <path d="M0 46 Q60 36 160 44 V90 H0 Z" fill="#3a4d30"/>
-  <path d="M30 22 L130 22 L146 78 L14 78 Z" fill="#d8caa2" stroke="#8d7d58"/>
-  <path d="M55 22 L48 78 M80 22 V78 M105 22 L112 78 M25 40 H135 M20 59 H140" stroke="#ad9f78" stroke-width=".8"/>
-  <path d="M28 70 Q60 46 92 56 T138 32" stroke="#8d6a3c" stroke-width="2" fill="none"/>
-  <path d="M8 90 Q12 70 26 66 L36 76 Q30 84 30 90 Z M152 90 Q148 70 134 66 L124 76 Q130 84 130 90 Z" fill="#c99a76"/>
-</svg>`;
-  return gpPicker(t('gp.map'), [
-    { v: false, art: flat, title: t('gp.map.2d'), sub: t('gp.map.2d.sub') },
-    { v: true, art: held, title: t('gp.map.3d'), sub: t('gp.map.3d.sub') },
-  ], cur, onPick, disabled);
-}
-
-// gpLightPicker: disablePersonalLight — the faint glow around a player at
-// night, or none (darker nights).
-function gpLightPicker(cur, onPick, disabled) {
-  const night = (glow) => `<svg viewBox="0 0 160 90" aria-hidden="true">
-  <defs><radialGradient id="gpl${glow ? 1 : 0}"><stop offset="0" stop-color="#c9d6ff" stop-opacity="${glow ? '.55' : '0'}"/><stop offset="1" stop-color="#c9d6ff" stop-opacity="0"/></radialGradient></defs>
-  <rect width="160" height="90" fill="#05070c"/>
-  <path d="M0 64 Q60 54 160 62 V90 H0 Z" fill="${glow ? '#141a26' : '#080a10'}"/>
-  <circle cx="80" cy="56" r="${glow ? 34 : 1}" fill="url(#gpl${glow ? 1 : 0})"/>
-  <g fill="${glow ? '#56607a' : '#161a24'}"><circle cx="80" cy="44" r="4"/><path d="M75 49 h10 l2 16 h-4 l-1 12 h-3 l-1 -9 -1 9 h-3 l-1 -12 h-4 Z"/></g>
-</svg>`;
-  return gpPicker(t('gp.plight'), [
-    { v: false, art: () => night(true), title: t('gp.plight.on'), sub: t('gp.plight.on.sub') },
-    { v: true, art: () => night(false), title: t('gp.plight.off'), sub: t('gp.plight.off.sub') },
-  ], cur, onPick, disabled);
-}
-
-// ------------------------------------------------------------------ Globals
-
-// An infected, drawn (the Server page's crosshair picture).
-const glZombie = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})" fill="#5c7a4c" stroke="#2c3b24" stroke-width=".6"><circle cx="0" cy="-19" r="3.4"/><path d="M-3.5 -15 h7 l1.5 9 h-2.2 l-.6 9 h-2.4 l-.4 -7 -.4 7 h-2.4 l-.6 -9 h-2.2 Z"/><path d="M3.4 -14 l8 2.5 -.8 1.8 -7.4 -1.6 Z M-3.4 -14 l7 4.5 -.8 1.6 -6.6 -3.6 Z"/></g>`;
 
 // ------------------------------------------------------------- Server page
 
@@ -135,100 +76,6 @@ function srvField(card, k) { return card.querySelector('[data-key="' + k + '"]')
 function srvSet(input, v) {
   if (input.type === 'checkbox') input.checked = !!v; else input.value = String(v);
   input.dispatchEvent(new Event('change', { bubbles: true }));
-}
-
-function srvSky(id, inner) {
-  return `<svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <defs><linearGradient id="svs${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d8fb0"/><stop offset="1" stop-color="#b9cfdf"/></linearGradient></defs>
-  <rect width="160" height="90" fill="url(#svs${id})"/>
-  <path d="M0 58 Q40 48 80 55 T160 52 V90 H0 Z" fill="#5d7a48"/>
-  <path d="M0 70 Q50 62 100 68 T160 66 V90 H0 Z" fill="#4a6638"/>
-  <path d="M20 56 l5-15 5 15 Z M118 53 l6-17 6 17 Z M132 55 l4-11 4 11 Z" fill="#2f4428"/>
-  ${inner}
-</svg>`;
-}
-
-const SRV_CROSS = '<path d="M80 41 v-4 M80 49 v4 M76 45 h-4 M84 45 h4" stroke="#fff" stroke-width="1.2" opacity=".9"/>';
-
-// Over the shoulder (third person), the hands and the rifle (first), or a
-// car seen from behind (third person in vehicles only).
-function srvViewSVG(first) {
-  if (first === 'car') {
-    return srvSky('v2', `<path d="M60 54 L67 40 H93 L100 54 Z" fill="#5c2420"/>
-       <path d="M65 52 L70 43 H90 L95 52 Z" fill="#9fb6c8"/>
-       <rect x="50" y="52" width="60" height="26" rx="6" fill="#7a2f2a"/>
-       <rect x="53" y="58" width="9" height="5" rx="1.2" fill="#ff6a4d"/>
-       <rect x="98" y="58" width="9" height="5" rx="1.2" fill="#ff6a4d"/>
-       <rect x="73" y="66" width="14" height="5" rx=".8" fill="#e8e8e8"/>
-       <rect x="52" y="76" width="13" height="9" rx="2" fill="#1e1e22"/>
-       <rect x="95" y="76" width="13" height="9" rx="2" fill="#1e1e22"/>`);
-  }
-  return srvSky(first ? 'v1' : 'v0', first
-    ? `<path d="M160 70 L96 55 L95 59 L160 79 Z" fill="#2b2b2f"/>
-       <path d="M128 64 L160 69 L160 90 L121 90 L117 75 Z" fill="#232326"/>
-       <path d="M110 58 L136 63.5 L135 68 L109 62.5 Z" fill="#18181b"/>
-       <circle cx="110" cy="60.3" r="3.2" fill="#18181b"/>
-       <path d="M97 55 l-1.5 -4.5 h2.2 l1.6 4 Z" fill="#18181b"/>
-       <path d="M104 61 q7 -5 13 -1 l-1.5 9 q-7 3.5 -12 -1.5 Z" fill="#6f6048"/>
-       <path d="M135 79 q8 -6 15 -2 l-2 13 h-14 Z" fill="#6f6048"/>`
-    : `<g transform="translate(56 90)">
-         <path d="M-25 0 C-25 -18 -21 -30 -12 -34 L12 -34 C21 -30 25 -18 25 0 Z" fill="#3e4a35"/>
-         <path d="M-13 -33 h26 v24 a4 4 0 0 1 -4 4 h-18 a4 4 0 0 1 -4 -4 Z" fill="#6b5536"/>
-         <path d="M-13 -23 h26" stroke="#4d3d26" stroke-width="1.5"/>
-         <circle cx="0" cy="-42" r="9" fill="#2a2622"/>
-         <path d="M-9.5 -45 Q0 -56 9.5 -45 Z" fill="#5c6b44"/>
-       </g>`);
-}
-
-// A zombie ahead, with or without the crosshair on it.
-function srvCrossSVG(on) {
-  return srvSky(on ? 'c1' : 'c0', glZombie(80, 60, 0.75) + (on ? SRV_CROSS : ''));
-}
-
-// srvVoiceSVG: two players and the voice between them, finer as the codec
-// quality rises (0-30); a crossed speaker when voice chat is off.
-function srvVoiceSVG(off, q) {
-  const fig = (x) => `<g fill="#56607a" transform="translate(${x} 0)"><circle cx="0" cy="34" r="5"/><path d="M-6 40 h12 l2 18 h-5 l-1 14 h-4 l-1 -10 -1 10 h-4 l-1 -14 h-5 Z"/></g>`;
-  let mid;
-  if (off) {
-    mid = `<path d="M66 40 h7 l9 -8 v28 l-9 -8 h-7 Z" fill="#7d879c"/>
-      <path d="M88 38 l12 12 M100 38 l-12 12" stroke="#e5484d" stroke-width="3" stroke-linecap="round"/>`;
-  } else {
-    const levels = 2 + Math.round(Math.max(0, Math.min(30, q)) / 2.5);
-    const pts = [];
-    for (let i = 0; i <= 64; i++) {
-      const u = i / 64, x = 44 + u * 72;
-      const env = Math.pow(Math.sin(Math.PI * u), 0.8) * (0.55 + 0.45 * Math.sin(u * 23));
-      let v = Math.sin(u * 52) * env;
-      v = Math.round(v * levels / 2) / (levels / 2); // coarser at low quality
-      pts.push(`${x.toFixed(1)} ${(46 - v * 15).toFixed(1)}`);
-    }
-    mid = `<path d="M${pts.join(' L')}" fill="none" stroke="#ff9a52" stroke-width="1.8" stroke-linejoin="round"/>`;
-  }
-  return `<svg viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#1b2130"/>
-    ${fig(26)}${fig(134)}${mid}</svg>`;
-}
-
-// srvQueueSVG: the players waiting to log in, and how many go in at once.
-function srvQueueSVG(conc, wait) {
-  const n = Math.max(1, Math.min(11, Math.round(2 + Math.log10(Math.max(1, wait)) * 3)));
-  let q = '';
-  for (let i = 0; i < n; i++) {
-    const x = 96 - i * 8.2;
-    q += `<g fill="#56607a" opacity="${(1 - i * 0.06).toFixed(2)}"><circle cx="${x}" cy="50" r="3"/><path d="M${x - 3.6} 54 h7.2 l1.2 11 h-3 l-.6 8 h-2.4 l-.6 -6 -.6 6 h-2.4 l-.6 -8 h-3 Z"/></g>`;
-  }
-  const arrows = Math.max(1, Math.min(6, conc));
-  let a = '';
-  for (let i = 0; i < arrows; i++) {
-    const y = 38 + (i - (arrows - 1) / 2) * 6;
-    a += `<path d="M104 ${y.toFixed(1)} h10 m-3 -2.5 l3 2.5 -3 2.5" stroke="#3ecf8e" stroke-width="1.6" fill="none"/>`;
-  }
-  return `<svg viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#1b2130"/>
-    <rect x="120" y="18" width="30" height="56" rx="3" fill="#252d3f" stroke="#3a445c" stroke-width="1.5"/>
-    <rect x="128" y="44" width="14" height="30" rx="1.5" fill="#2f3a52"/>
-    <g fill="#3ecf8e"><circle cx="127" cy="26" r="1.6"/><circle cx="133" cy="26" r="1.6"/><circle cx="139" cy="26" r="1.6"/><circle cx="145" cy="26" r="1.6" opacity=".35"/></g>
-    ${a}${q}
-    <path d="M8 76 H112" stroke="#3a445c" stroke-width="1.5" stroke-dasharray="3 3"/></svg>`;
 }
 
 // srvVisuals adds the pictures to a group of the Server page's serverDZ.cfg

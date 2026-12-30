@@ -9,8 +9,6 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
-	"io"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -61,28 +59,21 @@ var (
 )
 
 func LoadServerCfg(path string) (*ServerCfg, error) {
-	f, err := os.Open(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	return ParseServerCfg(data)
+}
 
+// ParseServerCfg reads a server.cfg from memory (one inside a backup, say).
+func ParseServerCfg(data []byte) (*ServerCfg, error) {
 	cfg := &ServerCfg{}
-	// Keep the file's own line endings (Windows tools write CRLF).
-	head := make([]byte, 4096)
-	n, _ := f.Read(head)
-	cfg.crlf = bytes.Contains(head[:n], []byte("\r\n"))
+	// Keep the file's own line endings (Windows tools write CRLF)…
+	cfg.crlf = bytes.Contains(data[:min(len(data), 4096)], []byte("\r\n"))
 	// …and a last line without a line ending (DayZ's own file ends so).
-	if st, err := f.Stat(); err == nil && st.Size() > 0 {
-		last := make([]byte, 1)
-		if _, err := f.ReadAt(last, st.Size()-1); err == nil {
-			cfg.noFinal = last[0] != '\n'
-		}
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	scan := bufio.NewScanner(f)
+	cfg.noFinal = len(data) > 0 && data[len(data)-1] != '\n'
+	scan := bufio.NewScanner(bytes.NewReader(data))
 	scan.Buffer(make([]byte, 1<<20), 1<<20)
 
 	// Class collection tracks a multi-line `class Foo { ... };` block.
@@ -117,8 +108,10 @@ func LoadServerCfg(path string) (*ServerCfg, error) {
 		if collecting {
 			classBuf.WriteString(line)
 			classBuf.WriteByte('\n')
-			depth += strings.Count(line, "{") - strings.Count(line, "}")
-			if strings.Contains(line, "{") {
+			// A brace in a comment opens and closes nothing.
+			code := maskCfg(line, true)
+			depth += strings.Count(code, "{") - strings.Count(code, "}")
+			if strings.Contains(code, "{") {
 				sawOpen = true
 			}
 			if sawOpen && depth <= 0 {
@@ -144,8 +137,9 @@ func LoadServerCfg(path string) (*ServerCfg, error) {
 			classBuf.WriteString(line)
 			classBuf.WriteByte('\n')
 			collecting = true
-			depth = strings.Count(line, "{") - strings.Count(line, "}")
-			if strings.Contains(line, "{") {
+			code := maskCfg(line, true)
+			depth = strings.Count(code, "{") - strings.Count(code, "}")
+			if strings.Contains(code, "{") {
 				sawOpen = true
 			}
 			// Rare single-line case: `class Foo { a=1; };`.
@@ -448,31 +442,27 @@ func (c *ServerCfg) setRendered(key, rendered string) {
 // setting on next start. Returns true in all cases except when the class block
 // exists but is so malformed we cannot splice into it safely.
 func (c *ServerCfg) SetMissionTemplate(tmpl string) bool {
-	for i := range c.Entries {
-		if c.Entries[i].Kind != EntryClass {
-			continue
-		}
+	if i, code := c.missionsBlock(); i >= 0 {
 		raw := c.Entries[i].Raw
-		if !strings.Contains(raw, "class Missions") {
-			continue
-		}
-		re := regexp.MustCompile(`template\s*=\s*"[^"]*"`)
-		if re.MatchString(raw) {
-			// ReplaceAllLiteralString so any `$` in the template name is
-			// treated as a literal (not a regex back-reference).
-			c.Entries[i].Raw = re.ReplaceAllLiteralString(raw, fmt.Sprintf(`template="%s"`, tmpl))
+		if locs := reTemplate.FindAllStringSubmatchIndex(code, -1); len(locs) > 0 {
+			// Only the name inside the quotes, and only in the lines the
+			// server reads: the ones switched off with // stay as they are.
+			for n := len(locs) - 1; n >= 0; n-- {
+				raw = raw[:locs[n][2]] + tmpl + raw[locs[n][3]:]
+			}
+			c.Entries[i].Raw = raw
 			return true
 		}
 		// class Missions exists but has no template line — inject one.
-		idx := strings.Index(raw, "class DayZ")
-		if idx < 0 {
+		loc := reDayZClass.FindStringIndex(code)
+		if loc == nil {
 			return false
 		}
-		brace := strings.Index(raw[idx:], "{")
+		brace := strings.Index(code[loc[1]:], "{")
 		if brace < 0 {
 			return false
 		}
-		pos := idx + brace + 1
+		pos := loc[1] + brace + 1
 		injected := fmt.Sprintf("\n\t\ttemplate=\"%s\";", tmpl)
 		c.Entries[i].Raw = raw[:pos] + injected + raw[pos:]
 		return true
@@ -490,16 +480,35 @@ func (c *ServerCfg) SetMissionTemplate(tmpl string) bool {
 
 // MissionTemplate extracts the currently configured mission template.
 func (c *ServerCfg) MissionTemplate() string {
-	for _, e := range c.Entries {
-		if e.Kind != EntryClass || !strings.Contains(e.Raw, "class Missions") {
-			continue
-		}
-		m := regexp.MustCompile(`template\s*=\s*"([^"]*)"`).FindStringSubmatch(e.Raw)
-		if len(m) == 2 {
-			return m[1]
+	if i, code := c.missionsBlock(); i >= 0 {
+		if m := reTemplate.FindStringSubmatch(code); m != nil {
+			return strings.TrimSpace(m[1])
 		}
 	}
 	return ""
+}
+
+var (
+	reMissionsClass = regexp.MustCompile(`(?i)\bclass\s+Missions\b`)
+	reDayZClass     = regexp.MustCompile(`(?i)\bclass\s+DayZ\b`)
+	reTemplate      = regexp.MustCompile(`(?i)\btemplate\s*=\s*"([^"]*)"`)
+)
+
+// missionsBlock finds the class Missions block: its entry and its text with
+// the comments blanked (of the same length, so positions fit the raw text).
+// Admins keep the templates of their other maps in it, switched off with //;
+// taking the first one found had the panel edit a mission the server does not
+// run.
+func (c *ServerCfg) missionsBlock() (int, string) {
+	for i, e := range c.Entries {
+		if e.Kind != EntryClass {
+			continue
+		}
+		if code := maskCfgComments(e.Raw); reMissionsClass.MatchString(code) {
+			return i, code
+		}
+	}
+	return -1, ""
 }
 
 // AsMap returns a flat key->unquoted-string map (kv entries only). Handy for the UI.
@@ -578,9 +587,5 @@ func renderValue(val interface{}) string {
 
 func atomicWrite(path string, data []byte) error {
 	_ = util.BackupBeforeWrite(path)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return util.WriteFile(path, data, 0o644)
 }

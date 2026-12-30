@@ -7,6 +7,7 @@ package web
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,8 +20,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	dztypes "dayzmanager/internal/types"
 
 	"dayzmanager/internal/admlog"
 	dzlogs "dayzmanager/internal/logs"
@@ -94,6 +93,7 @@ func (h *handlers) admlogRecent(w http.ResponseWriter, r *http.Request) {
 
 func (h *handlers) dashboardMetrics(w http.ResponseWriter, r *http.Request) {
 	out := h.serverState()
+	out["scene"] = h.currentScene()
 
 	// Mods count. mods.List walks the whole mod tree (and !Workshop), which is
 	// too heavy to run on every 5s poll — especially while installing mods. We
@@ -187,7 +187,9 @@ func (h *handlers) dashboardMetrics(w http.ResponseWriter, r *http.Request) {
 	// boot and on config change, not here.)
 	if h.app.ServerIsRunning() {
 		players := h.app.RCon.PlayersFresh(8 * time.Second)
-		out["playerCount"] = len(players)
+		if h.app.RCon.PlayersKnown() {
+			out["playerCount"] = len(players)
+		}
 		out["players"] = players
 		out["rconConfigured"] = h.app.RCon.Configured()
 		// Distinguish "RCon not connected / erroring" from a genuinely empty
@@ -219,12 +221,11 @@ func (h *handlers) dashboardMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Recent ADM events (last 20) for the activity strip.
-	profilesDir := h.app.Cfg().ProfilesDir
-	if !filepath.IsAbs(profilesDir) {
-		profilesDir = filepath.Join(h.app.ServerDir, profilesDir)
-	}
-	if admPath := admlog.Latest(profilesDir); admPath != "" {
-		if events, err := admlog.Recent(admPath, 20, "", ""); err == nil {
+	for _, s := range logSources {
+		if s.ID != "adm" || !s.Exists {
+			continue
+		}
+		if events, err := admlog.Recent(s.Path, 20, "", ""); err == nil {
 			out["recentAdm"] = events
 		}
 	}
@@ -253,66 +254,6 @@ func (h *handlers) dashboardMetrics(w http.ResponseWriter, r *http.Request) {
 // Restoring overwrites in-place; each file we touch gets a .bak via
 // util.BackupBeforeWrite, so a bad import is reversible.
 
-// backupItems returns a list of (absolutePath, archiveName) pairs to include
-// in a backup. Missing files are silently skipped.
-func (h *handlers) backupItems() [][2]string {
-	root := h.app.ServerDir
-	items := [][2]string{
-		{filepath.Join(root, ".dayz-manager", "manager.json"), "manager.json"},
-		{filepath.Join(root, "serverDZ.cfg"), "serverDZ.cfg"},
-	}
-	be := h.app.Cfg().BEPath
-	if be == "" {
-		be = "battleye"
-	}
-	if !filepath.IsAbs(be) {
-		be = filepath.Join(root, be)
-	}
-	for _, name := range []string{"beserver_x64.cfg", "BEServer_x64.cfg", "beserver.cfg", "BEServer.cfg"} {
-		items = append(items, [2]string{filepath.Join(be, name), "battleye/" + name})
-	}
-	// Mission files — resolve the current template from serverDZ.cfg. Fall
-	// back to dayzOffline.chernarusplus so a fresh install with no cfg still
-	// produces a useful backup.
-	mission := ""
-	if t, err := h.missionTemplate(); err == nil && t != "" {
-		mission = filepath.Join(root, "mpmissions", t)
-	}
-	if mission == "" {
-		mission = filepath.Join(root, "mpmissions", "dayzOffline.chernarusplus")
-	}
-	for _, rel := range []string{
-		"init.c", "cfgeconomycore.xml", "cfgeventspawns.xml", "cfgspawnabletypes.xml",
-		"cfggameplay.json", "cfgweather.xml", "cfgenvironment.xml",
-		"cfgeventgroups.xml", "cfgignorelist.xml", "cfgrandompresets.xml",
-		// The manager's own Auto-fix writes to these two, so a backup that
-		// omitted them could not undo the panel's own edits.
-		"cfglimitsdefinition.xml", "cfglimitsdefinitionuser.xml",
-		// Was "db/playerspawnpoints.xml", a path that exists in no vanilla
-		// mission — spawn points were silently never backed up.
-		"cfgplayerspawnpoints.xml",
-		"cfgundergroundtriggers.json", "cfgeffectarea.json",
-		"db/globals.xml", "db/economy.xml", "db/events.xml", "db/types.xml", "db/messages.xml",
-		"env/zombie_territories.xml",
-	} {
-		items = append(items, [2]string{filepath.Join(mission, rel), "mission/" + rel})
-	}
-	// Custom loot files — the manager creates these itself from the Moded page,
-	// so leaving them out made the backup unable to restore its own work.
-	if entries, err := os.ReadDir(filepath.Join(mission, dztypes.ModedFolder)); err == nil {
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".xml") {
-				continue
-			}
-			items = append(items, [2]string{
-				filepath.Join(mission, dztypes.ModedFolder, e.Name()),
-				"mission/" + dztypes.ModedFolder + "/" + e.Name(),
-			})
-		}
-	}
-	return items
-}
-
 func (h *handlers) backupExport(w http.ResponseWriter, r *http.Request) {
 	fname := fmt.Sprintf("dayz-manager-backup-%s.zip", time.Now().Format("20060102-150405"))
 	w.Header().Set("Content-Type", "application/zip")
@@ -320,48 +261,63 @@ func (h *handlers) backupExport(w http.ResponseWriter, r *http.Request) {
 	_ = h.writeBackupZip(w)
 }
 
-// writeBackupZip streams the standard backup zip (configs + mission economy
-// files + manifest) to any writer — shared by the download endpoint and the
-// scheduled/on-demand disk backups.
+// writeBackupZip streams the standard backup zip (the configuration of the
+// server and its mission, configset.go, plus a manifest) to any writer —
+// shared by the download endpoint and the scheduled/on-demand disk backups.
 func (h *handlers) writeBackupZip(w io.Writer) error {
+	return h.archiveConfig(w, h.liveScope(), archiveManifest{}, nil)
+}
+
+// archiveConfig writes the files of a scope and the manifest as a zip; skip
+// leaves entries out by their archive name.
+func (h *handlers) archiveConfig(w io.Writer, sc configScope, m archiveManifest, skip func(string) bool) error {
 	zw := zip.NewWriter(w)
 	defer zw.Close()
-
-	for _, it := range h.backupItems() {
-		abs, name := it[0], it[1]
-		f, err := os.Open(abs)
-		if err != nil {
-			continue // missing file — skip silently
-		}
-		st, err := f.Stat()
-		if err != nil || st.IsDir() {
-			f.Close()
+	for _, it := range h.configFiles(sc) {
+		if skip != nil && skip(it.Name) {
 			continue
 		}
-		hdr := &zip.FileHeader{
-			Name:     name,
-			Method:   zip.Deflate,
-			Modified: st.ModTime(),
-		}
-		zf, err := zw.CreateHeader(hdr)
+		ok, err := zipConfigFile(zw, it)
 		if err != nil {
-			f.Close()
-			continue
+			return fmt.Errorf("%s: %w", it.Name, err)
 		}
-		_, _ = io.Copy(zf, f)
-		f.Close()
+		if ok {
+			m.Files++
+		}
 	}
-	// manifest for sanity check on import
-	manifest := map[string]interface{}{
-		"app":       h.app.Name,
-		"version":   h.app.Version,
-		"exported":  time.Now().UTC().Format(time.RFC3339),
-		"serverDir": h.app.ServerDir,
+	m.App, m.Version, m.Format = h.app.Name, h.app.Version, archiveFormat
+	m.Mission, m.ServerCfg = sc.Mission, filepath.ToSlash(sc.CfgFile)
+	m.Created = time.Now().UTC().Format(time.RFC3339)
+	mf, err := zw.Create("manifest.json")
+	if err != nil {
+		return err
 	}
-	if mf, err := zw.Create("manifest.json"); err == nil {
-		_ = json.NewEncoder(mf).Encode(manifest)
+	if err := json.NewEncoder(mf).Encode(m); err != nil {
+		return err
 	}
 	return zw.Close()
+}
+
+// zipConfigFile adds one file; false: it is gone meanwhile.
+func zipConfigFile(zw *zip.Writer, it configFile) (bool, error) {
+	f, err := util.Open(it.Abs)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return false, err
+	}
+	zf, err := zw.CreateHeader(&zip.FileHeader{Name: it.Name, Method: zip.Deflate, Modified: st.ModTime()})
+	if err != nil {
+		return false, err
+	}
+	_, err = io.Copy(zf, f)
+	return err == nil, err
 }
 
 // runBackupToDisk writes a backup zip into .dayz-manager/backups/ and prunes
@@ -386,7 +342,7 @@ func (h *handlers) runBackupToDisk(keep int) (string, error) {
 		_ = os.Remove(tmp)
 		return "", err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := util.Rename(tmp, path); err != nil {
 		return "", err
 	}
 	// Prune: newest `keep` stay.
@@ -493,10 +449,20 @@ func (h *handlers) backupImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Build the inverse mapping from archive name → absolute path.
-	targets := map[string]string{}
-	for _, it := range h.backupItems() {
-		targets[it[1]] = it[0]
+	// Whose files these are: a backup of another map goes into that map's
+	// mission, and is refused when this server does not have it.
+	sc, err := h.archiveScope(zr.File)
+	if err != nil {
+		if key, extra, ok := scopeError(err); ok {
+			authError(w, http.StatusConflict, key, extra)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := h.removeStaleDzm(sc, zr.File); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
 	restored := []string{}
@@ -509,7 +475,7 @@ func (h *handlers) backupImport(w http.ResponseWriter, r *http.Request) {
 		if name == "manifest.json" {
 			continue
 		}
-		abs, ok := targets[name]
+		abs, ok := h.configTarget(sc, name)
 		if !ok {
 			skipped = append(skipped, name)
 			continue
@@ -520,6 +486,8 @@ func (h *handlers) backupImport(w http.ResponseWriter, r *http.Request) {
 		}
 		restored = append(restored, name)
 	}
+
+	h.filesReplaced()
 
 	// Reload config if manager.json was restored.
 	for _, n := range restored {
@@ -535,41 +503,25 @@ func (h *handlers) backupImport(w http.ResponseWriter, r *http.Request) {
 		"uploaded": fh.Filename,
 		"restored": restored,
 		"skipped":  skipped,
+		"mission":  sc.Mission,
 	})
 }
 
+// restoreOne writes one archive entry over the live file, of which a .bak is
+// kept. A file that is the same already is left alone.
 func restoreOne(zf *zip.File, abs string) error {
+	data, err := readZipEntry(zf, archiveMaxFile)
+	if err != nil {
+		return err
+	}
+	if cur, err := util.ReadFile(abs); err == nil && bytes.Equal(cur, data) {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return err
 	}
-	// keep a .bak of the current file (no-op if it doesn't exist)
 	_ = util.BackupBeforeWrite(abs)
-
-	rc, err := zf.Open()
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-
-	tmp := abs + ".tmp"
-	tf, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(tf, rc); err != nil {
-		tf.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := tf.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, abs); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeFileAtomic(abs, data)
 }
 
 // byteReaderAt adapts a []byte to io.ReaderAt for zip.NewReader without pulling

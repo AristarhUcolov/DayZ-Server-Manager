@@ -57,7 +57,7 @@ func TestWorkshopUpdateKeepsServerFolder(t *testing.T) {
 	if err := a.MutateConfig(func(c *config.Manager) error { c.Mods = []string{"@CF"}; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	name, err := h.wsInstall(content, "1559212036", false)
+	name, _, err := h.wsInstall(content, "1559212036", false)
 	if err != nil || name != "@CF" {
 		t.Fatalf("installed as %q (%v), want @CF", name, err)
 	}
@@ -79,7 +79,7 @@ func TestWorkshopUpdateKeepsServerFolder(t *testing.T) {
 	os.MkdirAll(filepath.Join(other, "addons"), 0o755)
 	os.WriteFile(filepath.Join(other, "meta.cpp"), []byte("publishedid = 1111111;\nname = \"Trader\";\n"), 0o644)
 	writeWorkshopItem(t, content, "2222222", "protocol = 1;\nname = \"Trader\";\n")
-	name, err = h.wsInstall(content, "2222222", false)
+	name, _, err = h.wsInstall(content, "2222222", false)
 	if err != nil || name != "@2222222" {
 		t.Fatalf("clash installed as %q (%v), want @2222222", name, err)
 	}
@@ -122,7 +122,7 @@ func TestWorkshopInstallFromSteamCMD(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	name, err := h.wsInstall(content, "1559212036", false)
+	name, _, err := h.wsInstall(content, "1559212036", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,14 +135,14 @@ func TestWorkshopInstallFromSteamCMD(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(a.ServerDir, "keys", "cf.bikey")); err != nil {
 		t.Fatal("key not merged:", err)
 	}
-	if _, err := h.wsInstall(content, "1559212036", true); err != nil {
+	if _, _, err := h.wsInstall(content, "1559212036", true); err != nil {
 		t.Fatal(err)
 	}
 	cfg := a.Cfg()
 	if len(cfg.Mods) != 1 || cfg.Mods[0] != name || len(cfg.ServerMods) != 0 {
 		t.Fatalf("mods %v server mods %v", cfg.Mods, cfg.ServerMods)
 	}
-	if _, err := h.wsInstall(content, "999", false); err == nil {
+	if _, _, err := h.wsInstall(content, "999", false); err == nil {
 		t.Fatal("a missing item installed")
 	}
 }

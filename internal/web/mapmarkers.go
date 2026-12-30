@@ -7,11 +7,12 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"dayzmanager/internal/util"
 )
 
 // Admin markers: notes pinned on the map — a clan's base, a trader, a spot a
@@ -39,22 +40,24 @@ const (
 
 func (h *handlers) markersFile() string { return filepath.Join(h.app.ManagerDir, "map-markers.json") }
 
-// loadMarkers reads every world's markers. A missing or broken file is an
-// empty set.
-func (h *handlers) loadMarkers() map[string][]mapMarker {
+// loadMarkers reads every world's markers; without the file there are none.
+func (h *handlers) loadMarkers() (map[string][]mapMarker, error) {
 	out := map[string][]mapMarker{}
-	if data, err := os.ReadFile(h.markersFile()); err == nil {
-		_ = json.Unmarshal(data, &out)
-	}
-	return out
+	err := util.LoadJSON(h.markersFile(), &out, h.app.Log.Printf)
+	return out, err
 }
 
 // mapMarkers returns the current world's markers.
 func (h *handlers) mapMarkers(w http.ResponseWriter, r *http.Request) {
 	key := h.currentMap().Key
 	h.markersMu.Lock()
-	list := h.loadMarkers()[key]
+	all, err := h.loadMarkers()
 	h.markersMu.Unlock()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	list := all[key]
 	if list == nil {
 		list = []mapMarker{}
 	}
@@ -104,7 +107,11 @@ func (h *handlers) mapMarkersEdit(w http.ResponseWriter, r *http.Request) {
 	key := h.currentMap().Key
 	h.markersMu.Lock()
 	defer h.markersMu.Unlock()
-	all := h.loadMarkers()
+	all, err := h.loadMarkers()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	list := all[key]
 	idx := -1
 	for i := range list {

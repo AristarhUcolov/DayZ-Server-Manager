@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strconv"
@@ -62,7 +63,21 @@ type handlers struct {
 	// markersMu serialises edits of map-markers.json (mapmarkers.go).
 	markersMu sync.Mutex
 	lock      joinLock // joining locked from the Players page (players_admin.go)
-	dashMods  struct { // dashboard mod counts, refreshed at most every 15 s
+	// The active config profile and what waits for a restart (profilestate.go).
+	prof struct {
+		edit      sync.Mutex // one change of staged at a time; taken before mu
+		mu        sync.Mutex
+		loaded    bool
+		state     profileState
+		staged    *stagedChange
+		stagedErr string // the last staged change could not be made
+	}
+	run        runState     // what the running server was started with (runinfo.go)
+	steam      steamCache   // the Workshop's last answer about the mods (modsteam.go)
+	missionMsg missionMsgs  // messages.xml for the players (announce.go)
+	objs       objectsCache // files with custom objects, parsed (objects.go)
+	adm        adminState   // the Admin panel (admin.go)
+	dashMods   struct {     // dashboard mod counts, refreshed at most every 15 s
 		mu         sync.Mutex
 		at         time.Time
 		val        map[string]interface{}
@@ -87,6 +102,12 @@ func (h *handlers) register(mux *http.ServeMux) {
 	h.registerLifecycle(mux)
 	// DayZ's whitelist.txt (whitelist.go).
 	h.registerWhitelist(mux)
+	// DayZ's priority.txt (priority.go).
+	h.registerPriority(mux)
+	// Custom objects on the map (objects.go).
+	h.registerObjects(mux)
+	// The Admin panel: the running game through the panel's mod (admin.go).
+	h.registerAdmin(mux)
 
 	// Server control.
 	mux.HandleFunc("/api/server/status", methods(h.serverStatus, http.MethodGet))
@@ -118,6 +139,8 @@ func (h *handlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/mods/sync-keys", methods(h.modsSyncKeys, http.MethodPost))
 	// Workshop "is the local copy stale vs Steam?" probe.
 	mux.HandleFunc("/api/mods/check-updates", methods(h.modsCheckUpdates, http.MethodPost))
+	mux.HandleFunc("/api/mods/auto", methods(h.modsAuto, http.MethodGet))
+	mux.HandleFunc("/api/mods/auto/check", methods(h.modsAutoCheck, http.MethodPost))
 	// Steam Workshop collection URL importer: fetches the public collection
 	// HTML and matches child IDs to @Mod folders via meta.cpp.
 	mux.HandleFunc("/api/mods/collection/resolve", methods(h.modsCollectionResolve, http.MethodPost))
@@ -193,6 +216,11 @@ func (h *handlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/config-profiles/apply", methods(h.cfgProfileApply, http.MethodPost))
 	mux.HandleFunc("/api/config-profiles/diff", methods(h.cfgProfileDiff, http.MethodGet))
 	mux.HandleFunc("/api/config-profiles/delete", methods(h.cfgProfileDelete, http.MethodPost))
+	mux.HandleFunc("/api/config-profiles/revert", methods(h.cfgProfileRevert, http.MethodPost))
+	mux.HandleFunc("/api/staged/cancel", methods(h.stagedCancel, http.MethodPost))
+	mux.HandleFunc("/api/pending-restart", methods(h.pendingGet, http.MethodGet))
+	mux.HandleFunc("/api/server/restart-countdown", methods(h.serverRestartCountdown, http.MethodPost))
+	mux.HandleFunc("/api/server/restart-order", methods(h.serverRestartOrder, http.MethodPost))
 
 	// Global config search — grep across the config/economy files.
 	mux.HandleFunc("/api/config/search", methods(h.configSearch, http.MethodGet))
@@ -228,6 +256,7 @@ func (h *handlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/globals/save", methods(h.globalsSave, http.MethodPost))
 	mux.HandleFunc("/api/messages", methods(h.messagesGet, http.MethodGet))
 	mux.HandleFunc("/api/messages/save", methods(h.messagesSave, http.MethodPost))
+	mux.HandleFunc("/api/messages/vars", methods(h.messagesVars, http.MethodGet))
 	mux.HandleFunc("/api/world-backups", methods(h.worldBackups, http.MethodGet))
 	mux.HandleFunc("/api/world-backups/run", methods(h.worldBackupRun, http.MethodPost))
 	mux.HandleFunc("/api/world-backups/act", methods(h.worldBackupAct, http.MethodPost))
@@ -258,6 +287,7 @@ func (h *handlers) register(mux *http.ServeMux) {
 	h.registerDiscord(mux)
 	mux.HandleFunc("/api/players", methods(h.playersList, http.MethodGet))
 	mux.HandleFunc("/api/players/note", methods(h.playerNote, http.MethodPost))
+	mux.HandleFunc("/api/players/reports", methods(h.playerReports, http.MethodGet, http.MethodPost))
 	mux.HandleFunc("/api/players/profile", methods(h.playerProfile, http.MethodGet))
 	// Bans: /api/bans/add and /api/bans/remove (bans.go).
 	mux.HandleFunc("/api/watchlist/activity", methods(h.watchlistActivity, http.MethodGet))
@@ -295,7 +325,15 @@ func (h *handlers) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/cleanup/scan", methods(h.cleanupScan, http.MethodGet))
 	mux.HandleFunc("/api/cleanup", methods(h.cleanupRun, http.MethodPost))
 	mux.HandleFunc("/api/backups/diff", methods(h.backupsDiff, http.MethodGet))
+	mux.HandleFunc("/api/seasons", methods(h.seasons, http.MethodGet, http.MethodPost))
+	mux.HandleFunc("/api/seasons/now", methods(h.seasonNow, http.MethodGet))
+	mux.HandleFunc("/api/newdayz", methods(h.newDayz, http.MethodGet))
+	mux.HandleFunc("/api/newdayz/list", methods(h.newDayzList, http.MethodPost))
+	mux.HandleFunc("/api/newdayz/abroad", methods(h.newDayzAbroad, http.MethodPost))
+	mux.HandleFunc("/api/newdayz/add", methods(h.newDayzAdd, http.MethodPost))
 	mux.HandleFunc("/api/wipe/list", methods(h.wipeList, http.MethodGet))
+	mux.HandleFunc("/api/wipe/times", methods(h.wipeWhen, http.MethodPost))
+	mux.HandleFunc("/api/wipe/delete", methods(h.wipeDelete, http.MethodPost))
 	mux.HandleFunc("/api/wipe/restore", methods(h.wipeRestore, http.MethodPost))
 	// v0.20.0: player fresh-spawn loadout (DayZ spawn-gear presets).
 	mux.HandleFunc("/api/spawngear", methods(h.spawnGearList, http.MethodGet))
@@ -421,10 +459,15 @@ func (h *handlers) config(w http.ResponseWriter, r *http.Request) {
 	// over a copy so any field the client omits keeps its existing value. This
 	// makes partial / auto-saves safe — a stale or partial body can no longer
 	// wipe unrelated fields (which is what used to reset scheduled announcements).
-	// MutateConfig does the read-modify-write under configMu so the replace can't
+	// MutateConfig does the read-modify-write under one lock, so the replace can't
 	// tear against a concurrent save/reload.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err := h.app.MutateConfig(func(c *config.Manager) error {
-		if err := json.NewDecoder(r.Body).Decode(c); err != nil {
+		if err := decodeOver(body, c); err != nil {
 			return err
 		}
 		// Opening the panel to the internet without a login hands the server
@@ -502,9 +545,56 @@ func withAccessChange(cfg interface{}, change AccessChange) interface{} {
 	return m
 }
 
+// decodeOver decodes a JSON object over v: fields the body leaves out keep
+// their value, a list or a map in it replaces the old one whole. (Decoding
+// into the old list reuses its elements: the first row deleted, the second
+// one got the weekdays of the first — a field the JSON does not name stays.)
+func decodeOver(body []byte, v interface{}) error {
+	var given map[string]json.RawMessage
+	if err := json.Unmarshal(body, &given); err != nil {
+		return err
+	}
+	rv := reflect.ValueOf(v).Elem()
+	for i := 0; i < rv.NumField(); i++ {
+		if k := rv.Field(i).Kind(); k != reflect.Slice && k != reflect.Map {
+			continue
+		}
+		name, _, _ := strings.Cut(rv.Type().Field(i).Tag.Get("json"), ",")
+		if _, ok := given[name]; ok && name != "" {
+			rv.Field(i).Set(reflect.Zero(rv.Field(i).Type()))
+		}
+	}
+	return json.Unmarshal(body, v)
+}
+
 // normalizeConfig validates and tidies fields a POST may set, so a bad value
 // is rejected with a clear message instead of silently breaking a feature.
 func normalizeConfig(c *config.Manager) error {
+	// Weekdays belong to a time of the list: those of a removed time go.
+	for at, days := range c.ScheduledRestartDays {
+		if len(days) == 0 || !contains(c.ScheduledRestarts, at) {
+			delete(c.ScheduledRestartDays, at)
+		}
+	}
+	if err := checkWipeSchedule(c.ScheduledWipes); err != nil {
+		return err
+	}
+	if err := checkSeasons(c.Seasons); err != nil {
+		return err
+	}
+	for _, a := range c.JoinAnnouncements {
+		if a.DelayMinutes < 0 || a.DelayMinutes > 1440 {
+			return fmt.Errorf("a message after joining: 0 to 1440 minutes")
+		}
+	}
+	switch c.MessagesBy {
+	case "", "game", "panel":
+	default:
+		return fmt.Errorf("unknown messagesBy %q", c.MessagesBy)
+	}
+	if c.WipeKeep < 0 || c.WipeKeep > 1000 {
+		return fmt.Errorf("wiped worlds to keep: 0 (all) to 1000")
+	}
 	switch c.ModSource {
 	case "", config.ModSourceClient, config.ModSourceFolder, config.ModSourceServer, config.ModSourceSteamCMD:
 	default:
@@ -730,9 +820,13 @@ func (h *handlers) finishFirstRun(w http.ResponseWriter, r *http.Request) {
 // serverState is the shared server-status payload (status poll + dashboard).
 // nextRestart comes from the supervisor itself — the exact moment it will
 // restart, or the one a running countdown is heading to — and serverTime lets
-// the browser correct for its own clock/timezone, so the panel countdown can
-// never disagree with what players were told in-game.
+// the browser correct for its own clock, so the panel countdown can never
+// disagree with what players were told in-game. serverZone (minutes east of
+// UTC) is for what goes by the wall clock here: schedules and the game's
+// "SystemTime".
 func (h *handlers) serverState() map[string]interface{} {
+	now := time.Now()
+	_, zone := now.Zone()
 	out := map[string]interface{}{
 		"running":   h.app.ServerIsRunning(),
 		"stopping":  h.app.Server.IsStopping(),
@@ -745,7 +839,8 @@ func (h *handlers) serverState() map[string]interface{} {
 		// repeated fast exits; without surfacing it the server just looks
 		// mysteriously "down despite auto-restart". UI shows a resume banner.
 		"loopPaused": h.app.Server.LoopPaused(),
-		"serverTime": time.Now().UnixMilli(),
+		"serverTime": now.UnixMilli(),
+		"serverZone": zone / 60,
 	}
 	// Steam server-browser query: listed / still loading, and a player count
 	// that works without RCon.
@@ -761,7 +856,23 @@ func (h *handlers) serverState() map[string]interface{} {
 			"active":       plan.Active,
 			"waitingEmpty": plan.WaitingEmpty,
 			"kicking":      plan.Kicking,
+			"postponed":    plan.Postponed,
+			"wipe":         plan.Wipe,
 		}
+	}
+	if next, ok := h.app.Server.NextWipe(); ok {
+		out["nextWipe"] = wipeMoment(next)
+	}
+	// The active config profile, what waits for the server to go down, and how
+	// many saved changes the running server has not read yet.
+	h.profileStatus(out)
+	if n := h.pendingRestart().count(); n > 0 {
+		out["pending"] = n
+	}
+	out["locked"] = h.app.Cfg().LockWhileRunning && h.app.ServerIsRunning()
+	// Messages from the players that no admin has dealt with yet.
+	if n := h.playersDB().OpenReports(); n > 0 {
+		out["reports"] = n
 	}
 	return out
 }
@@ -777,6 +888,10 @@ func (h *handlers) serverStart(w http.ResponseWriter, r *http.Request) {
 		authError(w, http.StatusConflict, "srvupd.busyStart", nil)
 		return
 	}
+	// The admin is at the wheel: the pause after repeated crashes ends here.
+	// It used to stay on until its banner's Resume was pressed, and the
+	// schedule, the mod checks and the watchdog stayed off without a word.
+	h.app.Server.ClearLoopPause()
 	// Take WriteMu while starting so we can't launch DayZServer mid-write.
 	// Holding it only across the exec.Start call keeps the window tiny.
 	h.app.WriteMu.Lock()
@@ -811,6 +926,7 @@ func (h *handlers) serverClearCrashLoop(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *handlers) serverRestart(w http.ResponseWriter, r *http.Request) {
+	h.app.Server.ClearLoopPause() // as in serverStart
 	if err := h.app.Server.Restart(); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -840,7 +956,7 @@ func (h *handlers) serverCfg(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -926,12 +1042,13 @@ func (h *handlers) serverCfg(w http.ResponseWriter, r *http.Request) {
 var quotedCfgKeys = map[string]bool{
 	"password": true, "passwordAdmin": true, "hostname": true,
 	"serverName": true, "description": true, "motd": true,
-	"shardId": true, "template": true, "instanceId": true,
-	"steamQueryPort": false,
+	"shardId": true, "template": true,
 }
 
+// serverCfgMission picks the mission the server loads: now, or — while it runs
+// — at its next restart.
 func (h *handlers) serverCfgMission(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -939,25 +1056,16 @@ func (h *handlers) serverCfgMission(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Template string `json:"template"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Template == "" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Template) == "" {
 		http.Error(w, "template required", http.StatusBadRequest)
 		return
 	}
-	cfgPath := filepath.Join(h.app.ServerDir, h.app.Cfg().ServerCfg)
-	cfg, err := config.LoadServerCfg(cfgPath)
+	staged, err := h.switchMission(strings.TrimSpace(req.Template))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	if !cfg.SetMissionTemplate(req.Template) {
-		http.Error(w, "no class Missions block found in server.cfg", http.StatusUnprocessableEntity)
-		return
-	}
-	if err := cfg.Save(cfgPath); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, map[string]string{"template": req.Template})
+	writeJSON(w, map[string]interface{}{"template": req.Template, "staged": staged})
 }
 
 // ---------------------------------------------------------------------------
@@ -987,7 +1095,7 @@ func (h *handlers) missionsList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) missionsDuplicate(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1020,17 +1128,31 @@ func (h *handlers) missionsDuplicate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "target mission already exists", http.StatusConflict)
 		return
 	}
-	if err := copyDirTree(srcDir, dstDir); err != nil {
+	// The world (storage_*) of the running mission is being written right now:
+	// a copy of it would be broken. The new mission starts with a fresh one.
+	var skip func(rel string) bool
+	fresh := strings.EqualFold(h.runningMission(), src)
+	if fresh {
+		skip = func(rel string) bool {
+			return strings.HasPrefix(strings.ToLower(filepath.ToSlash(rel)), "storage_")
+		}
+	}
+	if err := copyDirTreeSkip(srcDir, dstDir, skip); err != nil {
+		_ = os.RemoveAll(dstDir) // no half mission in the list
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]string{"status": "duplicated", "target": dst})
+	h.seasonsFrom(h.seasonsPath(), src, dst)
+	writeJSON(w, map[string]interface{}{"status": "duplicated", "target": dst, "freshWorld": fresh})
 }
 
 // copyDirTree recursively copies src into dst, creating dst and any
 // intermediate dirs. Existing files are overwritten. Used for mission
 // duplication — the caller has already verified dst doesn't exist.
-func copyDirTree(src, dst string) error {
+func copyDirTree(src, dst string) error { return copyDirTreeSkip(src, dst, nil) }
+
+// copyDirTreeSkip leaves out the paths (relative to src) skip says.
+func copyDirTreeSkip(src, dst string, skip func(rel string) bool) error {
 	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -1039,6 +1161,12 @@ func copyDirTree(src, dst string) error {
 		if err != nil {
 			return err
 		}
+		if skip != nil && skip(rel) {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		target := filepath.Join(dst, rel)
 		if info.IsDir() {
 			return os.MkdirAll(target, info.Mode().Perm())
@@ -1046,7 +1174,7 @@ func copyDirTree(src, dst string) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		in, err := os.Open(path)
+		in, err := util.Open(path)
 		if err != nil {
 			return err
 		}
@@ -1071,21 +1199,46 @@ func (h *handlers) modsList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	loaded := h.loadedMods()
+	inUse, waiting := []string{}, []string{}
+	for _, m := range list {
+		if loaded[strings.ToLower(m.Name)] {
+			inUse = append(inUse, m.Name)
+		}
+	}
+	if ch := h.stagedChange(); ch != nil && len(ch.Mods) > 0 {
+		waiting = ch.Mods
+	}
 	writeJSON(w, map[string]interface{}{
-		"mods":        list,
-		"activeMods":  h.app.Cfg().Mods,
-		"serverMods":  h.app.Cfg().ServerMods,
+		"mods":       list,
+		"activeMods": h.app.Cfg().Mods,
+		"serverMods": h.app.Cfg().ServerMods,
+		// What the running server has loaded (its files are in use), and the
+		// mods whose new version waits for its restart.
+		"loaded":  inUse,
+		"waiting": waiting,
+		// The Workshop's last answer, and the automatic check.
+		"steam":       h.steamStatus(list),
+		"auto":        h.app.Server.ModCheckStatus(),
 		"vanillaPath": cfg.VanillaDayZPath,
 		"modSource":   cfg.EffectiveModSource(),
 		"sourceDir":   cfg.ModSourceDir(),
-		// Mods the panel creates and connects itself (the vehicle fuel
-		// tweaks): shown, never to be toggled or uninstalled by hand.
-		"managed": []string{app.TweaksMod},
+		// Mods the panel creates and connects itself: shown, never to be
+		// toggled or uninstalled by hand. And the pages it works for.
+		"managed":    []string{app.TweaksMod},
+		"managedFor": app.TweaksUses(&cfg),
 	})
 }
 
 func (h *handlers) modsInstall(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	h.modCopy(w, r, "installed", mods.Install)
+}
+
+// modCopy installs or updates one mod from the mod source. A mod the running
+// server has loaded cannot be replaced under it: its new version goes in at
+// the next restart.
+func (h *handlers) modCopy(w http.ResponseWriter, r *http.Request, status string, do func(serverDir, srcDir, name string) error) {
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1100,16 +1253,29 @@ func (h *handlers) modsInstall(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, mods.ErrNoSource.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := mods.Install(h.app.ServerDir, src, name); err != nil {
+	if h.modLoaded(name) {
+		if _, err := mods.SourcePath(src, name); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := h.stageMods(name); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]interface{}{"status": "staged", "mod": name})
+		return
+	}
+	if err := do(h.app.ServerDir, src, name); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]interface{}{"status": "installed", "mod": name, "missions": h.autoInstallModMissions([]string{name}),
-		"vehicles": h.syncModVehicles([]string{name})})
+	h.unstageMods(name)
+	missions, vehicles := h.modsCopied([]string{name})
+	writeJSON(w, map[string]interface{}{"status": status, "mod": name, "missions": missions, "vehicles": vehicles})
 }
 
 func (h *handlers) modsUninstall(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1130,6 +1296,10 @@ func (h *handlers) modsUninstall(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if h.modLoaded(name) {
+		authError(w, http.StatusConflict, "mods.err.loaded", map[string]interface{}{"mod": name, "message": "the running server has this mod loaded"})
+		return
+	}
 	// Its Workshop id, read before the folder goes.
 	pubID := mods.PublishedIDOf(filepath.Join(h.app.ServerDir, name))
 	// The download cannot go while SteamCMD works: refuse before anything is
@@ -1143,6 +1313,7 @@ func (h *handlers) modsUninstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.wsForgetMod(name)
+	h.unstageMods(name)
 	removedDownload := false
 	downloadErr := ""
 	if req.Download && pubID != "" {
@@ -1167,31 +1338,11 @@ func (h *handlers) modsUninstall(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) modsUpdate(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
-	if !ok {
-		return
-	}
-	defer unlock()
-	name, err := h.modName(r)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	src := h.app.Cfg().ModSourceDir()
-	if src == "" {
-		http.Error(w, mods.ErrNoSource.Error(), http.StatusBadRequest)
-		return
-	}
-	if err := mods.Update(h.app.ServerDir, src, name); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, map[string]interface{}{"status": "updated", "mod": name, "missions": h.autoInstallModMissions([]string{name}),
-		"vehicles": h.syncModVehicles([]string{name})})
+	h.modCopy(w, r, "updated", mods.Update)
 }
 
 func (h *handlers) modsUpdateAll(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1201,17 +1352,23 @@ func (h *handlers) modsUpdateAll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, mods.ErrNoSource.Error(), http.StatusBadRequest)
 		return
 	}
-	updated, err := mods.UpdateAll(h.app.ServerDir, src)
-	if err != nil {
+	updated, later, err := mods.UpdateAll(h.app.ServerDir, src, h.modLoaded)
+	if err != nil && len(updated)+len(later) == 0 {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]interface{}{"updated": updated, "count": len(updated), "missions": h.autoInstallModMissions(updated),
-		"vehicles": h.syncModVehicles(updated)})
+	h.unstageMods(updated...)
+	if serr := h.stageMods(later...); serr != nil {
+		http.Error(w, serr.Error(), http.StatusInternalServerError)
+		return
+	}
+	missions, vehicles := h.modsCopied(updated)
+	writeJSON(w, map[string]interface{}{"updated": updated, "count": len(updated), "failed": errText(err),
+		"later": later, "missions": missions, "vehicles": vehicles})
 }
 
 func (h *handlers) modsSyncKeys(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1224,11 +1381,9 @@ func (h *handlers) modsSyncKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) modsEnable(w http.ResponseWriter, r *http.Request) {
-	// Toggling a mod rewrites the launch args, which only take effect on the
-	// next start — doing it while the server runs just desyncs the panel from
-	// the live process. Require the server stopped, like every other config
-	// write. The UI also disables the toggles, but this is authoritative.
-	unlock, ok := h.acquireWrite(w)
+	// Toggling a mod changes the launch arguments of the next start; what the
+	// running server has loaded stays known from server-run.json (runinfo.go).
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1297,9 +1452,8 @@ func (h *handlers) modsEnable(w http.ResponseWriter, r *http.Request) {
 // here. Unknown names are refused — otherwise a rename race could silently
 // reintroduce a uninstalled mod into the launch args.
 func (h *handlers) modsOrder(w http.ResponseWriter, r *http.Request) {
-	// Load order only takes effect on the next start, like toggling a mod —
-	// require the server stopped so it can't desync from the live process.
-	unlock, ok := h.acquireWrite(w)
+	// Load order takes effect at the next start, like toggling a mod.
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1438,7 +1592,7 @@ func (h *handlers) typesItem(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, t)
 	case http.MethodPut, http.MethodPost:
-		unlock, ok := h.acquireWrite(w)
+		unlock, ok := h.acquireEdit(w)
 		if !ok {
 			return
 		}
@@ -1458,7 +1612,7 @@ func (h *handlers) typesItem(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, map[string]string{"status": "saved", "name": t.Name})
 	case http.MethodDelete:
-		unlock, ok := h.acquireWrite(w)
+		unlock, ok := h.acquireEdit(w)
 		if !ok {
 			return
 		}
@@ -1481,7 +1635,7 @@ func (h *handlers) typesPresets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) typesApplyPreset(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1617,7 +1771,7 @@ func (h *handlers) modedList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) modedCreate(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1666,7 +1820,7 @@ func (h *handlers) modedCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) modedDelete(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1695,14 +1849,14 @@ func (h *handlers) modedDelete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		trashed = filepath.Join(dir, time.Now().Format("20060102-150405")+"-"+clean)
-		if err := os.Rename(fp, trashed); err != nil {
+		if err := util.Rename(fp, trashed); err != nil {
 			// Another volume: copy, then remove.
-			data, rerr := os.ReadFile(fp)
+			data, rerr := util.ReadFile(fp)
 			if rerr == nil {
 				rerr = os.WriteFile(trashed, data, 0o644)
 			}
 			if rerr == nil {
-				rerr = os.Remove(fp)
+				rerr = util.Remove(fp)
 			}
 			if rerr != nil {
 				http.Error(w, rerr.Error(), http.StatusInternalServerError)
@@ -1718,7 +1872,7 @@ func (h *handlers) modedDelete(w http.ResponseWriter, r *http.Request) {
 // modedRegister lists an existing moded_types file in cfgeconomycore.xml —
 // DayZ ignores a types file nobody registered.
 func (h *handlers) modedRegister(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1893,7 +2047,7 @@ func (h *handlers) filesRead(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("file too large (%d bytes) — panel editor limit is %d", st.Size(), maxEditableBytes), http.StatusRequestEntityTooLarge)
 		return
 	}
-	f, err := os.Open(full)
+	f, err := util.Open(full)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
@@ -1908,7 +2062,7 @@ func (h *handlers) filesRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) filesWrite(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -1936,13 +2090,14 @@ func (h *handlers) filesWrite(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "that path is a folder", http.StatusBadRequest)
 		return
 	}
-	_ = util.BackupBeforeWrite(full)
-	tmp := full + ".tmp"
-	if err := os.WriteFile(tmp, []byte(req.Content), 0o644); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// The running server keeps its world files open and writes them again
+	// when it stops.
+	if h.app.ServerIsRunning() && h.inWorldStorage(full) {
+		authError(w, http.StatusConflict, "guard.serverRunning", nil)
 		return
 	}
-	if err := os.Rename(tmp, full); err != nil {
+	_ = util.BackupBeforeWrite(full)
+	if err := util.WriteFile(full, []byte(req.Content), 0o644); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -1987,7 +2142,7 @@ func (h *handlers) logsRead(w http.ResponseWriter, r *http.Request) {
 			want = n
 		}
 	}
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		// Not written yet: the viewer says it waits for the file.
 		writeJSON(w, map[string]interface{}{"path": path, "content": "", "size": 0, "end": 0, "truncated": false, "missing": true})
@@ -2051,7 +2206,7 @@ func (h *handlers) logsDownload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the log file does not exist yet", http.StatusNotFound)
 		return
 	}
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		http.Error(w, "the log file does not exist yet", http.StatusNotFound)
 		return
@@ -2321,6 +2476,16 @@ func (h *handlers) rconSay(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "message required", http.StatusBadRequest)
 		return
 	}
+	to := ""
+	if req.PlayerID != nil {
+		to = h.app.RCon.PlayerName(*req.PlayerID)
+	}
+	text, missing := h.fillVars(req.Message, to)
+	if len(missing) > 0 {
+		authError(w, http.StatusBadRequest, "msgs.vars.none", map[string]interface{}{"var": "{" + strings.Join(missing, "}, {") + "}"})
+		return
+	}
+	req.Message = text
 	var err error
 	if req.PlayerID != nil {
 		err = h.app.RCon.SayTo(*req.PlayerID, req.Message)
@@ -2468,7 +2633,7 @@ func (h *handlers) eventsItem(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, e)
 	case http.MethodPut, http.MethodPost:
-		if !h.requireStopped(w) {
+		if !h.requireEdit(w) {
 			return
 		}
 		var e dztypes.Event
@@ -2516,7 +2681,7 @@ func (h *handlers) eventsItem(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, map[string]string{"status": "saved", "name": e.Name})
 	case http.MethodDelete:
-		if !h.requireStopped(w) {
+		if !h.requireEdit(w) {
 			return
 		}
 		n, err := dztypes.DeleteEventBlock(path, name)
@@ -2593,6 +2758,12 @@ func (h *handlers) validatorOptions() validator.Options {
 		ServerMods:  cfg.ServerMods,
 		ServerPort:  cfg.ServerPort,
 		RConPort:    rconPort,
+		Classes: func() func(string) bool {
+			if data, err := h.catalogData(); err == nil {
+				return data.Known
+			}
+			return nil
+		},
 	}
 	// Only a real size: the 15360 default guess would make the bounds check
 	// (and its auto-fix) drop valid positions on a larger unknown map. Left 0,
@@ -2634,7 +2805,7 @@ func (h *handlers) validate(w http.ResponseWriter, r *http.Request) {
 // cfglimitsdefinition.xml) and returns what it changed. Requires the server
 // stopped — it edits a mission file.
 func (h *handlers) validateFix(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -2734,10 +2905,7 @@ func (h *handlers) modLootDir(name string) (string, error) {
 	}
 	// !Workshop entries are usually NTFS junctions; resolve before walking
 	// so filepath.Walk descends into the real folder.
-	if r, err := filepath.EvalSymlinks(dir); err == nil && r != "" {
-		dir = r
-	}
-	return dir, nil
+	return mods.RealDir(dir), nil
 }
 
 // modLootTarget is the moded_types file name for an install: the admin's
@@ -2807,7 +2975,7 @@ func (h *handlers) modsScanTypes(w http.ResponseWriter, r *http.Request) {
 			hits = append(hits, e)
 			return nil
 		}
-		data, err := os.ReadFile(p)
+		data, err := util.ReadFile(p)
 		if err != nil {
 			return nil
 		}
@@ -2850,7 +3018,7 @@ func (h *handlers) modsScanTypes(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			for _, mf := range modedFiles {
-				if b, err := os.ReadFile(filepath.Join(modedDir, mf)); err == nil && bytes.Equal(bytes.TrimSpace(b), bytes.TrimSpace(hits[i].xml)) {
+				if b, err := util.ReadFile(filepath.Join(modedDir, mf)); err == nil && bytes.Equal(bytes.TrimSpace(b), bytes.TrimSpace(hits[i].xml)) {
 					hits[i].Installed = mf
 					break
 				}
@@ -2876,7 +3044,7 @@ func (h *handlers) modsScanTypes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) modsInstallTypes(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -2909,7 +3077,7 @@ func (h *handlers) modsInstallTypes(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the file is too large to be a loot table", http.StatusBadRequest)
 		return
 	}
-	data, err := os.ReadFile(src)
+	data, err := util.ReadFile(src)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -3058,10 +3226,11 @@ func (h *handlers) importMission(src, name string) (bool, error) {
 		_ = os.RemoveAll(tmp)
 		return false, err
 	}
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := util.Rename(tmp, dst); err != nil {
 		_ = os.RemoveAll(tmp)
 		return false, err
 	}
+	h.seasonsFrom(filepath.Join(src, ".dayz-manager", "seasons.json"), name, name)
 	return true, nil
 }
 
@@ -3105,7 +3274,7 @@ func (h *handlers) importApply(w http.ResponseWriter, r *http.Request) {
 					failed = append(failed, fmt.Sprintf("%s: %v", e.Name(), err))
 					continue
 				}
-				if err := os.Rename(tmp, dst); err != nil {
+				if err := util.Rename(tmp, dst); err != nil {
 					_ = os.RemoveAll(tmp)
 					failed = append(failed, fmt.Sprintf("%s: %v", e.Name(), err))
 					continue
@@ -3118,7 +3287,7 @@ func (h *handlers) importApply(w http.ResponseWriter, r *http.Request) {
 	if req.CopyCfg {
 		srcCfg := filepath.Join(src, "serverDZ.cfg")
 		if _, err := os.Stat(srcCfg); err == nil {
-			data, err := os.ReadFile(srcCfg)
+			data, err := util.ReadFile(srcCfg)
 			if err == nil {
 				dstCfg := filepath.Join(h.app.ServerDir, h.app.Cfg().ServerCfg)
 				_ = util.BackupBeforeWrite(dstCfg)
@@ -3211,7 +3380,7 @@ func (h *handlers) backupsList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) backupsRestore(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -3241,7 +3410,7 @@ func (h *handlers) backupsRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bakPath := filepath.Join(filepath.Dir(full), req.Backup)
-	data, err := os.ReadFile(bakPath)
+	data, err := util.ReadFile(bakPath)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
@@ -3251,6 +3420,7 @@ func (h *handlers) backupsRestore(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	h.filesReplaced()
 	writeJSON(w, map[string]string{"status": "restored"})
 }
 
@@ -3351,7 +3521,7 @@ func (h *handlers) profilesRead(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	body, err := os.ReadFile(full)
+	body, err := util.ReadFile(full)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
@@ -3381,12 +3551,7 @@ func (h *handlers) profilesWrite(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	tmp := full + ".tmp"
-	if err := os.WriteFile(tmp, []byte(req.Content), 0o644); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := os.Rename(tmp, full); err != nil {
+	if err := util.WriteFile(full, []byte(req.Content), 0o644); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -3477,15 +3642,7 @@ func writeJSON(w http.ResponseWriter, v interface{}) {
 // disk mid-write can never leave a half-written config that DayZ then refuses
 // to load. Callers BackupBeforeWrite separately when they want an undo point.
 func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return util.WriteFile(path, data, 0o644)
 }
 
 func sizeOrZero(info os.FileInfo) int64 {

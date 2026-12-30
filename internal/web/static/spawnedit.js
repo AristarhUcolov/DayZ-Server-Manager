@@ -90,85 +90,6 @@ function seBestRef(s, cls) {
   return pool.slice().sort((a, b) => a.c.length - b.c.length || a.c.localeCompare(b.c))[0];
 }
 
-// ---------------------------------------------------------------- drawing
-
-// seVehArt draws a vehicle from above, front up: a car (two or four doors),
-// a truck (three axles, a load bed) or a boat. The parts named in on (a Set)
-// are drawn fitted, the others as faint outlines. Original line art.
-function seVehArt(det, on) {
-  const slots = (det.attach || []).map(s => s.slot);
-  const has = (re) => slots.some(s => re.test(s));
-  const p = (id, svg) => `<g class="li-part li-${id}${on.has(id) ? ' on' : ''}">${svg}</g>`;
-  // A part lit by any of several slots (a bike's wheel may be named left or right).
-  const pa = (ids, svg) => `<g class="li-part li-${ids[0]}${ids.some(i => on.has(i)) ? ' on' : ''}">${svg}</g>`;
-  if (/moto|bike/i.test(det.c)) {
-    return `<svg viewBox="0 0 160 420" class="li-svg se-veh-svg" aria-hidden="true">
-  <path class="li-body" d="M64 92 Q80 78 96 92 L102 250 Q80 266 58 250 Z"/>
-  <path class="li-stroke" d="M38 96 Q80 84 122 96"/>
-  <rect class="li-body" x="66" y="252" width="28" height="70" rx="12"/>
-  ${pa(['wheel_l1', 'wheel_r1'], '<rect x="68" y="22" width="24" height="70" rx="11"/>')}
-  ${pa(['wheel_l2', 'wheel_r2'], '<rect x="68" y="324" width="24" height="76" rx="11"/>')}
-  ${pa(['light1', 'light2'], '<ellipse cx="80" cy="96" rx="12" ry="7"/>')}
-  ${p('battery', '<rect x="100" y="170" width="16" height="22" rx="2"/>')}
-  ${p('plug', '<rect x="46" y="176" width="10" height="16" rx="2"/>')}
-  ${p('spare1', '<circle cx="80" cy="196" r="12"/>')}
-</svg>`;
-  }
-  if (/boat/i.test(det.c) || (!has(/wheel/i) && has(/plug/i))) {
-    return `<svg viewBox="0 0 220 420" class="li-svg se-veh-svg" aria-hidden="true">
-  <path class="li-body" d="M110 16 Q172 80 178 200 L174 372 Q172 402 110 406 Q48 402 46 372 L42 200 Q48 80 110 16 Z"/>
-  <path class="li-stroke" d="M110 40 L110 330 M70 150 H150 M64 250 H156"/>
-  ${p('plug', '<rect x="88" y="376" width="44" height="30" rx="5"/>')}
-</svg>`;
-  }
-  if (has(/wheel_\d_3/i) || /truck/i.test(det.c)) {
-    return `<svg viewBox="0 0 260 470" class="li-svg se-veh-svg" aria-hidden="true">
-  <path class="li-body" d="M84 24 Q130 10 176 24 L190 66 L190 150 L70 150 L70 66 Z"/>
-  <rect class="li-body" x="62" y="158" width="136" height="296" rx="6"/>
-  <path class="li-stroke" d="M78 74 Q130 62 182 74"/>
-  ${p('hood', '<path d="M86 28 Q130 14 174 28 L186 62 L74 62 Z"/>')}
-  ${p('cargo', '<rect x="74" y="170" width="112" height="272" rx="4"/>')}
-  ${p('light1', '<ellipse cx="96" cy="26" rx="12" ry="6"/>')}
-  ${p('light2', '<ellipse cx="164" cy="26" rx="12" ry="6"/>')}
-  ${p('battery', '<rect x="112" y="96" width="36" height="18" rx="2"/>')}
-  ${p('door_l1', '<rect x="58" y="76" width="12" height="66" rx="3"/>')}
-  ${p('door_r1', '<rect x="190" y="76" width="12" height="66" rx="3"/>')}
-  ${p('wheel_l1', '<rect x="38" y="84" width="22" height="54" rx="7"/>')}
-  ${p('wheel_r1', '<rect x="200" y="84" width="22" height="54" rx="7"/>')}
-  ${p('wheel_l2', '<rect x="38" y="300" width="22" height="54" rx="7"/>')}
-  ${p('wheel_r2', '<rect x="200" y="300" width="22" height="54" rx="7"/>')}
-  ${p('wheel_l3', '<rect x="38" y="366" width="22" height="54" rx="7"/>')}
-  ${p('wheel_r3', '<rect x="200" y="366" width="22" height="54" rx="7"/>')}
-  ${p('spare1', '<circle cx="104" cy="204" r="18"/>')}
-  ${p('spare2', '<circle cx="156" cy="204" r="18"/>')}
-</svg>`;
-  }
-  const four = has(/door_\d_2|cargo\ddoors?/i);
-  const doors = four
-    ? p('door_l1', '<rect x="60" y="146" width="12" height="66" rx="3"/>') + p('door_l2', '<rect x="60" y="218" width="12" height="66" rx="3"/>') +
-      p('door_r1', '<rect x="188" y="146" width="12" height="66" rx="3"/>') + p('door_r2', '<rect x="188" y="218" width="12" height="66" rx="3"/>')
-    : p('door_l1', '<rect x="60" y="146" width="12" height="112" rx="3"/>') + p('door_r1', '<rect x="188" y="146" width="12" height="112" rx="3"/>');
-  return `<svg viewBox="0 0 260 420" class="li-svg se-veh-svg" aria-hidden="true">
-  <path class="li-body" d="M86 38 Q130 16 174 38 L194 120 L194 350 Q194 398 130 404 Q66 398 66 350 L66 120 Z"/>
-  <path class="li-stroke" d="M78 132 Q130 116 182 132 M80 296 Q130 310 180 296"/>
-  <rect class="li-stroke" x="84" y="144" width="92" height="142" rx="12"/>
-  ${p('hood', '<path d="M88 44 Q130 26 172 44 L186 118 L74 118 Z"/>')}
-  ${p('trunk', '<path d="M76 316 L184 316 L186 350 Q184 388 130 394 Q76 388 74 350 Z"/>')}
-  ${p('radiator', '<rect x="106" y="22" width="48" height="8" rx="3"/>')}
-  ${p('light1', '<ellipse cx="98" cy="42" rx="13" ry="6"/>')}
-  ${p('light2', '<ellipse cx="162" cy="42" rx="13" ry="6"/>')}
-  ${p('battery', '<rect x="84" y="62" width="24" height="16" rx="2"/>')}
-  ${p('plug', '<rect x="152" y="62" width="10" height="18" rx="2"/>')}
-  ${p('belt', '<circle cx="130" cy="92" r="10"/>')}
-  ${doors}
-  ${p('wheel_l1', '<rect x="42" y="76" width="22" height="56" rx="7"/>')}
-  ${p('wheel_r1', '<rect x="196" y="76" width="22" height="56" rx="7"/>')}
-  ${p('wheel_l2', '<rect x="42" y="284" width="22" height="56" rx="7"/>')}
-  ${p('wheel_r2', '<rect x="196" y="284" width="22" height="56" rx="7"/>')}
-  ${p('spare1', '<circle cx="130" cy="354" r="18"/>')}
-</svg>`;
-}
-
 // sePlace sorts tiles onto the sides of the drawing. A vehicle's tiles stay
 // where the part is (left wheels on the left); an item's are balanced.
 function sePlace(slots, veh) {
@@ -273,7 +194,7 @@ function seGroupCard(g, ctx) {
     slotBadge.textContent = fmtPct(chanceOf(g.chance));
     el.append(
       h('div', { class: 'attach-head' }, [
-        h('span', { class: 'attach-gear', text: '⚙' }), h('span', { class: 'attach-slot-name', i18n: 'attach.preset' }),
+        h('span', { class: 'attach-gear', 'aria-hidden': 'true', html: svgIcon('i-settings', 15) }), h('span', { class: 'attach-slot-name', i18n: 'attach.preset' }),
         h('span', { class: 'grow' }), removeBtn,
       ].filter(Boolean)),
       h('div', { class: 'attach-body' }, [
@@ -319,8 +240,8 @@ function seGroupCard(g, ctx) {
         onclick: () => pick(true, (x) => { it.name = x.c; ctx.changed(); }) }, [
         h('b', { text: cls ? nameOf(cls) : t('se.noClass') }),
         h('code', { text: cls || '—' }),
-        unknown ? h('span', { class: 'se-row-warn', text: '⚠ ' + t('attach.unknownClass') })
-          : nofit ? h('span', { class: 'se-row-warn', text: '⚠ ' + t('se.noFit') }) : null,
+        unknown ? h('span', { class: 'se-row-warn' }, icoText('i-warn', t('attach.unknownClass'), 12))
+          : nofit ? h('span', { class: 'se-row-warn' }, icoText('i-warn', t('se.noFit'), 12)) : null,
       ]),
       // A weapon (or anything with slots or room inside) carries its own
       // attachments: DayZ puts them on it wherever it spawns — open them.

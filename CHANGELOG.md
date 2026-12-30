@@ -12,6 +12,236 @@ list under **What's new**; older versions are on the
 
 [Русская версия ↓](#русский)
 
+## 1.3.5 — the 2027 Update (2026-12-30)
+
+What you asked for, what you reported, and what turned up when every page and
+every file of the manager was read again. Thank you to everyone who wrote:
+issues [#18](https://github.com/AristarhUcolov/DayZ-Server-Manager/issues/18),
+[#20](https://github.com/AristarhUcolov/DayZ-Server-Manager/issues/20),
+[#21](https://github.com/AristarhUcolov/DayZ-Server-Manager/issues/21) and
+discussion [#19](https://github.com/AristarhUcolov/DayZ-Server-Manager/discussions/19).
+
+### New
+
+- **Admin panel**, a new page for the game while it runs. Every player is on the
+  map with health, blood, water and food. Heal, teleport or freeze a player,
+  hand out an item or a whole saved loadout, look into the inventory and take
+  one thing out of it. Create a vehicle, refuel it, repair it, put it back on
+  its wheels. Create infected and animals or clear them away. Set the time and
+  the weather. The admins you name do the same with commands in the game chat:
+  `/heal`, `/tp`, `/car`, and `/help` lists the rest. The panel does this
+  through a small server mod of its own, so **players download nothing**.
+  *Separate window* leaves only this page: for a second monitor, a phone, or
+  the browser of the Steam overlay (Shift+Tab) inside the game. A journal keeps
+  who did what, and to whom.
+- **New in DayZ.** An update of the game never touches a `types.xml` that has
+  been edited, so an older server goes without everything the game has gained
+  since. The panel compares your items and events with Bohemia's current files,
+  tells which version of DayZ your list is from, and adds what you tick: every
+  item with its attachments, every vehicle with its places on the map, and the
+  amounts raised or lowered like the rest of your loot. A second list has the
+  items of the other maps, for those who want Nasdara's or Livonia's things on
+  Chernarus. It is on the Dashboard, the Types page and the Server updates
+  page; your own entries stay as they are.
+- **All drawings are new**, in one style: the character and the clothes, the
+  weapons, the vehicles, the sky and the weather, the holidays, the pictures of
+  the settings. Icons of the panel's own took the place of the last emoji, so a
+  page looks the same on a phone, on Linux and on Windows.
+- **The Dashboard opens with your server**: its land under the sky of the game's
+  own time, weather and season, with the name and the state on it, and below
+  them the players, the server FPS, the uptime, the next restart and the next
+  wipe.
+- **Save while the server runs** (#19). DayZ reads its files when it starts,
+  so there is no reason to stop it for editing: whatever you change is saved
+  at once and goes in at the next restart. A bar on every page says what is
+  waiting and from which pages, with *Restart with warnings* and *Restart
+  now*. What can only go in while the server is down (another map, a config
+  profile, a wipe, mods the server has open) waits for that restart and is put
+  in place during it. Settings → General → *Settings while the server runs*
+  locks the pages again, as before. Still done with the server stopped:
+  importing files, BattlEye's own files, restoring a whole backup, putting an
+  old world back.
+- **The config profile in use, beside the server's name** (#21), with the
+  number of changes since it was saved. Its menu switches to another profile:
+  at the next restart, after warnings to the players, or right now. Changes
+  can be saved into the profile, thrown away, or kept by themselves in the
+  profile they were made in; the last save of a profile can be undone.
+- **Wipes without stopping the server**: at the next restart, after warnings,
+  or at once. **Scheduled wipes** with a calendar: every week, every two
+  weeks, a weekday of the month (first Thursday, last Friday), a date, or
+  once, each with its own kind of wipe and its own warning text. The next one
+  is on the Dashboard. The old world is kept (you choose how many), comes back
+  in one step, and never lands in another map.
+- **Postpone or call off a restart** that is already counting down, with a
+  message to the players.
+- **Server messages from the panel**: a welcome only the player who joins can
+  see, messages at set times (with weekdays) and every few minutes. Values are
+  filled in when a message is sent: the player's name, the server, the map,
+  the players online, the time until the restart or the wipe. A preview shows
+  what players will read, and *Send it now* tries it out.
+- **Holidays**, a new page: New Year and Christmas (trees in the towns,
+  Santa's crashed sleighs, gifts and costumes), Valentine's Day, Easter,
+  Walpurgis Night, Halloween and your server's birthday. DayZ already has all
+  of this, only switched off. A holiday is switched on by hand or comes and
+  goes by itself on the same days every year; when it ends the old numbers
+  return, and what you changed yourself stays.
+- **Custom objects**, a new page for builds that need no mod: DayZ Editor
+  projects and exports, Expansion maps, `SpawnObject` lines from init.c and
+  the game's own lists. Every object is on the map; the ones the game will not
+  place (unknown class, off the map, repeated) are marked and can be removed
+  or undone. The objects are a layer on every other map of the panel too.
+- **Queue priority** (`priority.txt`) on the Players page, with a note and a
+  last day after which the panel takes the player off the list.
+- **A link to a Steam profile** is enough for a ban, the whitelist and queue
+  priority: the panel finds the ID, and says when it belongs to somebody else.
+- **Messages to the admins**: a player writes `#toadmin …` in the game chat
+  and the message is on the Players page, on the Dashboard and, if you like, in
+  Discord. Attempts to crack a code lock that DayZ blocked are listed too.
+- **Causes of death** (explosion, blood loss, drowning, hunger, thirst…) and
+  the number of times a player left in the middle of a fight.
+- **Validator**: checks for custom objects, and every group has a button to
+  the page where the problem is fixed.
+- **What is new** opens with this version only, the older ones are folded.
+- The **Guide** has 23 chapters: restarts and wipes, holidays, custom objects and
+  the admin panel are new. All its pictures were taken again.
+
+### Mods
+
+- The page **stays where it is**: installing, switching on, updating or
+  removing a mod changes only its row. The switch of a mod that is not
+  installed installs it and turns it on in one go.
+- The **automatic update check** (#18) said nothing about what it did, and
+  after a series of crashes it stayed off for good, even once the server was
+  running again. It now has a strip on the Mods page: when it last checked,
+  what it found, what it is waiting for, and the next check. Restarts on
+  schedule, server updates and the crash watchdog were switched off by the
+  same bug and work again too.
+- A new version is **downloaded while people keep playing** and put in at the
+  restart, so the restart stays short.
+- One mod that cannot be downloaded no longer stops *Update all*, causes a
+  restart every few minutes or hides its error; a mod that is switched off no
+  longer causes a restart. Discord can tell you when an update fails.
+- The table says when the Workshop has a newer version, when a mod is gone
+  from it, and when a mod came without a key.
+- Missions and vehicles of mods downloaded with SteamCMD are offered like
+  those of any other mod.
+- `@DZM_ServerTweaks`, the server mod the panel makes for itself, says which
+  pages it works for.
+- The list opens about nine times faster.
+
+### Fixed
+
+- **Windows: the panel could crash at a random moment while RCon was
+  connected.** Go 1.26.0, which the earlier releases were built with, has an
+  error in how it reads network packets on Windows: the address length was
+  written into memory that already belonged to something else. The panel was
+  started again by its guardian, but the page lost its connection for a
+  moment. This release is built with Go 1.26.12, does not use the affected
+  call, and the build script refuses the faulty versions. The newer Go also
+  brings its security fixes for HTTPS and the web server.
+- **Linux: messages.xml reaches the players** (#20). The Linux server of DayZ
+  1.30 reads the file but shows nothing, so the panel sends the welcome, the
+  reminders and the restart countdown itself.
+- **After midnight the players' log was dated a day back**, until the next
+  restart: kills, messages to the admins and watched players did not reach
+  Discord or its daily summary, the live map without RCon was empty, and an
+  evening that went on past midnight counted as no time played. On Windows a
+  log that the game keeps open could also stay unread until something else
+  opened it.
+- **The panel opened from another time zone** worked out the game's time (with
+  `SystemTime`) and the next restarts by the visitor's clock. They go by the
+  server's now, and the schedules say what time it is there.
+- **Windows: a save could fail at random with "Access is denied"**, when a
+  virus scanner, a sync program or another page of the panel was reading the
+  file at that very moment; the panel waits for it now. What is saved is on the
+  disk before it replaces the file, so a power cut no longer leaves an empty or
+  garbled one.
+- **Lists of the panel that cannot be read** (players, bans, priority, map
+  markers, servers, holidays) were taken for empty ones and written over by the
+  next save. A broken one is kept beside the new one now, and one that something
+  else holds is left alone. A login file that cannot be read no longer opens the
+  panel without a password.
+- **Schedules**: the weekdays of a restart, a profile or an announcement were
+  dropped on saving; removing a row handed its days or its timer to the next
+  one; a config profile whose time came while another restart was waiting for
+  an empty server, or was just under way, was left out until its next day; a
+  server started by hand right after a scheduled time was restarted once more,
+  and so was one that had just been restarted for a mod update, a wipe or its
+  memory; the restart interval is entered in hours and minutes, not seconds.
+- **Stop and restart**: a server update that was called off could still go in
+  at some later restart; a crash could pass for a stop, so the watchdog left
+  the server down; a restart waiting for an empty server stood at 00:00:00
+  (in the Discord status "an hour ago") — now it says what it waits for, and
+  the Dashboard can postpone it or call it off.
+- **Config profiles and backups** left out some files (configs under names of
+  your own, loadouts, custom objects, restricted areas), and one made on
+  another map overwrote the active mission. Vehicles of mods that a profile
+  switches off went on spawning.
+- **Commented-out lines** in `serverDZ.cfg` and `cfgeconomycore.xml` counted as
+  active: the wrong mission, files that were not registered.
+- **The admin log** was misread in many places: position rows every five
+  minutes flooded the Dashboard; chat lines were missed; the body part stood
+  where the weapon belongs; vehicles as killers, names with quotes and names
+  in other alphabets were lost; one visit counted as two, and deaths were
+  counted too often; dismantling, repairing, barbed wire and shelters were not
+  seen as building.
+- **Settings open in two browsers**: the older page put its values back over
+  the newer ones.
+- **Server updates**: the page drew itself anew every 15 seconds, which took
+  the cursor out of the Steam password while it was being typed and closed the
+  list of changed files; an interval that was changed could not be saved at
+  once, and was lost when the mode was switched after it.
+- **Duplicating a mission** copied the running world, and left half a copy
+  behind when it failed.
+- The Bans tab says so when `disableBanlist` makes the server ignore every
+  ban, with a button to correct it.
+- `instanceId` was written in quotes; adding a loadout rewrote the whole
+  `cfggameplay.json`; a server folder with square brackets in its path hid
+  maps and SteamCMD's saved sign-in.
+- **Vehicles are called what the game calls them**, in the language of the panel,
+  instead of by their class names.
+- **Two saves of one file within a second** left only one copy in the history;
+  now each has its own.
+- **The charts** of players, FPS and memory drew a straight line through the
+  hours the panel was not running; now there is a gap. The two small ones beside
+  the processor and the memory open with the last five minutes instead of empty.
+- **The live map** takes exact positions from the game while the admin panel is
+  on, instead of the last ones from the admin log.
+- **Large files**: `types.xml`, `events.xml` and `cfgspawnabletypes.xml` are read
+  many times faster, which is felt on a busy machine.
+- **Pages no longer stand still while the disk is busy**: saving a setting,
+  starting the server's program or reading a long admin log held up every open
+  page, and the panel could look disconnected.
+- **When the computer slept and took the server with it**, the Dashboard now
+  says so: from when to when, every time, and whether it was the lid of a laptop
+  or a button — the panel cannot hold that off — with the place in Windows to change
+  it. An error in the clock kept this notice from ever appearing.
+- Dates and numbers follow the language of the panel, not of the browser.
+
+### Easier to use
+
+- Pages keep their place when they are redrawn, and a slow page says that it
+  is loading.
+- **Light theme**: badges, captions and the XML and JSON editors were too
+  faint. **Dark theme**: dark text on the bright orange.
+- **Phones, tablets and small laptops**: the Mods and Types tables fit, with
+  their switches and buttons in reach, and the top bar keeps the names of the
+  server and the profile readable.
+- **First start**: who may open the panel is picked from three cards, and the
+  window follows the language you choose at once.
+- **Names on the maps** keep their size when you zoom in and no longer cover one
+  another.
+- **Keyboard and screen readers**: player names, file trees and tiles can be
+  used without a mouse, every field has a name, and the focus stays where you
+  pressed when a list is drawn anew.
+- **Less work for the computer the game server runs on**: the open Dashboard
+  read the whole admin log again every five seconds, about three quarters of a
+  second of work for a log of 2 MB; now it reads only the new lines, and goes
+  through a folder of old logs once instead of five times. Drawing a map takes a
+  third of the work it used to, half of the processor at most, and rests while
+  the computer is busy.
+- All 23 languages are up to date; Portuguese uses one set of words throughout.
+
 ## 1.3.0 — the New Year Update (2026-11-29)
 
 **Files updated on 2026-12-03** — the same version; download it again if you
@@ -578,6 +808,237 @@ took 1.3.0 earlier:
 # Русский
 
 [English version ↑](#english)
+
+## 1.3.5 — Обновление 2027 (30.12.2026)
+
+То, о чём вы просили, то, о чём сообщали, и то, что нашлось, когда каждая
+страница и каждый файл менеджера были прочитаны заново. Спасибо всем, кто
+писал: отчёты
+[#18](https://github.com/AristarhUcolov/DayZ-Server-Manager/issues/18),
+[#20](https://github.com/AristarhUcolov/DayZ-Server-Manager/issues/20),
+[#21](https://github.com/AristarhUcolov/DayZ-Server-Manager/issues/21) и
+обсуждение [#19](https://github.com/AristarhUcolov/DayZ-Server-Manager/discussions/19).
+
+### Новое
+
+- **Админ-панель** — новая страница для идущей игры. Каждый игрок виден на карте:
+  здоровье, кровь, вода, еда. Игрока можно вылечить, телепортировать,
+  заморозить, выдать ему предмет или целый сохранённый набор, посмотреть
+  инвентарь и забрать оттуда одну вещь. Технику — создать, заправить, починить,
+  поставить на колёса. Заражённых и животных — создать или убрать. Там же
+  меняются время и погода. Назначенные вами админы делают то же командами в
+  чате игры: `/heal`, `/tp`, `/car`, а `/help` показывает остальные. Панель
+  работает через собственный небольшой серверный мод, поэтому **игрокам ничего
+  не нужно скачивать**. «Отдельное окно» оставляет только эту страницу: для
+  второго монитора, телефона или браузера оверлея Steam (Shift+Tab) прямо в
+  игре. Журнал хранит, кто, что и с кем сделал.
+- **Новинки DayZ.** Обновление игры не трогает отредактированный `types.xml`,
+  поэтому у давно работающего сервера нет ничего из того, что появилось в игре
+  с тех пор. Панель сравнивает ваши предметы и события с текущими файлами
+  Bohemia, говорит, какой версии DayZ ваш список, и добавляет то, что вы
+  отметите: каждый предмет вместе с обвесами, каждую технику — с местами на
+  карте, а количество — во столько же раз больше или меньше, что и остальной
+  ваш лут. Второй список — предметы других карт: для тех, кто хочет вещи
+  Насдары или Ливонии на Черноруссии. Всё это есть на «Панели», на странице
+  Types и на странице обновления сервера; ваши записи не меняются.
+- **Все рисунки новые**, в одном стиле: персонаж и одежда, оружие, техника, небо
+  и погода, праздники, картинки настроек. Последние эмодзи уступили место своим
+  значкам, поэтому страница одинаково выглядит на телефоне, в Linux и в Windows.
+- **«Панель» начинается с вашего сервера**: его земля под небом игрового времени,
+  погоды и времени года, на ней имя и состояние, а ниже — игроки, FPS сервера,
+  аптайм, следующий рестарт и следующий вайп.
+- **Сохранение при работающем сервере** (#19). DayZ читает свои файлы при
+  запуске, поэтому останавливать его ради правок незачем: всё, что вы меняете,
+  сохраняется сразу и вступает в силу при следующем перезапуске. Полоса на
+  каждой странице показывает, что ждёт и с каких страниц, и предлагает
+  «Перезапустить с предупреждением» или «Перезапустить сейчас». То, что
+  возможно только при выключенном сервере (другая карта, профиль настроек,
+  вайп, моды, открытые сервером), дожидается этого перезапуска и встаёт на
+  место во время него. Настройки → Общие → «Настройки при работающем сервере»
+  возвращают прежний замок. С остановленным сервером по-прежнему делаются:
+  импорт файлов, собственные файлы BattlEye, восстановление целого бэкапа и
+  возврат старого мира.
+- **Активный профиль настроек рядом с именем сервера** (#21) и число изменений
+  с его сохранения. Из меню профиль меняется на другой: при следующем
+  перезапуске, с предупреждением игроков или сразу. Изменения можно сохранить
+  в профиль, отбросить или хранить автоматически в том профиле, где они
+  сделаны; последнее сохранение профиля можно отменить.
+- **Вайп без остановки сервера**: при следующем перезапуске, с предупреждением
+  или сразу. **Вайпы по расписанию** с календарём: каждую неделю, раз в две
+  недели, по дню недели в месяце (первый четверг, последняя пятница), по числу
+  или один раз — у каждого свой вид вайпа и свой текст предупреждения.
+  Ближайший виден на «Панели». Старый мир сохраняется (сколько хранить —
+  решаете вы), возвращается одним действием и никогда не попадает в другую
+  карту.
+- **Перенести или отменить перезапуск**, до которого уже идёт отсчёт, с
+  сообщением игрокам.
+- **Сообщения от панели**: приветствие, которое видит только вошедший игрок,
+  сообщения в заданное время (с днями недели) и каждые несколько минут.
+  Значения подставляются в момент отправки: имя игрока, сервер, карта, онлайн,
+  время до рестарта или вайпа. Предпросмотр показывает, что прочтут игроки, а
+  «Отправить сейчас» позволяет попробовать.
+- **Праздники** — новая страница: Новый год и Рождество (ёлки в городах,
+  разбившиеся сани Санты, подарки и костюмы), День святого Валентина, Пасха,
+  Вальпургиева ночь, Хэллоуин и день рождения вашего сервера. Всё это уже есть
+  в DayZ, только выключено. Праздник включается вручную или приходит и уходит
+  сам в одни и те же дни каждого года; после него возвращаются прежние числа, а
+  то, что вы меняли сами, остаётся.
+- **Свои постройки** — новая страница для зданий и укреплений без мода:
+  проекты и экспорт DayZ Editor, карты Expansion, строки `SpawnObject` из
+  init.c и собственные списки игры. Каждый объект виден на карте; те, что игра
+  не поставит (неизвестный класс, за краем карты, повтор), отмечены, их можно
+  убрать и вернуть. Объекты показываются слоем и на остальных картах панели.
+- **Приоритет в очереди** (`priority.txt`) на странице «Игроки»: с заметкой и
+  последним днём, после которого панель сама уберёт игрока из списка.
+- **Ссылки на профиль Steam достаточно** для бана, вайтлиста и приоритета:
+  панель сама находит ID и предупреждает, если он принадлежит другому игроку.
+- **Обращения к админам**: игрок пишет в чат игры `#toadmin …`, и сообщение
+  появляется на странице «Игроки», на «Панели» и, если включить, в Discord. Там
+  же видны попытки взломать кодовый замок, которые DayZ пресёк.
+- **Причины смерти** (взрыв, потеря крови, утонул, голод, жажда…) и сколько
+  раз игрок вышел посреди боя.
+- **Валидатор** проверяет свои постройки, а у каждой группы есть кнопка на
+  страницу, где проблема исправляется.
+- **«Что нового»** открывается на текущей версии, старые свёрнуты.
+- В **Инструкции** 23 главы: новые — рестарты и вайпы, праздники, свои постройки,
+  админ-панель. Все картинки сняты заново.
+
+### Моды
+
+- Страница **остаётся на месте**: установка, включение, обновление и удаление
+  меняют только строку мода. Переключатель неустановленного мода сразу ставит
+  его и включает.
+- **Автоматическая проверка обновлений** (#18) молчала о том, что делает, а
+  после серии падений выключалась насовсем, даже когда сервер снова работал.
+  Теперь у неё есть своя полоса на странице «Моды»: когда была проверка, что
+  нашлось, чего она ждёт и когда следующая. Из-за той же ошибки выключались
+  рестарты по расписанию, обновления сервера и перезапуск при падении — они
+  тоже снова работают.
+- Новая версия **скачивается, пока люди играют**, и встаёт при перезапуске,
+  поэтому перезапуск остаётся коротким.
+- Один мод, который не скачивается, больше не останавливает «Обновить все», не
+  вызывает рестарт каждые несколько минут и не прячет свою ошибку; выключенный
+  мод больше не вызывает рестарт. О неудачном обновлении может сообщить
+  Discord.
+- В таблице видно, что в Мастерской есть версия новее, что мод оттуда пропал и
+  что мод пришёл без ключа.
+- Миссии и транспорт модов, скачанных через SteamCMD, предлагаются так же, как
+  у остальных модов.
+- У `@DZM_ServerTweaks`, серверного мода самой панели, видно, для каких страниц
+  он работает.
+- Список открывается примерно в девять раз быстрее.
+
+### Исправлено
+
+- **Windows: панель могла упасть в случайный момент, пока подключён RCon.** В
+  Go 1.26.0, которым собраны прежние выпуски, есть ошибка чтения сетевых
+  пакетов в Windows: длина адреса записывалась в память, которая уже
+  принадлежала чему-то другому. Панель тут же поднимал её сторож, но страница
+  на миг теряла связь. Этот выпуск собран Go 1.26.12, не использует задетый
+  вызов, а скрипт сборки отказывается от неисправных версий. Вместе с новым Go
+  пришли его исправления безопасности для HTTPS и веб-сервера.
+- **Linux: messages.xml доходит до игроков** (#20). Сервер DayZ 1.30 для Linux
+  читает этот файл, но ничего не показывает, поэтому приветствие, напоминания
+  и отсчёт до рестарта отправляет сама панель.
+- **После полуночи журнал игроков датировался вчерашним числом** — до
+  следующего рестарта: убийства, обращения к админам и игроки из списка
+  наблюдения не попадали в Discord и в его суточную сводку, живая карта без
+  RCon пустела, а вечер, затянувшийся за полночь, не засчитывался в игровое
+  время. На Windows журнал, который игра держит открытым, мог к тому же
+  оставаться непрочитанным, пока его не откроет что-то ещё.
+- **Панель, открытая из другого часового пояса**, считала игровое время (при
+  `SystemTime`) и ближайшие рестарты по часам посетителя. Теперь — по часам
+  сервера, а расписания пишут, сколько времени там.
+- **Windows: сохранение могло случайно сорваться с «Отказано в доступе»**, если
+  в этот самый миг файл читал антивирус, программа синхронизации или другая
+  страница панели; теперь панель дожидается. Новые данные попадают на диск
+  раньше, чем заменят файл, поэтому отключение света больше не оставит его пустым
+  или испорченным.
+- **Списки панели, которые не удалось прочитать** (игроки, баны, приоритет, метки
+  на карте, серверы, праздники), считались пустыми, и следующее сохранение
+  затирало их. Теперь повреждённый список остаётся рядом с новым, а занятый другой
+  программой не трогается. Файл входа, который не читается, больше не открывает
+  панель без пароля.
+- **Расписания**: дни недели у рестарта, профиля и объявления пропадали при
+  сохранении; удалённая строка отдавала свои дни или таймер следующей; профиль
+  настроек, чьё время наступало, пока другой рестарт ждал пустого сервера или
+  уже шёл, пропускался до своего следующего дня; сервер, запущенный вручную
+  сразу после времени по расписанию, перезапускался ещё раз, как и только что
+  перезапущенный ради обновления модов, вайпа или памяти; интервал рестарта
+  вводится в часах и минутах, а не в секундах.
+- **Остановка и перезапуск**: отменённое обновление сервера могло встать при
+  каком-нибудь следующем рестарте; падение могло сойти за остановку, и сервер
+  оставался выключенным; рестарт, который ждал пустого сервера, стоял на
+  00:00:00 (в статусе Discord — «час назад»), а теперь пишет, чего ждёт, и его
+  можно перенести или отменить на странице «Панель».
+- **Профили настроек и бэкапы** пропускали часть файлов (конфиги со своими
+  именами, наборы, свои постройки, запретные зоны), а сделанные на другой карте
+  перезаписывали активную миссию. Транспорт модов, которые профиль выключает,
+  продолжал появляться.
+- **Закомментированные строки** в `serverDZ.cfg` и `cfgeconomycore.xml`
+  считались рабочими: не та миссия, файлы, которые на самом деле не
+  зарегистрированы.
+- **Админ-лог** во многом читался неверно: строки с позициями каждые пять минут
+  заливали «Панель»; строки чата терялись; вместо оружия стояла часть тела;
+  терялись транспорт как убийца, имена с кавычками и на других алфавитах; один
+  визит считался за два, смерти — лишний раз; разборка, ремонт, колючая
+  проволока и укрытия не считались строительством.
+- **Настройки, открытые в двух браузерах**: более старая страница возвращала
+  свои значения поверх новых.
+- **Обновления сервера**: страница каждые 15 секунд рисовалась заново — курсор
+  пропадал из пароля Steam посреди ввода, а список изменённых файлов
+  закрывался; изменённый интервал нельзя было сохранить сразу, а если после
+  него сменить режим, он терялся.
+- **Копия миссии** забирала с собой мир работающей карты, а при ошибке
+  оставляла половину копии.
+- Вкладка «Баны» предупреждает, если из-за `disableBanlist` сервер не
+  учитывает ни одного бана, и даёт кнопку, чтобы это исправить.
+- `instanceId` записывался в кавычках; новый набор переписывал весь
+  `cfggameplay.json`; квадратные скобки в пути к серверу прятали карты и
+  сохранённый вход SteamCMD.
+- **Техника называется так же, как в игре**, на языке панели, а не именем класса.
+- **Два сохранения одного файла за одну секунду** оставляли в истории только одну
+  копию; теперь у каждого своя.
+- **Графики** игроков, FPS и памяти проводили прямую линию через часы, когда
+  панель не работала; теперь там разрыв. Маленькие графики рядом с процессором и
+  памятью сразу показывают последние пять минут, а не начинаются пустыми.
+- **Живая карта** берёт точные положения из игры, пока включена админ-панель, а не
+  последние из админ-лога.
+- **Большие файлы**: `types.xml`, `events.xml` и `cfgspawnabletypes.xml` читаются
+  во много раз быстрее — на загруженной машине это заметно.
+- **Страницы больше не замирают, когда занят диск**: сохранение настройки, запуск
+  программы сервера или чтение длинного админ-лога задерживали все открытые
+  страницы, и панель могла показаться отключённой.
+- **Если компьютер уснул вместе с сервером**, на главной теперь об этом написано:
+  с какого по какое время, про каждый раз отдельно, и не крышка ли ноутбука или
+  кнопка были причиной — помешать этому панель не может, но говорит, где это
+  меняется в Windows. Из-за ошибки в отсчёте времени это сообщение не появлялось
+  никогда.
+- Даты и числа — на языке панели, а не браузера.
+
+### Удобство
+
+- Страницы не теряют своё место при перерисовке, а медленная сообщает, что
+  загружается.
+- **Светлая тема**: значки, подписи и редакторы XML и JSON были слишком
+  бледными. **Тёмная**: на ярко-оранжевом теперь тёмный текст.
+- **Телефон, планшет и небольшой ноутбук**: таблицы модов и предметов
+  помещаются, переключатели и кнопки под рукой, а в верхней строке читаются
+  имена сервера и профиля.
+- **Первый запуск**: кто может открыть панель, выбирается из трёх карточек, а
+  окно сразу переходит на выбранный язык.
+- **Подписи на картах** не расплываются при приближении и не закрывают друг
+  друга.
+- **Клавиатура и экранный диктор**: именами игроков, деревьями файлов и
+  плитками можно пользоваться без мыши, у каждого поля есть название, а фокус
+  остаётся там, где нажали, даже когда список перерисовывается.
+- **Меньше нагрузки на компьютер с игровым сервером**: открытая страница
+  «Панель» каждые пять секунд заново читала весь админ-лог, на журнал в 2 МБ
+  уходило около трёх четвертей секунды работы; теперь она читает только новые
+  строки, а папку со старыми логами просматривает один раз вместо пяти. Карта
+  рисуется втрое легче, чем раньше, занимает не больше половины процессора и
+  делает паузы, когда компьютер загружен.
+- Все 23 языка обновлены; в португальском теперь единые слова.
 
 ## 1.3.0 — Новогоднее обновление (29.11.2026)
 

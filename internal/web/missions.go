@@ -27,6 +27,7 @@ import (
 
 	"dayzmanager/internal/config"
 	"dayzmanager/internal/mods"
+	"dayzmanager/internal/util"
 )
 
 // isMissionDir recognises a DayZ mission folder by its central-economy files.
@@ -88,15 +89,19 @@ func (h *handlers) missionOriginsPath() string {
 
 func (h *handlers) loadMissionOrigins() map[string]string {
 	out := map[string]string{}
-	if data, err := os.ReadFile(h.missionOriginsPath()); err == nil {
-		_ = json.Unmarshal(data, &out)
-	}
+	_ = util.LoadJSON(h.missionOriginsPath(), &out, h.app.Log.Printf)
 	return out
 }
 
-func (h *handlers) saveMissionOrigins(m map[string]string) {
-	if data, err := json.MarshalIndent(m, "", "  "); err == nil {
-		_ = writeFileAtomic(h.missionOriginsPath(), data)
+func (h *handlers) changeMissionOrigins(change func(origins map[string]string)) {
+	m := map[string]string{}
+	err := util.LoadJSON(h.missionOriginsPath(), &m, h.app.Log.Printf)
+	if err == nil {
+		change(m)
+		err = writeJSONFile(h.missionOriginsPath(), m)
+	}
+	if err != nil {
+		h.app.Log.Printf("mission origins: %v", err)
 	}
 }
 
@@ -297,10 +302,7 @@ func (h *handlers) modBase(mod string) (string, error) {
 		}
 		base = src
 	}
-	if r, err := filepath.EvalSymlinks(base); err == nil {
-		base = r
-	}
-	return base, nil
+	return mods.RealDir(base), nil
 }
 
 // resolveModMissionDir maps (mod, rel path) to a mission folder on disk.
@@ -353,7 +355,7 @@ func (h *handlers) activateMission(name string) error {
 }
 
 func (h *handlers) missionsInstall(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -384,6 +386,9 @@ func (h *handlers) missionsInstall(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if req.Overwrite && h.missionInUse(w, name) {
+		return
+	}
 	if err := h.installMissionSource(src, name, req.Overwrite); err != nil {
 		code := http.StatusInternalServerError
 		if errors.Is(err, errMissionExists) {
@@ -392,16 +397,24 @@ func (h *handlers) missionsInstall(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), code)
 		return
 	}
-	origins := h.loadMissionOrigins()
-	origins[name] = req.Mod
-	h.saveMissionOrigins(origins)
+	h.changeMissionOrigins(func(origins map[string]string) { origins[name] = req.Mod })
+	staged := false
 	if req.Activate {
-		if err := h.activateMission(name); err != nil {
+		if staged, err = h.switchMission(name); err != nil {
 			http.Error(w, "installed, but activating failed: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}
-	writeJSON(w, map[string]interface{}{"status": "installed", "name": name, "activated": req.Activate})
+	writeJSON(w, map[string]interface{}{"status": "installed", "name": name, "activated": req.Activate, "staged": staged})
+}
+
+// missionInUse refuses to replace the files of the mission the server runs.
+func (h *handlers) missionInUse(w http.ResponseWriter, name string) bool {
+	if m := h.runningMission(); m == "" || !strings.EqualFold(m, name) {
+		return false
+	}
+	authError(w, http.StatusConflict, "missions.err.running", map[string]interface{}{"mission": name, "message": "the running server uses this mission"})
+	return true
 }
 
 const maxMissionZip = 512 << 20 // 512 MB — missions with big mapgroup files are ~50 MB
@@ -410,11 +423,11 @@ const maxMissionZip = 512 << 20 // 512 MB — missions with big mapgroup files a
 // release): the archive is unpacked to a temp dir, the mission folder inside is
 // located, then installed like any other.
 func (h *handlers) missionsImport(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
-	if !ok {
+	// The lock is taken once the upload is here: held over a slow line, it
+	// would keep a restart that is due waiting with the server down.
+	if !h.requireEdit(w) {
 		return
 	}
-	defer unlock()
 	r.Body = http.MaxBytesReader(w, r.Body, maxMissionZip)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -469,7 +482,15 @@ func (h *handlers) missionsImport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	unlock, ok := h.acquireEdit(w)
+	if !ok {
+		return
+	}
+	defer unlock()
 	overwrite := r.FormValue("overwrite") == "1"
+	if overwrite && h.missionInUse(w, name) {
+		return
+	}
 	if err := h.installMission(src, name, overwrite); err != nil {
 		code := http.StatusInternalServerError
 		if errors.Is(err, errMissionExists) {
@@ -478,14 +499,14 @@ func (h *handlers) missionsImport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), code)
 		return
 	}
-	activated := r.FormValue("activate") == "1"
+	activated, staged := r.FormValue("activate") == "1", false
 	if activated {
-		if err := h.activateMission(name); err != nil {
+		if staged, err = h.switchMission(name); err != nil {
 			http.Error(w, "installed, but activating failed: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 	}
-	writeJSON(w, map[string]interface{}{"status": "installed", "name": name, "activated": activated})
+	writeJSON(w, map[string]interface{}{"status": "installed", "name": name, "activated": activated, "staged": staged})
 }
 
 // unzipSafe extracts zipPath into dst, refusing entries that would escape it.
@@ -553,12 +574,12 @@ func (h *handlers) trashMission(name string) (string, error) {
 		return "", err
 	}
 	dst := filepath.Join(dir, name+"-"+time.Now().Format("20060102-150405"))
-	if err := os.Rename(src, dst); err != nil {
+	if err := util.Rename(src, dst); err != nil {
 		// Different volume: copy then remove.
 		if err := copyDirTree(src, dst); err != nil {
 			return "", err
 		}
-		if err := os.RemoveAll(src); err != nil {
+		if err := util.RemoveAll(src); err != nil {
 			return "", err
 		}
 	}
@@ -566,7 +587,7 @@ func (h *handlers) trashMission(name string) (string, error) {
 }
 
 func (h *handlers) missionsDelete(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -587,6 +608,12 @@ func (h *handlers) missionsDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this is the active mission — activate another one first", http.StatusConflict)
 		return
 	}
+	if h.missionInUse(w, name) {
+		return
+	}
+	if ch := h.stagedChange(); ch != nil && strings.EqualFold(ch.Mission, name) {
+		_ = h.editStaged(func(ch *stagedChange) { ch.Mission = "" })
+	}
 	if _, err := os.Stat(filepath.Join(h.mpmissionsDir(), name)); err != nil {
 		http.Error(w, "mission not found", http.StatusNotFound)
 		return
@@ -596,9 +623,7 @@ func (h *handlers) missionsDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	origins := h.loadMissionOrigins()
-	delete(origins, name)
-	h.saveMissionOrigins(origins)
+	h.changeMissionOrigins(func(origins map[string]string) { delete(origins, name) })
 	writeJSON(w, map[string]interface{}{"status": "deleted", "trash": dst, "entry": filepath.Base(dst)})
 }
 
@@ -669,7 +694,7 @@ func (h *handlers) missionsTrash(w http.ResponseWriter, r *http.Request) {
 // missionsRestore moves a deleted mission from the trash back into
 // mpmissions under its own name. It never replaces a mission that is there.
 func (h *handlers) missionsRestore(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -700,7 +725,7 @@ func (h *handlers) missionsRestore(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := os.Rename(src, dst); err != nil {
+	if err := util.Rename(src, dst); err != nil {
 		// Different volume: copy then remove.
 		if err := copyDirTree(src, dst); err != nil {
 			_ = os.RemoveAll(dst)
@@ -726,7 +751,7 @@ func (h *handlers) missionsTrashDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	if err := os.RemoveAll(p); err != nil {
+	if err := util.RemoveAll(p); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -734,7 +759,7 @@ func (h *handlers) missionsTrashDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handlers) missionsActivate(w http.ResponseWriter, r *http.Request) {
-	unlock, ok := h.acquireWrite(w)
+	unlock, ok := h.acquireEdit(w)
 	if !ok {
 		return
 	}
@@ -755,11 +780,16 @@ func (h *handlers) missionsActivate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "mission not found", http.StatusNotFound)
 		return
 	}
-	if err := h.activateMission(name); err != nil {
+	staged, err := h.switchMission(name)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]interface{}{"status": "activated", "name": name})
+	status := "activated"
+	if staged {
+		status = "staged" // the running server keeps its map until the restart
+	}
+	writeJSON(w, map[string]interface{}{"status": status, "name": name})
 }
 
 // missionsLinked lists installed missions that came from (or ship inside) a

@@ -221,7 +221,7 @@ func (h *handlers) chatImportADM() int {
 	}
 	statePath := filepath.Join(h.chat.dir, ".adm-imported.json")
 	done := map[string]int64{}
-	if data, err := os.ReadFile(statePath); err == nil {
+	if data, err := util.ReadFile(statePath); err == nil {
 		_ = json.Unmarshal(data, &done)
 	}
 	keep := h.app.Cfg().ChatKeepDays
@@ -235,11 +235,12 @@ func (h *handlers) chatImportADM() int {
 		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".adm") {
 			continue
 		}
-		info, err := e.Info()
+		// Not the listing's size: it lags behind for a log the game keeps open.
+		path := filepath.Join(profiles, e.Name())
+		info, err := os.Stat(path)
 		if err != nil || info.ModTime().Before(oldest) || done[e.Name()] == info.Size() {
 			continue
 		}
-		path := filepath.Join(profiles, e.Name())
 		msgs := readADMChat(path)
 		added += h.chat.addMissing(msgs, oldest)
 		done[e.Name()] = info.Size()
@@ -254,48 +255,28 @@ func (h *handlers) chatImportADM() int {
 	return added
 }
 
-// readADMChat reads the chat lines of one admin log with their full time
-// (the file's header date plus each line's clock, past midnight too).
+// readADMChat reads the chat lines of one admin log with their full time.
 func readADMChat(path string) []rcon.ChatMsg {
-	f, err := os.Open(path)
+	f, err := util.Open(path)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
 	var out []rcon.ChatMsg
-	var day time.Time
-	var last time.Duration
+	var clock admlog.Clock
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
 		line := sc.Text()
-		if d, ok := admlog.HeaderDate(line); ok {
-			day, last = d, 0
-			continue
-		}
-		if day.IsZero() || !strings.Contains(line, "Chat(") {
+		at, ok := clock.At(line) // every line: it counts the midnights
+		if !ok || !strings.Contains(line, "Chat(") {
 			continue
 		}
 		ev, ok := admlog.ParseLine(line)
-		if !ok || ev.Type != "chat" || ev.Player == "" {
+		if !ok || ev.Type != "chat" || ev.Player == "" || ev.Message == "" {
 			continue
 		}
-		tod, ok := admlog.TimeOfDay(ev.Time)
-		if !ok {
-			continue
-		}
-		if tod < last {
-			day = day.AddDate(0, 0, 1) // the clock went past midnight
-		}
-		last = tod
-		channel, text := "Global", ev.Message
-		if i := strings.Index(ev.Message, ": "); i > 0 {
-			channel, text = ev.Message[:i], ev.Message[i+2:]
-		}
-		if strings.TrimSpace(text) == "" {
-			continue
-		}
-		out = append(out, rcon.ChatMsg{At: day.Add(tod).UnixMilli(), Channel: normalChannel(channel), Name: ev.Player, Text: text})
+		out = append(out, rcon.ChatMsg{At: at.UnixMilli(), Channel: normalChannel(ev.Channel), Name: ev.Player, Text: ev.Message})
 	}
 	return out
 }

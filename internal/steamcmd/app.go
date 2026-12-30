@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"dayzmanager/internal/util"
 	"dayzmanager/internal/vdf"
 )
 
@@ -230,7 +231,7 @@ func ManifestPath(dir, app string) string {
 // InstalledApp reads app's manifest in dir (false: SteamCMD never installed
 // it there — the server came from the Steam client or a copy).
 func InstalledApp(dir, app string) (InstalledBuild, bool) {
-	data, err := os.ReadFile(ManifestPath(dir, app))
+	data, err := util.ReadFile(ManifestPath(dir, app))
 	if err != nil {
 		return InstalledBuild{}, false
 	}

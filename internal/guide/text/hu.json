@@ -20,7 +20,7 @@
    ],
    "tips": [
     "Ha a panelt csak ezen a gépen használod, nem kell jelszó. Ha telefonról vagy máshonnan is meg akarod nyitni, előbb állíts be bejelentkezést — az első beállításkor vagy a Beállítások → Bejelentkezés a panelbe pontban.",
-    "Szinte minden fájlszerkesztő megtagadja a mentést, amíg a szerver fut — a DayZ zárolja a saját fájljait. Előbb állítsd le a szervert; a panel jelzi, ha ez az ok.",
+    "A beállítások bármikor menthetők. Amíg a szerver fut, a módosítás azonnal eltárolódik, és a következő újraindításkor lép életbe; a felső sáv mutatja, mi várakozik, és a játékosok figyelmeztetésével újra tudja indítani a szervert. Ha a korábbi verziókhoz hasonlóan futás közben zárolni szeretnéd az oldalakat, azt a Beállítások → Általános alatt teheted meg.",
     "Amikor a számítógép elalszik, a DayZ szerver és a panel is leáll vele — úgy tűnik, mintha a kezelő magától bezáródott volna. Amíg szerver fut, a kezelő ébren tartja a számítógépet (Beállítások → Általános → A számítógép ébren tartása); bérelt szerveren a kijelentkezés helyett csak a távoli ablakot zárd be."
    ]
   },
@@ -63,7 +63,7 @@
     },
     {
      "title": "Kapcsold be az indításhoz",
-     "body": "A telepítés nem ugyanaz, mint a betöltés. Kapcsold be a sor Mod kapcsolóját, hogy bekerüljön a -mod-ba. A Szerveroldali kapcsolót csak olyan modokhoz használd, amelyek NEM lehetnek a klienseknél (admin eszközök)."
+     "body": "A telepítés nem ugyanaz, mint a betöltés: csak a bekapcsolt modok kerülnek a -mod paraméterbe. A sorban lévő „Be” kapcsoló mindkettőt elvégzi: telepíti a modot, ha még nincs ott, és bekapcsolja. A „Szerveroldali” kapcsolót csak olyan modokhoz használd, amelyeknek a klienseknél NEM szabad lenniük (admineszközök)."
     },
     {
      "title": "Figyelj a betöltési sorrendre",
@@ -71,7 +71,7 @@
     }
    ],
    "tips": [
-    "A Frissítés átmásolja az újabb fájlokat a modforrásból a szerverre. Kapcsold be a Beállításokban a Modok frissítése minden újraindításkor opciót, hogy automatikusan szinkronban maradjanak.",
+    "Az oldal tetején lévő csík az automatikus ellenőrzést mutatja: mikor keresett legutóbb új verziókat, mit talált, és mi nem sikerült. Bekapcsolva a panel játék közben letölti az új verziót, figyelmezteti a játékosokat, és újraindítja a szervert. A Beállítások → Általános alatt állítható be.",
     "Egy mod eltávolítása csak akkor törli a .bikey-t, ha más telepített mod nem használja ugyanazt a kulcsot, így a közös kulcsok (Expansion) érintetlenek maradnak.",
     "Ha egy mod saját lootot hoz, használd a sorában a Mod lootjának hozzáadása gombot — megtalálja a mod types.xml fájlját, és regisztrálja helyetted.",
     "Linuxon a szerver csak azokat a modokat tölti be, amelyek mappái és fájljai kisbetűsek. A kezelő telepítéskor és frissítéskor átnevezi őket, a Modok oldal pedig jelzi, ha valami rossz kis-/nagybetűs maradt.",
@@ -102,6 +102,7 @@
    ],
    "tips": [
     "A saját tárgyaidat egyéni types fájlban tartsd, ne a vanilla types.xml-t szerkeszd — a kezelő regisztrálja a cfgeconomycore.xml-ben, és egy játékfrissítés nem írhatja felül.",
+    "A „Újdonságok a DayZ-ben” gomb megmutatja, mi került a játékba a types.xml fájlod készítése óta, valamint más térképek tárgyait. Pipáld ki, amit szeretnél: a panel minden tárgyat a kiegészítőivel, minden járművet a térképen lévő helyeivel együtt ad hozzá.",
     "Minden tömeges szerkesztés után futtasd az Ellenőrzőt. Az Automatikus javítás felveszi az ismeretlen usage/value/tag neveket a cfglimitsdefinition.xml-be — pontosan ettől kezd megjelenni a modos loot."
    ]
   },
@@ -149,7 +150,7 @@
    ],
    "tips": [
     "A healthMin/healthMax életerő-arányok: az 1.0 hibátlan, a 0.0 tönkrement. Tarts mindent hibátlanon, hogy a friss játékosok ne kopott ruhában érkezzenek.",
-    "A felszerelés leállított szervernél mentődik, mint minden konfigurációs módosítás — utána indítsd el újra a szervert.",
+    "A játékos felszerelése a szerver futása közben is módosítható; a játékosok a következő újraindítás után kapják meg.",
     "A DayZ-szerver frissítése lecseréli a cfggameplay.json-t, és elfelejti a felszereléseidet. A kezelő a következő indítás előtt újra felveszi őket, és visszakapcsolja a kapcsolót — az oldal pedig minden nem csatlakoztatott fájlt mutat.",
     "A tárral ellátott fegyver töltve jelenik meg, lőszerrel a csőben — senkinek sem kell R-t nyomnia; a Töltés gomb egy kattintással megoldja. A szurony és a hangtompító kizárja egymást, a fegyverlámpához pedig sínes előagy kell: a szerkesztő figyelmeztet és felajánlja a javítást.",
     "Az oldal tetején lévő Új karakter dönti el, hogyan kezd minden új karakter — például jóllakottan, szomjúság nélkül és átmelegedve. A panel ezt saját szerveroldali modjával alkalmazza; a játékosok semmit sem töltenek le."
@@ -170,7 +171,7 @@
     },
     {
      "title": "Közlemények és ütemezés",
-     "body": "Az ütemezett közlemények a nap egy adott időpontjában mennek ki; az időközösek N percenként ismétlődnek. Mindkettő RCon-on megy, ezért élő jelszó kell hozzájuk."
+     "body": "Szerverüzenetek → A paneltől: üdvözlés mindenkinek, aki csatlakozik, üzenetek megadott időpontokban és néhány percenként. RConon át mennek ki, ezért a jelszónak érvényben kell lennie."
     }
    ],
    "tips": [
@@ -184,25 +185,52 @@
   {
    "id": "messages",
    "title": "Szerverüzenetek",
-   "intro": "A db/messages.xml a DayZ saját üzenetrendszere: üdvözlés csatlakozás után, időzített emlékeztetők és a visszaszámlálás, amely újraindításhoz leállítja a szervert. A Szerverüzenetek oldal XML nélkül szerkeszti.",
+   "intro": "Amit a játékosok a játékban olvasnak: üdvözlés, emlékeztetők, visszaszámlálás az újraindításig. Az oldalnak két füle van, mert két út van: a panel maga küld üzeneteket RConon át, a DayZ pedig a saját db/messages.xml fájljában lévőket mutatja.",
    "steps": [
     {
      "title": "Üdvözöld a játékosokat",
-     "body": "Írd meg, mit olvas a játékos csatlakozás után — azonnal vagy néhány perccel később. Több üdvözlés egymás után jelenik meg."
+     "body": "A paneltől → Amikor egy játékos csatlakozik: csak az a játékos látja, legalább egy perccel azután, hogy megjelent a világban. Szúrj be egy értéket, például {player}, {online} vagy {restartIn}; az előnézet úgy mutatja a szöveget, ahogy most érkezne meg."
     },
     {
      "title": "Időzített emlékeztetők",
-     "body": "Szabályok, a Discord-link, egy esemény: az emlékeztető N percenként ismétlődik, amíg a szerver fut."
+     "body": "„Megadott időpontokban” és „Néhány percenként”: szabályok, a Discord linkje, egy esti esemény. Gépelés közben mentődnek, és azonnal működnek, újraindítás nélkül."
     },
     {
      "title": "Az újraindítás visszaszámlálása",
-     "body": "Kapcsold be, és állítsd be a perceket: a DayZ figyelmezteti a játékosokat, és a végén leállítja a szervert. A panel tudja, hogy ez a leállás újraindítás, újra elindítja a szervert, és nem számolja összeomlásnak."
+     "body": "A messages.xml fülön kapcsold be, és állítsd be a perceket: a játékosok figyelmeztetést kapnak, a végén pedig a szerver leáll. A panel tudja, hogy ez a leállás újraindítás, ismét elindítja a szervert, és nem számítja összeomlásnak."
     }
    ],
    "tips": [
-    "Ezekhez az üzenetekhez nem kell RCon: a DayZ maga mutatja őket.",
+    "A DayZ 1.30 linuxos szervere beolvassa a messages.xml fájlt, de a játékosoknak semmit sem mutat – ez a játék hibája. Ott a panel maga küldi ezeket az üzeneteket RConon át.",
     "A Haladó egy újraindítási ciklust idővonalon, minden üzenetet az összes beállításával és a fájlt XML-ként mutatja — a megjegyzések megmaradnak.",
-    "A panel saját közleményei (RCon) ezen az oldalon lejjebb a másik út: a nap egy adott időpontjában vagy pár percenként, amíg a szerver fut."
+    "Ha egy üzenet értéke éppen nem ismert – például nincs tervezett wipe –, az üzenet kimarad, nem pedig hiányosan megy el."
+   ]
+  },
+  {
+   "id": "restarts",
+   "title": "Újraindítások és wipe-ok",
+   "intro": "A DayZ csak induláskor olvassa be a fájljait, ezért a legtöbb módosítás újraindításra vár. A panel ütemezés szerint újraindítja a szervert, előbb figyelmezteti a játékosokat, és érvényesíti, ami várakozott: beállításokat, modokat, másik térképet, wipe-ot.",
+   "steps": [
+    {
+     "title": "Állítsd be az ütemezést",
+     "body": "Beállítások → Újraindítások és ütemezés: néhány óránként vagy megadott időpontokban, a kiválasztott napokon. Itt állítod be azt is, mikor kapjanak figyelmeztetést a játékosok, és mit olvassanak."
+    },
+    {
+     "title": "Halaszd el vagy fújd le az újraindítást",
+     "body": "Amíg visszaszámlálás tart, a felső sáv mutatja. A gombjával az újraindítás 5 perctől 2 óráig elhalasztható vagy lefújható, és a játékosok is értesülnek róla."
+    },
+    {
+     "title": "Tervezd meg a wipe-okat",
+     "body": "Wipe: a következő újraindításkor, visszaszámlálás után vagy azonnal – vagy magától, például minden hónap első csütörtökén. Törölj mindent, vagy csak a világot, hogy a játékosok megtartsák a karaktereiket. A visszaszámlálás jelzi a játékosoknak, hogy wipe jön."
+    },
+    {
+     "title": "Válts teljes beállításkészletek között",
+     "body": "A konfigurációs profil egy teljes, elnevezett beállításkészlet: több loot hétvégén, egy különleges esemény. A szerver neve melletti címke mutatja, melyik van használatban, és átvált egy másikra, a következő újraindításkor vagy azonnal. Ütemezés is válthat közöttük."
+    }
+   ],
+   "tips": [
+    "Wipe után a régi világ csak félrekerül: a Wipe → Korábbi wipe-ok álló szerver mellett visszateszi. Te döntöd el, hány régi világ maradjon meg.",
+    "Összeomlás után a panel újra elindítja a szervert, de a tervezett wipe ilyenkor nem történik meg: rendes újraindításra vár."
    ]
   },
   {
@@ -229,6 +257,29 @@
    ]
   },
   {
+   "id": "holidays",
+   "title": "Ünnepek",
+   "intro": "A karácsonyfák, a Mikulás szánjai, a húsvéti tojások, a máglyák és a tökfejek egész évben ott vannak a DayZ fájljaiban, csak ki vannak kapcsolva. A panel az ünnepre bekapcsolja őket, utána pedig mindent visszaállít. Mod nem kell hozzá.",
+   "steps": [
+    {
+     "title": "Kapcsolj be egy ünnepet",
+     "body": "Az „Ünnepek” oldalon nyomd meg a „Be” gombot az újév, a halloween vagy egy másik ünnep mellett. A „Mutasd, mit hoz” mindent felsorol, a térképeden lévő helyek számával együtt."
+    },
+    {
+     "title": "Vagy jöjjön minden évben",
+     "body": "Válaszd a „Minden évben” lehetőséget, és add meg a napokat. Az ünnep magától kezdődik és ér véget, a szerver aznapi újraindításával."
+    },
+    {
+     "title": "Válaszd ki, mi jöjjön",
+     "body": "Kapcsold ki, amit nem szeretnél, és állítsd be, mennyi dolog legyen a térképen. A szerver születésnapja ugyanígy működik, egy általad választott napon: ajándékok, partikellékek és tűzijáték."
+    }
+   ],
+   "tips": [
+    "A panel megjegyez minden számot, amelyet átír, és visszaírja a régit. Amit az ünnep alatt te módosítasz, az úgy marad, ahogy beállítottad.",
+    "Ha a térképen nincs hely a karácsonyfáknak, a panel választ néhányat a városok közepén. Az „Eseménypontok” oldal mutatja, hol állnak."
+   ]
+  },
+  {
    "id": "maps",
    "title": "Térképek, események és járművek",
    "intro": "Minden, ami a térképen történik, a küldetésmappában található. Ezek az oldalak közvetlenül onnan olvasnak: a domborzat, a loot-tierek, az épületek és a szennyezett zónák a saját küldetésfájljaidból rajzolódnak ki, így a térkép megfelel a szerverednek — a modos térképeket is beleértve.",
@@ -248,8 +299,31 @@
    ],
    "tips": [
     "Nincs mellékelt térképkép — a rétegek a küldetésfájljaidból származnak. Fotószerű térképhez tölts be saját felülnézeti képet a térkép beállításaiban.",
-    "A többi szerkesztőhöz hasonlóan ezek az oldalak is csak leállított szervernél mentenek.",
+    "Amit ezeken az oldalakon a szerver futása közben módosítasz, az a következő újraindításkor lép életbe.",
     "Minden térképen van vonalzó (távolságmérés, koordináták másolása) és adminjelölők — jegyzetek, például egy klán bázisa vagy egy kereskedő, amelyeket a szerver minden adminja minden térképen lát. A Hőtérkép az adminnaplóból hozzáadja az építkezést, a raideket és a rejtekhelyeket; az Élő térkép megmutatja, merre jártak a játékosok."
+   ]
+  },
+  {
+   "id": "objects",
+   "title": "Saját objektumok",
+   "intro": "Kereskedőtábor, híd, egész katonai bázis: a játék olyan épületeket és tárgyakat is le tud rakni, amelyek az alaptérképen nincsenek. A küldetés mappájában lévő fájlokból olvassa be őket, a játékosoknak semmit sem kell letölteniük.",
+   "steps": [
+    {
+     "title": "Építs egy helyszínt, vagy fogj egy készet",
+     "body": "A DayZ Editor, a Műhely ingyenes modja, közvetlenül a játék világában enged építeni. A panel beolvassa a projektjeit, az Expansion térképeit, a játék saját .json listáit és az init.c SpawnObject sorait."
+    },
+    {
+     "title": "Add hozzá a szerverhez",
+     "body": "Saját objektumok → Objektumok hozzáadása: húzd be a fájlokat, vagy illeszd be a sorokat. A panel átalakítja őket, felveszi a játék listájára a cfggameplay.json fájlban, és megmondja, mit kellett kihagyni."
+    },
+    {
+     "title": "Ellenőrizd a térképen",
+     "body": "Minden objektum egy pont a térképen. A pirosakkal baj van: ismeretlen osztály, térképen kívüli hely, ismétlődés. Egész fájlokat kapcsolhatsz be és ki, vagy egyes objektumokat távolíthatsz el; a módosítást a következő újraindítás hozza."
+    }
+   ],
+   "tips": [
+    "A modból származó épületek csak addig jelennek meg, amíg az a mod be van kapcsolva.",
+    "A „Saját objektumok” réteg a többi térképen is megmutatja őket: jól jön, ha egy új helyszín köré eseménypontokat és zónákat teszel."
    ]
   },
   {
@@ -271,7 +345,7 @@
     }
    ],
    "tips": [
-    "A wipe törli a világ mentett állapotát — játékosokat, járműveket, bázisokat. A loot-táblák és konfigurációk érintetlenek maradnak. A mappák előbb félre kerülnek, így egy tévedésből indított wipe kézzel visszaállítható.",
+    "A wipe csak a mentett világot távolítja el – a játékosokat, a járműveket, a bázisokat; a loottáblák és a beállítások maradnak. A régi világ félrekerül, és visszatehető: lásd „Újraindítások és wipe-ok”.",
     "Az összeomlás-felügyelő újraindítja a szervert, ha magától kilép. Öt percen belüli három összeomlás után leáll, és helyette figyelmeztetést mutat — az összeomlási hurokhoz ember kell, nem újabb újraindítás.",
     "A Beállítások → Általános → Automatikus indítás a számítógéppel együtt indítja a kezelőt, és minden szerver indulhat a kezelővel — áramszünet után minden magától visszajön.",
     "Ha a kezelő váratlanul bezárul, az őr újraindítja a tálcán (legfeljebb háromszor 15 percen belül), és a vezérlőpult jelzi — a Windows összeomlási bejegyzésével, ha van ilyen. Kikapcsolható: Beállítások → Általános."
@@ -297,7 +371,7 @@
    ],
    "tips": [
     "A konfiguráció érvényességét mutató csempe a teljes ellenőrzőt futtatja, ami egy nagy küldetésnél eltart egy ideig — egy-két másodperccel a többi csempe után töltődik be.",
-    "Mentés visszaállításához le kell állítani a szervert, mint minden más konfigurációs módosításhoz."
+    "Egyetlen fájl bármikor visszaállítható; a futó szerver a következő újraindításkor veszi át. Egy teljes biztonsági mentés (.zip) visszaállításához a szervernek állnia kell."
    ]
   },
   {
@@ -346,7 +420,7 @@
     }
    ],
    "tips": [
-    "A skálázás és a sablonok is küldetésfájlokat írnak, ezért a mentésükhöz le kell állítani a szervert."
+    "A skálázás és az előbeállítások is a küldetés fájljaiba írnak. A futó szerver a következő újraindításkor veszi át az új számokat."
    ]
   },
   {
@@ -368,7 +442,7 @@
     }
    ],
    "tips": [
-    "Mentéshez a szervernek állnia kell; a fájl régi változata előbb az Előzményekbe kerül.",
+    "A futó szerver a következő újraindításkor veszi át a mentett értékeket; a fájl régi változata előbb az Előzményekbe kerül.",
     "Egy DayZ-frissítés új cfggameplay.json-beállításokat hozhat: a panel csak azokat kínálja, amelyeket a szervered buildje olvas.",
     "A Szerver oldal ugyanígy képekben mutatja a serverDZ.cfg beállításait."
    ]
@@ -416,7 +490,32 @@
    ],
    "tips": [
     "Nincs adminnapló — nincsenek játékosok: az előzményekhez a -adminlog indítási paraméter kell (Szerver oldal → Indítási paraméterek).",
-    "Kitiltások → „Kitiltás ID alapján” olyasvalakit is kitilt, aki nincs a szerveren: illeszd be a Steam64 ID-t a Steam-profilja linkjéből, a játékos-ID-t az adminnaplóból, egy BattlEye GUID-ot vagy egy IP-címet."
+    "Kitiltások → „Kitiltás ID alapján” olyasvalakit is kitilt, aki nincs a szerveren: illeszd be a Steam64 ID-t a Steam-profilja linkjéből, a játékos-ID-t az adminnaplóból, egy BattlEye GUID-ot vagy egy IP-címet.",
+    "Az „Elsőbbség a várólistán” fül a kiválasztott játékosokat a teli szerver várólistájának elejére teszi, végleg vagy egy adott napig. Helyet nem tart fenn nekik.",
+    "A játékosok a játékból is írhatnak neked: #toadmin és a szöveg a chatben. Az „Üzenetek” fülre, az áttekintésre és – ha bekapcsolod – a Discordra érkezik."
+   ]
+  },
+  {
+   "id": "admin",
+   "title": "Adminpanel",
+   "intro": "Lásd és kezeld a futó játékot: ki hol van, mi van nála, a járműveket, az időt és az időjárást. A panel ezt saját kis szervermoddal teszi — a játékosok semmit sem töltenek le.",
+   "steps": [
+    {
+     "title": "Kapcsold be",
+     "body": "Nyisd meg az Adminpanelt, nyomd meg a Bekapcsolás gombot, és indítsd újra a szervert. Az oldal kapcsolódik, amint betölt a térkép."
+    },
+    {
+     "title": "Segíts egy játékosnak, vagy tartsd fel",
+     "body": "Kattints egy játékosra a térképen vagy a listában: gyógyítás, teleportálás, tárgy vagy készlet adása, rögzítés, a felszerelés megnézése. Jelölj ki többet, ha egyszerre mindnél ezt tennéd."
+    },
+    {
+     "title": "Parancsok a játék csevegésében",
+     "body": "Add meg az adminokat Steam ID szerint. Ők a /heal, /tp vagy /car parancsot írják a szokásos csevegésbe, a /help mindet felsorolja. Más nem kap választ."
+    }
+   ],
+   "tips": [
+    "A „Külön ablak” csak ezt az oldalt hagyja meg: nyisd meg a Steam átfedés böngészőjében (Shift+Tab), és a panel ott van a játékban.",
+    "Minden, ami történt, a Naplóba kerül: ki, mikor és kivel."
    ]
   },
   {
@@ -585,8 +684,8 @@
   "weather.timePreset": "Beállítja a játékbeli órát a szerver indításakor. A SystemTime a géped óráját követi; egy rögzített érték mindig ugyanabban az órában indítja a térképet.",
   "weather.transition": "Mennyire fokozatosan változik az időjárás. A Sima kb. fél óra alatt, kis lépésekben vált, mint a vanilla DayZ. A Gyors két perc alatt bejárhatja a teljes tartományt — ettől tűnik az időjárás villanykapcsolónak.",
   "weather.wind": "Szélsebesség m/s-ban. A felhők mozgását hajtja, és a dinamikus kapcsolóval azt is, milyen gyorsan változik az időjárás.",
-  "wipe": "Törli a világ mentett állapotát: játékosok, járművek, bázisok. A loot-táblák és konfigurációk érintetlenek maradnak. A mappák félre kerülnek, nem törlődnek, így egy tévedés kézzel visszacsinálható.",
-  "wipe.undo": "A wipe a világ mappáit a .dayz-manager/wipes/<timestamp>/ mappába helyezi, ahelyett hogy törölné őket, így visszafordítható marad — amíg a szerver újra fel nem építi azt az állapotot; onnantól a régi világ visszarakása eltemetné az újat.",
+  "wipe": "Új világgal indítja a szervert. A „Minden” a karaktereket is elviszi; a „Csak a világ” meghagyja a játékosoknak a karaktereiket és a náluk lévő holmit. A loottáblákhoz és a beállításokhoz nem nyúl, a régi világ pedig félrekerül, így visszatehető.",
+  "wipe.undo": "A wipe a világ mappáit nem törli, hanem ide helyezi át: .dayz-manager/wipes/<dátum>/. Egy világ visszatételéhez állítsd le a szervert; a mostani világ előbb félrekerül, így egyik esetben sem vész el semmi.",
   "server.adminLogPlayerList": "5 percenként beírja minden játékos pozícióját az adminnaplóba (.ADM). Az élő térkép ezt használja: nélküle egy játékos pontja csak csatlakozáskor, harcban és chatben mozdul.",
   "server.adminLogPlayerHitsOnly": "Csak a játékosokat ért találatokat naplózza, a fertőzötteket és állatokat érteket kihagyja, így az adminnapló jóval kisebb marad.",
   "server.adminLogPlacement": "Beírja az adminnaplóba a csapdák, sátrak és más lehelyezhető tárgyak lehelyezését.",
@@ -608,7 +707,9 @@
   "server.logFile": "A profilmappa fájlja, amelybe a szerver a konzolkimenetét írja (például server_console.log). Üres: nem íródik.",
   "server.motd": "A nap üzenete: ezek a sorok egymás után, motdInterval másodpercenként jelennek meg a chatben, miután egy játékos belép. Időzített emlékeztetőkhöz és újraindítási visszaszámláláshoz a Szerverüzenetek oldal (messages.xml) való.",
   "srvupd": "A SteamCMD letölti a DayZ-szervert (223350-es Steam-alkalmazás, a kísérleti 1042420) ennek a szervernek a mappájába. Frissítés előtt a panel félreteszi a fájljaidat — serverDZ.cfg, dayzsetting.xml, tiltó- és fehérlista, battleye-beállítások és minden küldetésfájl a világmentés kivételével —, utána pedig visszateszi mindazokat, amiket módosítottál; a Bohemia új változata mellette marad összehasonlításra és átvételre. A sosem módosított fájlok az új változatot kapják. Frissítés közben a szervernek állnia kell.",
-  "srvupd.mode": "Amikor a Bohemia nagy patchet ad ki, a küldetésfájlokat és a modokat gyakran módosítani kell, mielőtt a szerver újra futna: ilyenkor válaszd a „Csak értesítés” módot, és frissíts kézzel, amikor kész vagy. Az „Automatikus telepítés” nyugodt hetekre való: az ellenőrzés megtalálja az új buildet, a szerver a szokásos visszaszámlálással újraindul, és azon jön vissza. Ugyanannál a buildnél a sikertelen frissítést nem próbálja újra magától."
+  "srvupd.mode": "Amikor a Bohemia nagy patchet ad ki, a küldetésfájlokat és a modokat gyakran módosítani kell, mielőtt a szerver újra futna: ilyenkor válaszd a „Csak értesítés” módot, és frissíts kézzel, amikor kész vagy. Az „Automatikus telepítés” nyugodt hetekre való: az ellenőrzés megtalálja az új buildet, a szerver a szokásos visszaszámlálással újraindul, és azon jön vissza. Ugyanannál a buildnél a sikertelen frissítést nem próbálja újra magától.",
+  "wipe.sched": "A wipe mindig újraindítással jár. A megadott időben a szerver a szokásos visszaszámlálással és a saját figyelmeztetéseddel újraindul. Ha a szerver épp ki van kapcsolva, a wipe a következő indítására vár; összeomlás után is tovább vár.",
+  "cfgprofiles.now": "Az a profil, amelynek a beállításait a szerver használja. Bármelyik oldalon módosítasz valamit, az ehhez tartozik: mentsd a módosításokat a profilba, vagy vesd el őket, és kapd vissza a mentett állapotot."
  },
  "gameplay": {
   "version": "A fájl formátumverziója. A DayZ írja — hagyd úgy, ahogy van.",
@@ -708,7 +809,9 @@
   "protectionTime": "Másodpercek, ameddig a számzár túl sok hibás kód után elutasítja a bevitelt.",
   "protectionResetTime": "Másodpercek, amelyek után a számzár elfelejti a hibás kódokat, és újra nulláról számol.",
   "SandstormData": "Homokviharok (Nasdara).",
-  "sandstormFrequency": "Milyen gyakran jönnek homokviharok: 0 = soha, 1 = mint a játékban, 2 = kétszer olyan gyakran."
+  "sandstormFrequency": "Milyen gyakran jönnek homokviharok: 0 = soha, 1 = mint a játékban, 2 = kétszer olyan gyakran.",
+  "motorbikeDecayMultiplier": "Milyen gyorsan romlanak a motorkerékpárok, ha 300 m-en belül nincs játékos. 1 = mint a játékban, 0 = egyáltalán nem. Az oldalára dőlt motor 4-szer gyorsabban, a területzászló közelében lévő lassabban romlik.",
+  "carDecayMultiplier": "Milyen gyorsan romlanak az autók, ha 300 m-en belül nincs játékos. 0 = egyáltalán nem, mint a játékban; 1 = olyan gyorsan, mint egy csónak vagy motorkerékpár."
  },
  "globals": {
   "AnimalMaxCount": "Az egyszerre élő állatok legnagyobb száma a térképen.",

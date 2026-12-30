@@ -35,6 +35,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"dayzmanager/internal/util"
 )
 
 const (
@@ -84,6 +86,7 @@ type authManager struct {
 	cfg        authConfig
 	sessions   map[string]*session
 	dirty      bool // sessions changed since the last flush
+	wrote      int  // how many times flushLocked wrote them (flush)
 	attempts   map[string]*loginAttempts
 	globalFail []time.Time
 	localToks  map[string]time.Time // sha256(token) → expiry
@@ -113,21 +116,26 @@ func newAuthManager(managerDir string, logger *log.Logger) *authManager {
 		cookie:    sessionCookie,
 	}
 	m.cfg.TrustLocalApp = true
-	if data, err := os.ReadFile(m.path); err == nil {
-		var c authConfig
-		if err := json.Unmarshal(data, &c); err != nil {
-			// A corrupt auth file must not silently open the panel: keep login
-			// required with no valid password, and say how to recover.
-			m.logf("auth.json is unreadable (%v) — login stays required; start the manager with -reset-login to recover", err)
-			m.cfg = authConfig{Enabled: true}
-		} else {
-			m.cfg = c
-		}
+	data, err := util.ReadIfThere(m.path)
+	var c authConfig
+	if err == nil && data != nil {
+		err = json.Unmarshal(data, &c)
 	}
-	if m.cfg.Enabled && (m.cfg.User == "" || m.cfg.Hash == "") {
+	switch {
+	case err != nil:
+		// A login that cannot be read must not silently open the panel (the
+		// file can be broken, or belong to the account the manager ran under
+		// before): it stays required, with no valid password, and the log
+		// says how to recover.
+		m.logf("auth.json cannot be read (%v) — login stays required and nobody can sign in; make the file readable and start the manager again, or start it with -reset-login", err)
+		m.cfg = authConfig{Enabled: true}
+	case data != nil:
+		m.cfg = c
+	}
+	if err == nil && m.cfg.Enabled && (m.cfg.User == "" || m.cfg.Hash == "") {
 		m.logf("panel login is enabled but has no credentials — start the manager with -reset-login to recover")
 	}
-	if data, err := os.ReadFile(m.sessPath); err == nil {
+	if data, err := util.ReadFile(m.sessPath); err == nil {
 		var list []*session
 		if json.Unmarshal(data, &list) == nil {
 			now := time.Now().Unix()
@@ -229,10 +237,8 @@ func (m *authManager) saveConfigLocked() error {
 	return writePrivateFile(m.path, data)
 }
 
-func (m *authManager) flushLocked() error {
-	if !m.dirty {
-		return nil
-	}
+// sessionsLocked is what sessions.json has to hold now.
+func (m *authManager) sessionsLocked() ([]byte, error) {
 	list := make([]*session, 0, len(m.sessions))
 	now := time.Now().Unix()
 	for _, s := range m.sessions {
@@ -241,22 +247,48 @@ func (m *authManager) flushLocked() error {
 		}
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Created < list[j].Created })
-	data, err := json.MarshalIndent(list, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := writePrivateFile(m.sessPath, data); err != nil {
-		return err
-	}
-	m.dirty = false
-	return nil
+	return json.MarshalIndent(list, "", "  ")
 }
 
-// flush persists session changes (lastSeen updates are batched).
+func (m *authManager) flushLocked() error {
+	if !m.dirty {
+		return nil
+	}
+	data, err := m.sessionsLocked()
+	if err == nil {
+		err = writePrivateFile(m.sessPath, data)
+	}
+	if err == nil {
+		m.dirty = false
+		m.wrote++
+	}
+	return err
+}
+
+// flush persists session changes (lastSeen updates are batched). Every request
+// needs the lock, so it is not held while the disk works.
 func (m *authManager) flush() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.flushLocked(); err != nil {
+	if !m.dirty {
+		return
+	}
+	data, err := m.sessionsLocked()
+	if err == nil {
+		m.dirty = false
+		wrote := m.wrote
+		m.mu.Unlock()
+		err = writePrivateFile(m.sessPath, data)
+		m.mu.Lock()
+		if err != nil {
+			m.dirty = true // again in a minute
+		} else if m.wrote != wrote {
+			// Somebody signed in or out meanwhile: the file must show it.
+			m.dirty = true
+			err = m.flushLocked()
+		}
+	}
+	if err != nil {
 		m.logf("save sessions: %v", err)
 	}
 }
@@ -266,11 +298,7 @@ func writePrivateFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return util.WriteFile(path, data, 0o600)
 }
 
 // ---------------------------------------------------------------- passwords

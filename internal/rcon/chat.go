@@ -172,9 +172,19 @@ func (m *Manager) forgetEcho(text string) {
 }
 
 // recordSent records a delivered message in the feed/archive as sent by the
-// manager. Its echo must already be registered with expectEcho; if the relay
-// has not been seen yet, the entry now expires echoTTL after delivery.
+// manager. Its echo must already be registered with expectEcho.
 func (m *Manager) recordSent(channel, to, text string) {
+	m.settleEcho(text)
+	m.feedSent(channel, to, text)
+}
+
+func (m *Manager) feedSent(channel, to, text string) {
+	m.appendChat(ChatMsg{At: time.Now().UnixMilli(), Channel: channel, Text: text, Source: ChatFromManager, To: to})
+}
+
+// settleEcho: the message was delivered. If its relay has not been seen yet,
+// the entry of expectEcho now expires echoTTL after delivery.
+func (m *Manager) settleEcho(text string) {
 	now := time.Now()
 	t := strings.TrimSpace(text)
 	m.chatMu.Lock()
@@ -185,7 +195,6 @@ func (m *Manager) recordSent(channel, to, text string) {
 		}
 	}
 	m.chatMu.Unlock()
-	m.appendChat(ChatMsg{At: now.UnixMilli(), Channel: channel, Text: text, Source: ChatFromManager, To: to})
 }
 
 func (m *Manager) isOwnEcho(text string) bool {

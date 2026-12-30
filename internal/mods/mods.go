@@ -17,6 +17,7 @@
 package mods
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -207,7 +208,7 @@ func InstallFrom(serverDir, src, modName string) error {
 		_ = os.RemoveAll(staging)
 		return fmt.Errorf("copy mod: %w", err)
 	}
-	if err := os.Rename(staging, dst); err != nil {
+	if err := util.RenameWithin(scanPatience, staging, dst); err != nil {
 		_ = os.RemoveAll(staging)
 		return fmt.Errorf("install mod: %w", err)
 	}
@@ -218,6 +219,11 @@ func InstallFrom(serverDir, src, modName string) error {
 	}
 	return nil
 }
+
+// scanPatience is how long a copied mod waits to get its name: a virus scanner
+// looks through the new files first, and Windows does not rename a folder with
+// an open file in it.
+const scanPatience = 10 * time.Second
 
 // checkDiskSpace fails fast if the target volume looks too small for a mod
 // copy. We require free space >= 1.2x the source size — a 20% headroom covers
@@ -284,14 +290,14 @@ func updateFrom(serverDir, src, modName string) error {
 	backup := dst + ".old"
 	_ = os.RemoveAll(backup)
 	if _, err := os.Stat(dst); err == nil {
-		if err := os.Rename(dst, backup); err != nil {
+		if err := util.Rename(dst, backup); err != nil {
 			_ = os.RemoveAll(staging)
 			return fmt.Errorf("move old mod aside: %w", err)
 		}
 	}
-	if err := os.Rename(staging, dst); err != nil {
+	if err := util.RenameWithin(scanPatience, staging, dst); err != nil {
 		// try to restore old
-		_ = os.Rename(backup, dst)
+		_ = util.RenameWithin(scanPatience, backup, dst)
 		_ = os.RemoveAll(staging)
 		return fmt.Errorf("swap in updated mod: %w", err)
 	}
@@ -304,26 +310,46 @@ func updateFrom(serverDir, src, modName string) error {
 }
 
 // UpdateAll updates every installed mod that has a fresher source copy.
-// Returns the list of mods it actually touched.
-func UpdateAll(serverDir, srcDir string) ([]string, error) {
+// Returns the list of mods it actually touched, with an error naming the ones
+// that failed: one broken mod does not keep the others from updating. Mods in
+// use (a running server has them loaded; nil: none is) are left as they are
+// and returned as later.
+func UpdateAll(serverDir, srcDir string, inUse func(name string) bool) (updated, later []string, err error) {
 	if srcDir == "" {
-		return nil, ErrNoSource
+		return nil, nil, ErrNoSource
 	}
 	list, err := List(serverDir, srcDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var updated []string
+	var errs []error
 	for _, m := range list {
 		if !m.UpdateAvailable {
 			continue
 		}
+		if inUse != nil && inUse(m.Name) {
+			later = append(later, m.Name)
+			continue
+		}
 		if err := Update(serverDir, srcDir, m.Name); err != nil {
-			return updated, fmt.Errorf("update %s: %w", m.Name, err)
+			errs = append(errs, fmt.Errorf("%s: %w", m.Name, err))
+			continue
 		}
 		updated = append(updated, m.Name)
 	}
-	return updated, nil
+	return updated, later, joinErrors(errs)
+}
+
+// joinErrors is errors.Join on one line (the log and the panel show it).
+func joinErrors(errs []error) error {
+	if len(errs) == 0 {
+		return nil
+	}
+	parts := make([]string, 0, len(errs))
+	for _, e := range errs {
+		parts = append(parts, e.Error())
+	}
+	return errors.New(strings.Join(parts, "; "))
 }
 
 // SyncAllResult describes what SyncAll did so the UI can show a detailed toast
@@ -332,6 +358,7 @@ type SyncAllResult struct {
 	Installed    []string `json:"installed"`
 	Updated      []string `json:"updated"`
 	Skipped      []string `json:"skipped"` // already up to date
+	Later        []string `json:"later"`   // in use by the running server: updated at its restart
 	WorkshopDir  string   `json:"workshopDir"`
 	Total        int      `json:"total"`        // mods seen in the source
 	NotInstalled int      `json:"notInstalled"` // (before sync) waiting for install
@@ -342,8 +369,8 @@ type SyncAllResult struct {
 // source mod missing on the server is installed, every outdated one is
 // updated. Nothing is removed — if a mod is only present server-side (user
 // copied manually, or the Workshop version was unsubscribed) it stays. Keys
-// are synced once at the end.
-func SyncAll(serverDir, srcDir string, only []string) (*SyncAllResult, error) {
+// are synced once at the end. Mods in use are not touched, as in UpdateAll.
+func SyncAll(serverDir, srcDir string, only []string, inUse func(name string) bool) (*SyncAllResult, error) {
 	if srcDir == "" {
 		return nil, ErrNoSource
 	}
@@ -356,6 +383,7 @@ func SyncAll(serverDir, srcDir string, only []string) (*SyncAllResult, error) {
 		filter[n] = true
 	}
 	res := &SyncAllResult{WorkshopDir: srcDir}
+	var errs []error // a mod that fails does not keep the others back
 	for _, m := range list {
 		if m.AvailableInWorkshop {
 			res.Total++
@@ -374,12 +402,16 @@ func SyncAll(serverDir, srcDir string, only []string) (*SyncAllResult, error) {
 		switch {
 		case !m.InstalledInServer:
 			if err := Install(serverDir, srcDir, m.Name); err != nil {
-				return res, fmt.Errorf("install %s: %w", m.Name, err)
+				errs = append(errs, fmt.Errorf("%s: %w", m.Name, err))
+				continue
 			}
 			res.Installed = append(res.Installed, m.Name)
+		case m.UpdateAvailable && inUse != nil && inUse(m.Name):
+			res.Later = append(res.Later, m.Name)
 		case m.UpdateAvailable:
 			if err := Update(serverDir, srcDir, m.Name); err != nil {
-				return res, fmt.Errorf("update %s: %w", m.Name, err)
+				errs = append(errs, fmt.Errorf("%s: %w", m.Name, err))
+				continue
 			}
 			res.Updated = append(res.Updated, m.Name)
 		default:
@@ -389,7 +421,7 @@ func SyncAll(serverDir, srcDir string, only []string) (*SyncAllResult, error) {
 	// One final key sync catches any bikeys that may have moved between
 	// subfolders during the update.
 	_ = SyncKeys(serverDir, nil)
-	return res, nil
+	return res, joinErrors(errs)
 }
 
 // ValidName checks a mod folder name: "@" plus a single path element. A name
@@ -425,7 +457,7 @@ func Uninstall(serverDir, modName string) error {
 	}
 	keyNames := collectKeyNames(modDir)
 
-	if err := os.RemoveAll(modDir); err != nil {
+	if err := util.RemoveAll(modDir); err != nil {
 		return err
 	}
 	forgetTree(modDir)
@@ -510,14 +542,11 @@ func collectKeyNames(modDir string) []string {
 // into a symlink at its root, so we have to resolve before walking — DayZ
 // Launcher mounts !Workshop/@Mod entries as junctions.
 //
-// Since Go 1.23, EvalSymlinks leaves Windows junctions alone and Lstat reports
-// them as irregular files, not folders: a junction is then read by hand.
-// Walking one unresolved copied nothing and failed with "Incorrect function"
-// (a folder read as a file), and the mod showed 0 B.
+// The link is read by hand: EvalSymlinks looks at every folder of the path on
+// the disk (four fifths of the time it took to list the mods), and since Go
+// 1.23 it leaves junctions alone. Folders above that are links need nothing,
+// the system follows them itself.
 func resolveSymlink(dir string) string {
-	if r, err := filepath.EvalSymlinks(dir); err == nil && r != "" {
-		dir = r
-	}
 	for i := 0; i < 8; i++ {
 		fi, err := os.Lstat(dir)
 		if err != nil || fi.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
@@ -534,6 +563,10 @@ func resolveSymlink(dir string) string {
 	}
 	return dir
 }
+
+// RealDir is the folder a mod's files lie in: the target when the mod is
+// linked. filepath.Walk does not go into a link it is given.
+func RealDir(dir string) string { return resolveSymlink(dir) }
 
 // isLink reports a symlink or a junction met inside a walk.
 func isLink(info os.FileInfo) bool {
@@ -649,7 +682,7 @@ func copyFile(src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	in, err := os.Open(src)
+	in, err := util.Open(src)
 	if err != nil {
 		return err
 	}
@@ -681,7 +714,7 @@ func readMeta(modDir string) modMeta {
 	if modDir == "" {
 		return modMeta{}
 	}
-	data, err := os.ReadFile(filepath.Join(modDir, "meta.cpp"))
+	data, err := util.ReadFile(filepath.Join(modDir, "meta.cpp"))
 	if err != nil {
 		return modMeta{}
 	}

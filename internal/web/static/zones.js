@@ -31,8 +31,8 @@ Views.zones = async (root) => {
   try { d = await api.get('/api/zones'); }
   catch (e) { handleErr(e); return; }
   if (myNav !== _navSeq) return;
-  const running = !!d.running;
-  if (running) root.append(runningBanner());
+  const locked = editLocked();
+  if (State.serverStatus.running) root.append(runningBanner());
   if (d.invalid) {
     root.append(h('div', { class: 'warning-bar err-bar' }, [
       h('span', { class: 'grow', i18n: 'zones.invalid' }),
@@ -61,7 +61,7 @@ Views.zones = async (root) => {
 
   // ---- the save bar
   const barText = h('span', { i18n: 'zones.unsaved' });
-  const saveBtn = h('button', { type: 'button', class: 'primary small', i18n: 'action.save', disabled: running, onclick: (e) => withBusy(e.currentTarget, save) });
+  const saveBtn = h('button', { type: 'button', class: 'primary small', i18n: 'action.save', disabled: locked, onclick: (e) => withBusy(e.currentTarget, save) });
   const bar = h('div', { class: 'sticky-save', hidden: true }, [
     barText, h('span', { class: 'grow' }),
     h('button', { type: 'button', class: 'secondary small', i18n: 'action.discard', onclick: async () => {
@@ -85,11 +85,15 @@ Views.zones = async (root) => {
   };
 
   // ---- toolbar: what a click on the map does
-  const modeBtn = (id, icon) => h('button', { type: 'button', class: 'seg-btn' + (mode === id ? ' active' : ''), 'data-mode': id,
-    onclick: () => { mode = id; for (const b of modes.children) b.classList.toggle('active', b.dataset.mode === id); gm.svg.dataset.mode = id; } },
+  const setMode = (id) => {
+    mode = id;
+    for (const b of modes.children) { const on = b.dataset.mode === id; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
+    gm.svg.dataset.mode = id;
+  };
+  const modeBtn = (id, icon) => h('button', { type: 'button', class: 'seg-btn', 'data-mode': id, onclick: () => setMode(id) },
   [h('span', { html: svgIcon(icon, 14) }), h('span', { i18n: 'zones.mode.' + id })]);
   const modes = h('div', { class: 'seg zones-modes', role: 'group' }, [modeBtn('select', 'i-edit'), modeBtn('zone', 'i-plus'), modeBtn('safe', 'i-shield')]);
-  gm.svg.dataset.mode = mode;
+  setMode(mode);
   const dynSw = h('input', { type: 'checkbox', class: 'switch' });
   dynSw.checked = showDyn;
   dynSw.onchange = () => { showDyn = dynSw.checked; render(); };
@@ -110,7 +114,7 @@ Views.zones = async (root) => {
 
   // ---- adding with a click on the map
   gm.svg.addEventListener('click', (e) => {
-    if (running || mode === 'select') {
+    if (locked || mode === 'select') {
       if (mode === 'select' && sel >= 0 && !e.target.closest('.zone-g')) { sel = -1; render(); renderSide(); }
       return;
     }
@@ -125,9 +129,7 @@ Views.zones = async (root) => {
       if (!(a.Data.Radius > 0)) a.Data.Radius = 100;
       areas().push(a);
       sel = areas().length - 1;
-      mode = 'select';
-      for (const b of modes.children) b.classList.toggle('active', b.dataset.mode === 'select');
-      gm.svg.dataset.mode = mode;
+      setMode('select');
     } else {
       safe().push([Math.round(wx), Math.round(wz)]);
     }
@@ -168,7 +170,7 @@ Views.zones = async (root) => {
       label.textContent = a.AreaName || '';
       const centre = svgEl('circle', { cx: sx, cy: sy, r: i === sel ? hr : dot, class: 'zone-centre' }, g);
       mapPointDrag(gm, g, {
-        locked: () => running,
+        locked: () => locked,
         onMove: (wx, wz) => {
           pos[0] = Math.round(wx); pos[2] = Math.round(wz);
           const [nx, ny] = gm.w2s(pos[0], pos[2]);
@@ -183,7 +185,7 @@ Views.zones = async (root) => {
       // The edge handle of the selected zone resizes it. On a zone a few
       // pixels across it would cover the centre (a press to move it resized
       // it): it keeps at least a little way out to the right.
-      if (i === sel && !running) {
+      if (i === sel && !locked) {
         const clear = hr * 2.6;
         const handleAt = () => {
           const [cx, cy] = gm.w2s(pos[0], pos[2]);
@@ -218,7 +220,7 @@ Views.zones = async (root) => {
       const s = gm.ptR(4.5);
       const mark = svgEl('rect', { x: sx - s, y: sy - s, width: s * 2, height: s * 2, rx: s * 0.4, class: 'zone-safe-m' }, g);
       mapPointDrag(gm, g, {
-        locked: () => running,
+        locked: () => locked,
         onMove: (wx, wz) => {
           p[0] = Math.round(wx); p[1] = Math.round(wz);
           const [nx, ny] = gm.w2s(p[0], p[1]);
@@ -229,6 +231,7 @@ Views.zones = async (root) => {
         onDelete: () => { safe().splice(i, 1); changed(); },
       });
     });
+    mapLabels(gm, gm.layer.querySelector('.zone-g.sel'));
     const gas = areas().filter(zoneIsGas).length;
     counts.textContent = tn('zones.count', { n: gas }) + ' · ' + tn('zones.safeCount', { n: safe().length });
   }
@@ -267,7 +270,7 @@ Views.zones = async (root) => {
     a.Data = a.Data || {};
     const pos = a.Data.Pos || (a.Data.Pos = [0, 0, 0]);
     const num = (val, onInput, attrs = {}) => {
-      const inp = h('input', { type: 'number', step: 'any', value: val ?? '', disabled: running, ...attrs });
+      const inp = h('input', { type: 'number', step: 'any', value: val ?? '', disabled: locked, ...attrs });
       inp.addEventListener('input', () => { const v = Number(inp.value); if (inp.value.trim() !== '' && Number.isFinite(v)) { onInput(v); changedSoft(); } });
       return inp;
     };
@@ -275,10 +278,10 @@ Views.zones = async (root) => {
       h('label', { for: assocId(el), text: t('zones.f.' + key) === 'zones.f.' + key ? key : t('zones.f.' + key) }), el,
       hintText ? h('small', { class: 'hint', text: hintText }) : null,
     ]);
-    const name = h('input', { type: 'text', value: a.AreaName || '', disabled: running });
+    const name = h('input', { type: 'text', value: a.AreaName || '', disabled: locked });
     name.addEventListener('input', () => { a.AreaName = name.value; changedSoft(); });
     const radius = num(a.Data.Radius, (v) => { a.Data.Radius = Math.max(1, v); slider.value = String(a.Data.Radius); });
-    const slider = h('input', { type: 'range', min: '10', max: '600', step: '5', value: String(a.Data.Radius || 100), disabled: running, 'aria-label': t('zones.f.Radius') });
+    const slider = h('input', { type: 'range', min: '10', max: '600', step: '5', value: String(a.Data.Radius || 100), disabled: locked, 'aria-label': t('zones.f.Radius') });
     slider.addEventListener('input', () => { a.Data.Radius = Number(slider.value); radius.value = slider.value; changedSoft(); });
     const fields = [
       field('AreaName', name),
@@ -297,7 +300,7 @@ Views.zones = async (root) => {
     keys.sort((x, y) => (ZONE_FIELDS.indexOf(x) + 1 || 99) - (ZONE_FIELDS.indexOf(y) + 1 || 99));
     const textField = (obj, k) => {
       const dl = 'zones-dl-' + k;
-      const inp = h('input', { type: 'text', value: obj[k] ?? '', disabled: running, list: dl, class: 'mono' });
+      const inp = h('input', { type: 'text', value: obj[k] ?? '', disabled: locked, list: dl, class: 'mono' });
       inp.addEventListener('input', () => { obj[k] = inp.value; changedSoft(); });
       return h('div', { class: 'zones-field wide' }, [h('label', { for: assocId(inp), text: t('zones.f.' + k) === 'zones.f.' + k ? k : t('zones.f.' + k) }), inp,
         h('datalist', { id: dl }, listOf(k).map(v => h('option', { value: v })))]);
@@ -321,7 +324,7 @@ Views.zones = async (root) => {
       h('div', { class: 'zones-form' }, fields),
       more.length ? h('details', { class: 'zones-more' }, [h('summary', { i18n: 'zones.more' }), h('div', { class: 'zones-form' }, more)]) : null,
       h('div', { class: 'actions' }, [h('span', { class: 'grow' }),
-        h('button', { type: 'button', class: 'danger', i18n: 'zones.delete', disabled: running, onclick: async () => {
+        h('button', { type: 'button', class: 'danger', i18n: 'zones.delete', disabled: locked, onclick: async () => {
           if (await confirmModal(t('zones.delete.confirm').replace('{name}', a.AreaName || ''), { danger: true, okText: t('zones.delete') })) removeZone(sel);
         } })]),
     ].filter(Boolean));
@@ -337,8 +340,8 @@ Views.zones = async (root) => {
   for (const dz of d.dynamic || []) root.append(dynamicCard(dz));
   function dynamicCard(dz) {
     const F = {};
-    const inp = (k, v) => (F[k] = h('input', { type: 'number', min: '0', value: v ?? '', disabled: running, class: 'zones-num' }));
-    const active = h('input', { type: 'checkbox', class: 'switch', disabled: running });
+    const inp = (k, v) => (F[k] = h('input', { type: 'number', min: '0', value: v ?? '', disabled: locked, class: 'zones-num' }));
+    const active = h('input', { type: 'checkbox', class: 'switch', disabled: locked });
     active.checked = (dz.active ?? 1) !== 0;
     const life = h('small', { class: 'hint', text: fmtLifetime(dz.lifetime) });
     const lifeIn = inp('Lifetime', dz.lifetime);
@@ -358,7 +361,7 @@ Views.zones = async (root) => {
         h('button', { type: 'button', class: 'secondary', onclick: () => { window._eventmapTarget = dz.event; navigate('eventmap'); } },
           [h('span', { html: svgIcon('i-eventmap', 14) }), h('span', { text: ' ' + tn('zones.dyn.spots', { n: (dz.positions || []).length }) })]),
         h('span', { class: 'grow' }),
-        h('button', { type: 'button', class: 'primary', i18n: 'action.save', disabled: running, onclick: (e) => withBusy(e.currentTarget, async () => {
+        h('button', { type: 'button', class: 'primary', i18n: 'action.save', disabled: locked, onclick: (e) => withBusy(e.currentTarget, async () => {
           const body = { Name: dz.event, Active: active.checked ? 1 : 0 };
           for (const [k, el] of Object.entries(F)) if (el.value.trim() !== '') body[k] = Number(el.value);
           try {
@@ -395,7 +398,7 @@ Views.zones = async (root) => {
     const changedRow = (r) => !!(r.isNew || r.damage || r.damageClear || r.qtyDirty ||
       (r.nominal ?? null) !== orig(r).nominal || (r.min ?? null) !== orig(r).min);
     const condSel = (r) => {
-      const sel = h('select', { class: 'zones-sel', disabled: running, 'aria-label': t('zones.loot.cond') + ': ' + r.name });
+      const sel = h('select', { class: 'zones-sel', disabled: locked, 'aria-label': t('zones.loot.cond') + ': ' + r.name });
       sel.append(h('option', { value: 'game', text: t('zones.loot.cond.game') }));
       for (const c of LO_COND) sel.append(h('option', { value: c.id, text: t('loadout.cond.' + c.id) + ' · ' + (c.min === c.max ? pct(c.min) + '%' : pct(c.min) + '–' + pct(c.max) + '%') }));
       const dmin = parseFloat(r.damage ? r.damage.min : r.damageMin), dmax = parseFloat(r.damage ? r.damage.max : r.damageMax);
@@ -424,7 +427,7 @@ Views.zones = async (root) => {
     };
     const QTY = [['game', -1, -1], ['full', 100, 100], ['most', 60, 90], ['half', 30, 60], ['low', 5, 30]];
     const qtySel = (r) => {
-      const sel = h('select', { class: 'zones-sel', disabled: running, 'aria-label': t('zones.loot.qty') + ': ' + r.name });
+      const sel = h('select', { class: 'zones-sel', disabled: locked, 'aria-label': t('zones.loot.qty') + ': ' + r.name });
       for (const [id, lo, hi] of QTY) sel.append(h('option', { value: id, text: t('zones.loot.qty.' + id) + (lo >= 0 ? ' · ' + (lo === hi ? lo + '%' : lo + '–' + hi + '%') : '') }));
       const qmin = r.quantmin ?? -1, qmax = r.quantmax ?? -1;
       let cur = '';
@@ -449,8 +452,8 @@ Views.zones = async (root) => {
       if (!shown.length) tb.append(h('tr', {}, h('td', { colspan: '6', class: 'hint', i18n: 'zones.loot.none' })));
       for (const r of shown) {
         const it = info(r.name);
-        const nom = h('input', { type: 'number', min: '0', class: 'zones-num', value: r.nominal ?? '', disabled: running, 'aria-label': r.name + ' nominal' });
-        const min = h('input', { type: 'number', min: '0', class: 'zones-num', value: r.min ?? '', disabled: running, 'aria-label': r.name + ' min' });
+        const nom = h('input', { type: 'number', min: '0', class: 'zones-num', value: r.nominal ?? '', disabled: locked, 'aria-label': r.name + ' nominal' });
+        const min = h('input', { type: 'number', min: '0', class: 'zones-num', value: r.min ?? '', disabled: locked, 'aria-label': r.name + ' min' });
         nom.addEventListener('input', () => { r.nominal = nom.value === '' ? null : Number(nom.value); r.dirty = changedRow(r); mark(); });
         min.addEventListener('input', () => { r.min = min.value === '' ? null : Number(min.value); r.dirty = changedRow(r); mark(); });
         tb.append(h('tr', { class: r.isNew ? 'zones-added' : '' }, [
@@ -465,7 +468,7 @@ Views.zones = async (root) => {
           ])),
           h('td', { class: 'num' }, nom), h('td', { class: 'num' }, min),
           h('td', {}, condSel(r)), h('td', {}, qtySel(r)),
-          h('td', {}, h('button', { type: 'button', class: 'icon-x', text: '×', disabled: running, title: t('zones.loot.remove'), 'aria-label': t('zones.loot.remove') + ': ' + r.name,
+          h('td', {}, h('button', { type: 'button', class: 'icon-x', text: '×', disabled: locked, title: t('zones.loot.remove'), 'aria-label': t('zones.loot.remove') + ': ' + r.name,
             onclick: () => {
               if (r.isNew) rows.splice(rows.indexOf(r), 1); else removed.add(r.name);
               mark(); draw();
@@ -520,7 +523,7 @@ Views.zones = async (root) => {
       } catch (err) { handleErr(err); }
     }
     const lootSave = h('button', { type: 'button', class: 'primary', i18n: 'action.save', disabled: true, onclick: (e) => withBusy(e.currentTarget, saveLoot) });
-    const mark = () => { lootSave.disabled = running || !lootDirty(); };
+    const mark = () => { lootSave.disabled = locked || !lootDirty(); };
     card.append(
       cardTitle('i-randompresets', 'zones.loot.title'),
       h('p', { class: 'hint', i18n: d.usage === false ? 'zones.loot.noUsage' : 'zones.loot.hint' }),
@@ -532,7 +535,7 @@ Views.zones = async (root) => {
         tb,
       ])),
       h('div', { class: 'row zones-loot-add' }, [
-        h('button', { type: 'button', class: 'secondary', disabled: running, onclick: addItems }, [h('span', { html: svgIcon('i-plus', 14) }), h('span', { i18n: 'zones.loot.addItems' })]),
+        h('button', { type: 'button', class: 'secondary', disabled: locked, onclick: addItems }, [h('span', { html: svgIcon('i-plus', 14) }), h('span', { i18n: 'zones.loot.addItems' })]),
         h('span', { class: 'grow' }), lootSave]),
     );
     draw();

@@ -18,9 +18,10 @@ package types
 
 import (
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 // eventFieldOrder is the order DayZ's own files use. It matters: the parser is
@@ -51,22 +52,28 @@ func childElemRe(tag string) *regexp.Regexp {
 // PatchEvent sets the given numeric fields on one event, leaving every other
 // byte of events.xml alone. Reports false when the event is not in the file.
 func PatchEvent(path, name string, fields map[string]int) (bool, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return false, err
 	}
-	src := string(data)
+	out, ok, err := PatchEventSrc(string(data), name, fields)
+	if !ok || err != nil {
+		return false, err
+	}
+	return true, writeAtomic(path, []byte(out))
+}
 
+// PatchEventSrc is PatchEvent on the text of an events file.
+func PatchEventSrc(src, name string, fields map[string]int) (string, bool, error) {
 	loc := eventBlockRe(name).FindStringIndex(maskComments(src))
 	if loc == nil {
-		return false, nil
+		return src, false, nil
 	}
-	block := src[loc[0]:loc[1]]
-	patched, err := patchEventBlock(block, fields)
+	patched, err := patchEventBlock(src[loc[0]:loc[1]], fields)
 	if err != nil {
-		return false, err
+		return src, false, err
 	}
-	return true, writeAtomic(path, []byte(src[:loc[0]]+patched+src[loc[1]:]))
+	return src[:loc[0]] + patched + src[loc[1]:], true, nil
 }
 
 // patchEventBlock rewrites the requested child elements of a single block.
@@ -171,7 +178,7 @@ func RenderEvent(e *Event) string {
 
 // AppendEvent adds a new <event> block just before </events>.
 func AppendEvent(path string, e *Event) error {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -186,7 +193,7 @@ func AppendEvent(path string, e *Event) error {
 // DeleteEventBlock removes every live <event> with this name and returns how
 // many were removed. Commented-out blocks are left alone.
 func DeleteEventBlock(path, name string) (int, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return 0, err
 	}
@@ -211,14 +218,22 @@ var reChildrenBlock = regexp.MustCompile(`(?s)[ \t]*<children>.*?</children>[ \t
 // buttons, but the handler only ever wrote the seven scalar fields — so editing
 // a helicrash's loot table reported "Saved" and changed nothing.
 func PatchEventChildren(path, name string, kids []EventChild) (bool, error) {
-	data, err := os.ReadFile(path)
+	data, err := util.ReadFile(path)
 	if err != nil {
 		return false, err
 	}
-	src := string(data)
+	out, ok, err := EventChildrenSrc(string(data), name, kids)
+	if !ok || err != nil {
+		return false, err
+	}
+	return true, writeAtomic(path, []byte(out))
+}
+
+// EventChildrenSrc is PatchEventChildren on the text of an events file.
+func EventChildrenSrc(src, name string, kids []EventChild) (string, bool, error) {
 	loc := eventBlockRe(name).FindStringIndex(maskComments(src))
 	if loc == nil {
-		return false, nil
+		return src, false, nil
 	}
 	block := src[loc[0]:loc[1]]
 
@@ -241,7 +256,7 @@ func PatchEventChildren(path, name string, kids []EventChild) (bool, error) {
 	case b.Len() > 0:
 		idx := strings.LastIndex(block, "</event>")
 		if idx < 0 {
-			return false, fmt.Errorf("event %q has no closing tag", name)
+			return src, false, fmt.Errorf("event %q has no closing tag", name)
 		}
 		lineStart := strings.LastIndex(block[:idx], "\n")
 		if lineStart < 0 {
@@ -249,5 +264,5 @@ func PatchEventChildren(path, name string, kids []EventChild) (bool, error) {
 		}
 		block = block[:lineStart+1] + b.String() + block[lineStart+1:]
 	}
-	return true, writeAtomic(path, []byte(src[:loc[0]]+block+src[loc[1]:]))
+	return src[:loc[0]] + block + src[loc[1]:], true, nil
 }

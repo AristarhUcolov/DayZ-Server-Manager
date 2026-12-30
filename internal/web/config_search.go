@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"dayzmanager/internal/util"
 )
 
 type searchMatch struct {
@@ -42,12 +44,12 @@ func (h *handlers) configSearch(w http.ResponseWriter, r *http.Request) {
 	total := 0
 	truncated := false
 
-	for _, it := range h.backupItems() {
+	for _, it := range h.configFiles(h.liveScope()) {
 		if total >= searchMaxTotal {
 			truncated = true
 			break
 		}
-		abs, label := it[0], it[1]
+		abs, label := it.Abs, it.Name
 		st, err := os.Stat(abs)
 		if err != nil || st.IsDir() || st.Size() > searchMaxFile {
 			continue
@@ -57,7 +59,7 @@ func (h *handlers) configSearch(w http.ResponseWriter, r *http.Request) {
 			rel = filepath.ToSlash(rp)
 		}
 		perFile := 0
-		f, err := os.Open(abs)
+		f, err := util.Open(abs)
 		if err != nil {
 			continue
 		}

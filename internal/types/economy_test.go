@@ -102,6 +102,34 @@ func TestRegisterCEFilesIgnoresCommentedEntries(t *testing.T) {
 	}
 }
 
+// A block switched off with <!-- --> is not read by the server: its files are
+// not listed, and registering one of them adds a live entry.
+func TestCommentedOutBlockIsNotRegistered(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cfgeconomycore.xml")
+	src := "<economycore>\r\n    <!-- <ce folder=\"moded_types\">\r\n        <file name=\"guns.xml\" type=\"types\" />\r\n    </ce> -->\r\n" +
+		"    <ce folder=\"other\">\r\n        <file name=\"a.xml\" type=\"types\" />\r\n        <!--<file name=\"b.xml\" type=\"types\" />-->\r\n    </ce>\r\n</economycore>\r\n"
+	if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refs, err := ListEconomyCE(p)
+	if err != nil || len(refs) != 1 || refs[0].Name != "a.xml" {
+		t.Fatalf("listed %v (%v), want only a.xml", refs, err)
+	}
+	if err := RegisterModedFile(p, "guns.xml", "types"); err != nil {
+		t.Fatal(err)
+	}
+	if reg, err := RegisteredInModed(p); err != nil || !reg["guns.xml"] {
+		t.Fatalf("registered: %v %v", reg, err)
+	}
+	if done, err := UnregisterModedFile(p, "guns.xml"); err != nil || !done {
+		t.Fatalf("unregister: %v %v", done, err)
+	}
+	out, _ := os.ReadFile(p)
+	if reg, _ := RegisteredInModed(p); reg["guns.xml"] || !strings.Contains(string(out), "<!-- <ce folder=\"moded_types\">") {
+		t.Fatalf("after unregistering:\n%s", out)
+	}
+}
+
 // A file name with "&" is written escaped (a raw "&" makes the whole file
 // unreadable to a strict XML reader), read back as the file it names, not
 // registered twice, and can be unregistered.
